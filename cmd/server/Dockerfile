@@ -35,7 +35,7 @@ RUN --mount=type=cache,target=/go/pkg/mod/cache \
 
 # certs, zoneinfo, /etc/passwd and /data are the same on every architecture, so this
 # stage runs on the build host too: a cross-build then needs no emulator for its RUN.
-FROM --platform=$BUILDPLATFORM alpine:3.22@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8 AS certs
+FROM --platform=$BUILDPLATFORM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS certs
 RUN apk add --no-cache ca-certificates tzdata \
     && adduser -D -u 65532 -H -s /sbin/nologin nonroot \
     && mkdir -p /data/ssh \
