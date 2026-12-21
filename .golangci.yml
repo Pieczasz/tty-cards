@@ -84,13 +84,6 @@ linters:
       - text: '(slog|log)\.\w+'
         linters:
           - noctx
-      # revive's exported rule is kept on for the game package itself, the engine and
-      # Rules contract a new game is written against; elsewhere it would demand a
-      # comment on every Rules method implementation.
-      - path-except: ^internal/game/[^/]+\.go$
-        text: '^exported: '
-        linters:
-          - revive
       # Table-driven tests are legitimately long and repetitive, and a test's
       # branchiness is not a maintenance signal the way production code's is.
       - path: _test\.go
@@ -183,17 +176,18 @@ linters:
       rules:
         - name: package-comments
           disabled: true
+        # Names and small functions carry the meaning here, not doc comments.
+        - name: exported
+          disabled: true
     cyclop:
-      # 16 is hearts validatePlayCard, poker ValidateAction and the poker view handleKey:
-      # flat rule checks and key dispatch, branchy but not complex.
-      max-complexity: 16
+      max-complexity: 12
     funlen:
-      lines: 75
-      statements: 40
+      lines: 40
+      statements: 30
     gocognit:
-      min-complexity: 20
+      min-complexity: 15
     nestif:
-      min-complexity: 5
+      min-complexity: 4
     lll:
       line-length: 140
 
