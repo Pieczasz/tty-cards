@@ -69,6 +69,23 @@ groups:
         annotations:
           summary: "Docker's disk is {{ $value | humanizePercentage }} free"
 
+      # /proc/vmstat is the host's, and counts a container killed at its mem_limit
+      # as well as a kill made because the host itself ran out.
+      - alert: OOMKill
+        expr: increase(node_vmstat_oom_kill[15m]) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: "the kernel killed a process for lack of memory"
+
+      - alert: HostMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 10m
+        labels:
+          severity: warn
+        annotations:
+          summary: "the host has {{ $value | humanizePercentage }} of its memory available"
+
       # The 8GB cap in compose.yaml is now deciding what history is kept, not the
       # 30d retention: usually a cardinality mistake.
       - alert: PrometheusSizeRetention
