@@ -11,7 +11,6 @@ export async function GET(context: APIContext) {
     title: "tty.cards - engineering notes",
     description:
       "Notes from building an SSH server for multiplayer card games in Go.",
-    // context.site comes from `site` in astro.config.mjs; rss() throws without it.
     site: context.site ?? "https://www.tty.cards",
     items: posts.map((p) => ({
       title: p.data.title,

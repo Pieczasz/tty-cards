@@ -1,39 +1,35 @@
 @import "tailwindcss";
 
-/*
- * Colours are copied from internal/tui/styles/theme.go (dark branch), so the site
- * and the app it advertises render the same palette. Change them there first.
- *
- * Spacing is named rather than numeric because this layout is column-based, not
- * pixel-based: everything is a multiple of a character cell. Naming them keeps the
- * markup free of p-[3ch]-style arbitrary values.
- */
+/* Palette copied from internal/tui/styles/theme.go (dark branch): change it there first. */
 @theme {
   --color-bg: #0b0b0b;
   --color-raised: #111111;
 
-  --color-fg: #fafafa; /* theme.Text */
-  --color-muted: #b4b4b4; /* theme.TextMuted */
-  --color-dim: #949494; /* theme.TextDim */
+  --color-fg: #fafafa;
+  --color-muted: #d4d4d4;
+  --color-dim: #b4b4b4;
+  --color-ink: #1a1a1a;
 
-  --color-accent: #ffd700; /* theme.Accent / Selection - gold */
-  --color-heading: #ffb454; /* theme.Heading - amber */
-  --color-cyan: #6be3e3; /* theme.AccentAlt */
+  --color-accent: #ffd700;
+  --color-heading: #ffb454;
+  --color-cyan: #6be3e3;
 
-  --color-err: #ff6b6b; /* theme.Error */
-  --color-ok: #6fd48a; /* theme.Success */
+  --color-err: #ff9494;
+  --color-ok: #6fd48a;
 
-  --color-face: #eeeeee; /* theme.CardFace */
-  --color-suit-red: #ff6b6b; /* theme.SuitRed */
-  --color-suit-dark: #dddddd; /* theme.SuitDark */
+  --color-face: #eeeeee;
+  --color-suit-red: #ff9494;
+  --color-suit-dark: #dddddd;
 
-  --color-gold: #ffd700; /* theme.Placements[0] */
-  --color-silver: #c8c8c8; /* theme.Placements[1] */
-  --color-bronze: #d79a5b; /* theme.Placements[2] */
+  --color-uno-red: #ff9494;
+  --color-uno-yellow: #ffd700;
+  --color-uno-green: #6fd48a;
+  --color-uno-blue: #a8c5ff;
 
-  /* Site-only chrome. A terminal inherits the user's background and needs borders
-     bright enough to survive any of them; the site owns its background, so it can
-     afford dimmer frames than theme.Border. */
+  --color-gold: #ffd700;
+  --color-silver: #c8c8c8;
+  --color-bronze: #e6b37a;
+
   --color-frame: #2e2e2e;
   --color-frame-lit: #4a4a4a;
 
@@ -41,22 +37,35 @@
     "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", monospace;
 
-  /* Column-cell spacing scale. */
+  --text-display: clamp(1.5rem, 6.4vw, 4.2rem);
+  --text-display--line-height: 1.1;
+  --text-display--letter-spacing: -0.02em;
+  --text-title: clamp(1.4rem, 3vw + 0.6rem, 2.3rem);
+  --text-title--line-height: 1.25;
+  --text-section: clamp(1.2rem, 2.2vw + 0.5rem, 1.9rem);
+  --text-section--line-height: 1.25;
+  --text-lead: clamp(1rem, 1.1vw + 0.7rem, 1.25rem);
+  --text-body: 1rem;
+  --text-small: 0.9rem;
+  --text-micro: 0.8rem;
+  --text-term: clamp(0.85rem, 1.55vw, 0.94rem);
+  --text-term--line-height: 1.65;
+
+  --tracking-label: 0.12em;
+
   --spacing-cell: 1ch;
   --spacing-gutter: 2ch;
   --spacing-panel: 3ch;
-  /* A leaderboard row's vertical padding. Named because it is applied in three
-     places that must agree: the server-rendered placeholder rows in LiveStats and
-     the two template strings its client script paints over them with. */
   --spacing-row: 0.9ch;
   --spacing-gap: 4ch;
   --spacing-bay: 8ch;
+  --spacing-page: clamp(5ch, 7vw, 9ch);
 
-  --container-shell: 118ch; /* mirrors maxBoxWidth = 120 in styles/common.go */
+  --container-shell: 118ch;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   --animate-blink: blink 1.06s steps(1) infinite;
-  --animate-glow: glow 4.5s ease-in-out infinite;
-  --animate-scan: scan 8s linear infinite;
 
   @keyframes blink {
     0%,
@@ -68,29 +77,20 @@
       opacity: 0;
     }
   }
-
-  @keyframes glow {
-    0%,
-    100% {
-      text-shadow: 0 0 0.6ch rgb(255 215 0 / 0.15);
-    }
-    50% {
-      text-shadow: 0 0 1.6ch rgb(255 215 0 / 0.45);
-    }
-  }
-
-  @keyframes scan {
-    to {
-      background-position: 0 4px;
-    }
-  }
 }
 
 @layer base {
   html {
     font-size: clamp(13px, 0.55vw + 11px, 16px);
     scroll-behavior: smooth;
+    scroll-padding-top: 6rem;
     color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  a,
+  button {
+    touch-action: manipulation;
   }
 
   body {
@@ -105,7 +105,7 @@
 
   ::selection {
     background: var(--color-accent);
-    color: #1a1a1a; /* theme.TurnFg - what the TUI puts on a gold field */
+    color: var(--color-ink);
   }
 
   :focus-visible {
@@ -132,7 +132,6 @@
   }
 }
 
-/* The horizontal page frame. Used on every top-level section. */
 @utility shell {
   width: 100%;
   max-width: var(--container-shell);
@@ -140,7 +139,6 @@
   padding-inline: var(--spacing-gutter);
 }
 
-/* CRT overlay. Decorative, non-interactive. */
 @utility scanlines {
   position: fixed;
   inset: 0;
@@ -148,13 +146,12 @@
   pointer-events: none;
   background: repeating-linear-gradient(
     to bottom,
-    rgb(250 250 250 / 0.028) 0 1px,
+    color-mix(in srgb, var(--color-fg) 2.8%, transparent) 0 1px,
     transparent 1px 4px
   );
-  animation: var(--animate-scan);
 }
 
-/* Gold bloom behind the fold, so the hero is not flat black. */
+/* The ellipse fades out inside its box on every side; a wider one is cut off by the box edge. */
 @utility bloom {
   position: absolute;
   inset-inline: 0;
@@ -163,65 +160,45 @@
   z-index: -1;
   pointer-events: none;
   background: radial-gradient(
-    60% 42% at 30% 30%,
-    rgb(255 215 0 / 0.09),
+    45% 42% at 40% 30%,
+    color-mix(in srgb, var(--color-accent) 9%, transparent),
     transparent 70%
   );
 }
 
-/*
- * Copy confirmation: the word floats up from the pointer and fades.
- *
- * An earlier version was a bare ring, which confirmed that *something* happened but
- * never said what. The label is the part that does the work; the motion is only there
- * so it reads as feedback to this click rather than as a permanent bit of the page.
- *
- * Fixed positioning because it is spawned from clientX/clientY.
- */
-.copy-ping {
-  position: fixed;
-  z-index: 80;
-  pointer-events: none;
-  /* A chip, not bare text: this spawns wherever the pointer happens to be, which is
-     usually on top of the command itself - gold text on gold text is unreadable. */
-  padding: 0.25em 0.6em;
-  border: 1px solid var(--color-accent);
-  border-radius: 3px;
-  background: var(--color-bg);
-  color: var(--color-accent);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 1.3;
-  white-space: nowrap;
-  animation: copy-float 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+@utility glow {
+  text-shadow: 0 0 1.2ch color-mix(in srgb, var(--color-accent) 30%, transparent);
 }
 
-@keyframes copy-float {
-  0% {
-    opacity: 0;
-    transform: translate(0, -60%) scale(0.9);
-  }
-  15% {
-    opacity: 1;
-    transform: translate(0, -150%) scale(1);
-  }
-  60% {
-    opacity: 1;
-    transform: translate(0, -230%) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(0, -330%) scale(1);
+/* The incoming label waits for the outgoing one, so two strings never overprint. */
+[data-copy-label],
+[data-copy-done],
+[data-cursor-slot] {
+  transition:
+    opacity 160ms var(--ease-out) 90ms,
+    color 150ms ease;
+}
+
+[data-copy-done],
+[data-copied] [data-copy-label],
+[data-copied] [data-cursor-slot] {
+  opacity: 0;
+  transition-delay: 0ms;
+}
+
+[data-copied] [data-copy-done] {
+  opacity: 1;
+  transition-delay: 90ms, 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-copy-label],
+  [data-copy-done],
+  [data-cursor-slot] {
+    transition-delay: 0ms !important;
   }
 }
 
-/*
- * The command cursor blinks only while idle. A real terminal cursor holds solid for
- * as long as characters are arriving and starts blinking once it is waiting on you;
- * blinking straight through is what makes a typing effect read as fake.
- * scripts/motion.ts sets data-typing for the duration of the keystrokes.
- */
 [data-ssh] [data-cursor] {
   animation: var(--animate-blink);
 }
@@ -248,161 +225,93 @@
   white-space: nowrap;
 }
 
-/*
- * ---------------------------------------------------------------- game cards ---
- *
- * Hover/focus choreography for the fanned hands on the games grid.
- *
- * It lives here rather than in CardFan.astro for two reasons: the trigger is a hover
- * on the surrounding card, which a scoped style in the child component cannot select,
- * and every rule moves `.card-face` - the inner element - so it composes with the
- * resting fan rotation the outer element carries as an inline style.
- *
- * Only transform is animated, and nothing here changes a box's size, so a hover can
- * neither shift the layout nor cost a paint of the rest of the grid. `--rot` and
- * `--i` come from CardFan: the card's resting angle and its index in the hand, which
- * is what lets a flavour square the fan up (rotate the angle back out) or stagger.
- */
 .fan .card-face {
-  transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
-  transition-delay: calc(var(--i) * 35ms);
+  transition: transform 200ms var(--ease-out);
 }
 
-/* Idle: one card per hand breathes, not all of them. A whole grid of permanently
-   animating elements is a compositor cost with nothing to show for it. */
-.fan > :last-child .card-face {
-  animation: fan-idle 5.5s ease-in-out infinite;
-}
+@media (hover: hover) and (pointer: fine) {
+  .game-card:hover {
+    & [data-flavour="eights"] .card-face {
+      transform: translate(-0.7ch, -0.3ch) rotate(-7deg);
+    }
+    & [data-flavour="eights"] > :nth-child(2) .card-face {
+      transform: translateY(-1ch);
+    }
+    & [data-flavour="eights"] > :nth-child(3) .card-face {
+      transform: translate(0.7ch, -0.3ch) rotate(7deg);
+    }
 
-@keyframes fan-idle {
-  0%,
-  100% {
-    transform: translateY(0) rotate(0deg);
-  }
-  50% {
-    transform: translateY(-0.22ch) rotate(1.4deg);
-  }
-}
+    & [data-flavour="poker"] .card-face {
+      transform: rotate(calc(-1 * var(--rot))) translate(calc(var(--i) * -0.5ch), calc(var(--i) * -0.4ch));
+    }
 
-/* An animation outranks a plain declaration, so the idle sway has to stop before a
-   hover transform can be seen at all. Uno is excluded because its hover *is* an
-   animation, and this rule is the more specific of the two. */
-.game-card:is(:hover, :focus-within)
-  .fan:not([data-flavour="uno"])
-  > :last-child
-  .card-face {
-  animation: none;
-}
+    & [data-flavour="uno"] > :nth-child(odd) .card-face {
+      transform: translateY(-0.8ch);
+    }
 
-.game-card:is(:hover, :focus-within) {
-  /* Crazy Eights - a riffle: the hand springs open and the middle card rides up. */
-  & [data-flavour="eights"] .card-face {
-    transform: translate(-0.7ch, -0.3ch) rotate(-7deg);
-  }
-  & [data-flavour="eights"] > :nth-child(2) .card-face {
-    transform: translateY(-1ch);
-  }
-  & [data-flavour="eights"] > :nth-child(3) .card-face {
-    transform: translate(0.7ch, -0.3ch) rotate(7deg);
-  }
+    & [data-flavour="hearts"] .card-face {
+      transform: translateY(-1.1ch) scale(1.06);
+    }
+    & [data-flavour="hearts"] > :nth-child(2) .card-face {
+      transform: translateY(0.5ch) rotate(-9deg);
+    }
 
-  /* Poker - the fan squares up and the cards stack like chips. Rotating the resting
-     angle back out is what turns a fan into a pile. */
-  & [data-flavour="poker"] .card-face {
-    transform: rotate(calc(-1 * var(--rot))) translate(calc(var(--i) * -0.5ch), calc(var(--i) * -0.4ch));
-  }
-
-  /* Uno - the four colours pop in sequence. The suits are already the Uno palette
-     (see the colour aliases in internal/game/uno/deck.go), so the stagger is the
-     colour cycle. */
-  & [data-flavour="uno"] .card-face {
-    animation: uno-pop 1.5s ease-in-out infinite;
-    animation-delay: calc(var(--i) * 0.16s);
-  }
-
-  /* Hearts - the hearts lift, and the queen of spades ducks away from them. */
-  & [data-flavour="hearts"] .card-face {
-    transform: translateY(-1.1ch) scale(1.06);
-  }
-  & [data-flavour="hearts"] > :nth-child(2) .card-face {
-    transform: translateY(0.5ch) rotate(-9deg);
-  }
-
-  /* Gin Rummy - three cards close up into a meld. */
-  & [data-flavour="gin"] .card-face {
-    transform: rotate(calc(-1 * var(--rot))) translateX(calc(var(--i) * -0.9ch));
+    & [data-flavour="gin"] .card-face {
+      transform: rotate(calc(-1 * var(--rot))) translateX(calc(var(--i) * -0.9ch));
+    }
   }
 }
 
-@keyframes uno-pop {
-  0%,
-  55%,
-  100% {
-    transform: translateY(0);
-  }
-  25% {
-    transform: translateY(-0.9ch);
-  }
-}
-
-/* The Uno colours as internal/game/uno/deck.go maps them onto the four suits:
-   Hearts=red, Diamonds=yellow, Clubs=green, Spades=blue. Static paint, so there is
-   no animation here to switch off for reduced motion. */
 [data-flavour="uno"] > :nth-child(1) .suit {
-  color: var(--color-suit-red);
+  color: var(--color-uno-red);
 }
 [data-flavour="uno"] > :nth-child(2) .suit {
-  color: var(--color-accent);
+  color: var(--color-uno-yellow);
 }
 [data-flavour="uno"] > :nth-child(3) .suit {
-  color: var(--color-ok);
+  color: var(--color-uno-green);
 }
 [data-flavour="uno"] > :nth-child(4) .suit {
-  color: var(--color-cyan);
+  color: var(--color-uno-blue);
 }
 
-/* !important because the flavour rules above are per-card (nth-child), so they
-   outrank a plain reset - the same reason the global reduced-motion block uses it. */
 @media (prefers-reduced-motion: reduce) {
   .fan .card-face,
-  .game-card:is(:hover, :focus-within) .fan .card-face {
+  .game-card:hover .fan .card-face {
     transition: none !important;
     animation: none !important;
     transform: none !important;
   }
 }
 
-/*
- * ---------------------------------------------------------------------- prose ---
- *
- * Long-form body copy: blog posts and the legal pages. Markdown output has no classes
- * to hang utilities on, and the three pages that need this would otherwise each carry
- * their own copy, so it is one definition here rather than a typography plugin.
- */
 .prose {
   color: var(--color-muted);
-  font-size: 1rem;
+  font-size: var(--text-body);
+  overflow-wrap: break-word;
 }
 
 .prose h2 {
   color: var(--color-heading);
-  font-size: 1.15rem;
+  font-size: var(--text-lead);
   font-weight: 700;
-  margin-block: 6ch 2ch;
+  line-height: 1.3;
+  margin-block: var(--spacing-gap) var(--spacing-gutter);
 }
 
 .prose h3 {
   color: var(--color-fg);
-  font-size: 1rem;
+  font-size: var(--text-body);
   font-weight: 700;
-  margin-block: 4ch 1.5ch;
+  margin-block: var(--spacing-panel) var(--spacing-cell);
 }
 
 .prose p,
 .prose ul,
 .prose ol,
-.prose table {
-  margin-bottom: 2.5ch;
+.prose table,
+.prose pre,
+.prose blockquote {
+  margin-bottom: var(--spacing-gutter);
   text-wrap: pretty;
 }
 
@@ -413,22 +322,21 @@
 
 .prose ul li {
   position: relative;
-  padding-left: 3ch;
-  margin-bottom: 0.6ch;
+  padding-left: var(--spacing-panel);
+  margin-bottom: var(--spacing-cell);
 }
 
 .prose ul li::before {
   content: "-";
   position: absolute;
-  left: 1ch;
+  left: var(--spacing-cell);
   color: var(--color-accent);
 }
 
 .prose ol {
-  padding-left: 3ch;
+  padding-left: var(--spacing-panel);
 }
 
-/* Markdown links land inside body copy, so they need a non-colour cue too. */
 .prose a {
   color: var(--color-accent);
   text-decoration: underline;
@@ -445,13 +353,16 @@
   font-size: 0.92em;
 }
 
+.prose :not(pre) > code {
+  overflow-wrap: anywhere;
+}
+
 .prose pre {
   border: 1px solid var(--color-frame);
-  padding: 2.5ch;
+  padding: var(--spacing-gutter);
   overflow-x: auto;
-  font-size: 0.88rem;
+  font-size: var(--text-small);
   line-height: 1.6;
-  margin-bottom: 3ch;
 }
 
 .prose pre code {
@@ -460,21 +371,21 @@
 
 .prose blockquote {
   border-left: 2px solid var(--color-frame-lit);
-  padding-left: 3ch;
-  margin: 0 0 2.5ch;
+  padding-left: var(--spacing-panel);
   color: var(--color-dim);
 }
 
 .prose hr {
   border: 0;
   border-top: 1px dotted var(--color-frame);
-  margin-block: 5ch;
+  margin-block: var(--spacing-gap);
 }
 
 .prose table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
   display: block;
   overflow-x: auto;
 }
@@ -482,7 +393,7 @@
 .prose th,
 .prose td {
   border: 1px solid var(--color-frame);
-  padding: 1ch 1.5ch;
+  padding: var(--spacing-cell) var(--spacing-gutter);
   text-align: left;
   vertical-align: top;
 }
