@@ -66,8 +66,6 @@ func TestBroadcaster_Unsubscribe(t *testing.T) {
 	assert.Equal(t, "hello", got2)
 }
 
-// A view's Close and the router's both unsubscribe, and Close may already have
-// closed every channel: a second close would panic the session.
 func TestBroadcaster_UnsubscribeTwiceOrAfterCloseIsANoOp(t *testing.T) {
 	t.Parallel()
 	b := New[int](10)
@@ -171,8 +169,6 @@ func TestBroadcaster_LatestWins(t *testing.T) {
 	}
 }
 
-// Every one of these operations has to run against a live broadcaster: closing it a
-// millisecond in turns the rest into no-ops and the race detector sees nothing.
 func TestBroadcaster_ConcurrentStress(t *testing.T) {
 	t.Parallel()
 	b := New[int](32)
@@ -225,9 +221,6 @@ func TestBroadcaster_ConcurrentStress(t *testing.T) {
 	assert.Equal(t, 0, b.Len(), "all subscribers should be gone after Close")
 }
 
-// Close racing live traffic is its own case: Subscribe must report the closure rather
-// than hand back a channel nothing will ever send on, Broadcast must not send on a
-// channel Close is closing, and Unsubscribe must not double-close one.
 func TestBroadcaster_CloseRacesSubscribeAndBroadcast(t *testing.T) {
 	t.Parallel()
 	b := New[int](32)
@@ -267,8 +260,6 @@ func TestBroadcaster_CloseRacesSubscribeAndBroadcast(t *testing.T) {
 	assert.ErrorIs(t, err, ErrClosed)
 }
 
-// Dropped is the metric the lobby logs when a view stops keeping up, so it has to
-// count exactly the messages that were discarded and not move otherwise.
 func TestBroadcaster_DroppedCountsDiscardedMessages(t *testing.T) {
 	t.Parallel()
 	b := New[int](4)
@@ -289,8 +280,6 @@ func TestBroadcaster_DroppedCountsDiscardedMessages(t *testing.T) {
 	assert.Len(t, ch, subscriberBuffer, "and the buffer stays full rather than growing")
 }
 
-// A subscriber that has gone away entirely must not stall the table: the warning is
-// logged once and the feed keeps moving for everybody else.
 func TestBroadcaster_ASlowSubscriberDoesNotBlockTheOthers(t *testing.T) {
 	t.Parallel()
 	b := New[int](4)
@@ -304,8 +293,6 @@ func TestBroadcaster_ASlowSubscriberDoesNotBlockTheOthers(t *testing.T) {
 		if i < subscriberBuffer {
 			continue
 		}
-		// The attentive subscriber drains as it goes, so only the stalled one is
-		// ever full.
 		<-keeping
 	}
 
@@ -384,8 +371,6 @@ func BenchmarkBroadcast(b *testing.B) {
 	}
 }
 
-// recv waits generously: a message that is coming arrives in microseconds, and a tight
-// deadline only flakes under -race on a loaded machine.
 func recv[T any](t *testing.T, ch <-chan T) (T, bool) {
 	t.Helper()
 	select {

@@ -47,8 +47,6 @@ func ranking(name, game string, elo uint32) db.Ranking {
 	}
 }
 
-// handler builds the API over deps, filling whatever a test leaves unset with an
-// empty stub and config.Load's defaults.
 func handler(t *testing.T, deps Deps) http.Handler {
 	t.Helper()
 	if deps.Sessions == nil {
@@ -74,7 +72,6 @@ func handler(t *testing.T, deps Deps) http.Handler {
 	return h
 }
 
-// send serves one request from peer, with an X-Forwarded-For when xff is set.
 func send(t *testing.T, h http.Handler, method, target, peer, xff string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, target, nil)
@@ -92,8 +89,6 @@ func get(t *testing.T, h http.Handler, target string) *httptest.ResponseRecorder
 	return send(t, h, http.MethodGet, target, "203.0.113.7:5555", "")
 }
 
-// A nil counter or repository used to be skipped, so a miswired server reported
-// nobody online, or an empty leaderboard, for as long as it ran.
 func TestNewServer_RequiresEveryDependency(t *testing.T) {
 	t.Parallel()
 
@@ -140,8 +135,6 @@ func TestStats_ReportsLiveCounts(t *testing.T) {
 	assert.Equal(t, "*", rec.Header().Get("Access-Control-Allow-Origin"))
 }
 
-// A HEAD is how a monitor checks the feed is alive; it must get the headers and
-// nothing else, or a client that trusts Content-Length reads a truncated body.
 func TestStats_HeadReturnsHeadersWithoutABody(t *testing.T) {
 	t.Parallel()
 	h := handler(t, Deps{Sessions: fakeSessions(3), Lobbies: fakeLobbies{inGame: 1, waiting: 2}})
@@ -170,9 +163,6 @@ func TestLeaderboard_ShapesRanks(t *testing.T) {
 	assert.Equal(t, 2, got[1].Rank, "rank is the position, not anything from the row")
 }
 
-// Every limit the repository sees is one the cache can serve, and anything that is not
-// a positive integer is the caller's mistake. A repeated parameter takes the first
-// value, so junk after a good one neither fails the request nor sneaks past the parse.
 func TestLeaderboard_Limit(t *testing.T) {
 	t.Parallel()
 
@@ -217,9 +207,6 @@ func TestLeaderboard_RepositoryErrorIsOpaque(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "unavailable")
 }
 
-// The board is always the whole board. A caller-supplied game name reached the
-// repository unvalidated, and anything that is not a real game name misses the cache
-// and costs a join - a free database query per request, from any visitor.
 func TestLeaderboard_GameParamIsIgnored(t *testing.T) {
 	t.Parallel()
 
@@ -355,8 +342,6 @@ func TestRateLimit_PreflightIsCounted(t *testing.T) {
 		"a preflight flood must not be a free pass around the limiter")
 }
 
-// NetKey collapses IPv6 to its /64 because one customer is routinely delegated 2^64
-// addresses; without it, a fresh address per request is a free pass.
 func TestRateLimit_IPv6AddressesInOneNetworkShareABudget(t *testing.T) {
 	t.Parallel()
 	h := handler(t, Deps{RequestsPerMinute: 1})
@@ -402,9 +387,6 @@ func TestTrustedProxy_UsesLeftmostForwardedAddress(t *testing.T) {
 		"same client through a different hop is still the same client")
 }
 
-// A header is only as honest as whoever set it. The stats port is reachable from
-// every container on the compose network, not only nginx, so with the proxy's
-// networks named, a forged X-Forwarded-For from anywhere else must key on the socket.
 func TestTrustedProxy_HeaderFromOutsideTheProxyNetworksIsIgnored(t *testing.T) {
 	t.Parallel()
 	h := handler(t, Deps{
@@ -421,9 +403,6 @@ func TestTrustedProxy_HeaderFromOutsideTheProxyNetworksIsIgnored(t *testing.T) {
 	assert.Equal(t, http.StatusOK, code("172.29.69.2:4000", "198.51.100.1"), "nginx's header is still believed")
 }
 
-// A peer the proxy networks cannot place is not a proxy, whatever it forwards: without
-// a parseable address it keys on what the socket reported, so forged headers from it
-// all land in one budget.
 func TestTrustedProxy_UnplaceablePeerIsNotBelieved(t *testing.T) {
 	t.Parallel()
 	h := handler(t, Deps{
@@ -436,9 +415,6 @@ func TestTrustedProxy_UnplaceablePeerIsNotBelieved(t *testing.T) {
 		"a fresh forwarded address from an unplaceable peer minted a new budget")
 }
 
-// A blank-ish forwarded header used to key every one of these callers to NetKey(""),
-// so they all shared one budget: an attacker could spend it and lock the rest out, or
-// ride someone else's. Falling back to the socket address is the only honest answer.
 func TestTrustedProxy_BlankForwardedHeaderFallsBackToTheSocket(t *testing.T) {
 	t.Parallel()
 
@@ -455,18 +431,12 @@ func TestTrustedProxy_BlankForwardedHeaderFallsBackToTheSocket(t *testing.T) {
 	}
 }
 
-// A probe that half-closes its side (`nc`, some checkers) has its request context
-// cancelled by net/http at once. The database ping ran on that context, so a healthy
-// server answered 503 and logged an ERROR, as often as anyone cared to ask:
-// /healthz is off the visitor budget.
-//
 //nolint:paralleltest // swaps the slog default
 func TestHealthz_AProbeThatWentAwayIsNotAnOutage(t *testing.T) {
 	var logs strings.Builder
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
-	// What a pgx dial reports when the context it was given is cancelled.
 	ping := func(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("hostname resolving error: %w", err)
@@ -484,8 +454,6 @@ func TestHealthz_AProbeThatWentAwayIsNotAnOutage(t *testing.T) {
 	assert.NotContains(t, logs.String(), "health check failed")
 }
 
-// /healthz backs the container healthcheck, so both of its answers are load-bearing:
-// a 200 that is really unhealthy keeps a wedged process in rotation.
 func TestHealthz(t *testing.T) {
 	t.Parallel()
 

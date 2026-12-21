@@ -150,8 +150,6 @@ func TestSlidingWindow_SweepsExpiredKeysPeriodically(t *testing.T) {
 	})
 }
 
-// The limiter is shared by every ssh connection and every api request, so Allow and
-// Size are called from unrelated goroutines all the time.
 func TestSlidingWindow_ConcurrentAllowAndSize(t *testing.T) {
 	t.Parallel()
 	limiter := ratelimit.New(50, time.Second).WithMaxKeys(8)
@@ -160,7 +158,6 @@ func TestSlidingWindow_ConcurrentAllowAndSize(t *testing.T) {
 	for worker := range 8 {
 		wg.Go(func() {
 			for i := range 300 {
-				// Overlapping key ranges, so workers contend on the same map entries.
 				limiter.Allow(fmt.Sprintf("key-%d", (worker+i)%12))
 			}
 		})
@@ -178,8 +175,6 @@ func TestSlidingWindow_ConcurrentAllowAndSize(t *testing.T) {
 	wg.Wait()
 }
 
-// Fail open, and deliberately: refusing new keys once the table is full would let
-// whoever filled it lock everybody else out.
 func TestSlidingWindow_FullTableStillAdmitsNewKeys(t *testing.T) {
 	t.Parallel()
 	limiter := ratelimit.New(1, time.Hour).WithMaxKeys(4)
@@ -192,9 +187,6 @@ func TestSlidingWindow_FullTableStillAdmitsNewKeys(t *testing.T) {
 	assert.LessOrEqual(t, limiter.Size(), 4, "and the table is still bounded")
 }
 
-// The shape that matters for abuse: a full table taking a fresh key on every call,
-// which is what a single IPv6 /48 (65536 networks) buys an attacker. Eviction runs
-// under the lock on every one of these, so it must not be a walk of the table.
 func BenchmarkAllow_NewKeyAtCapacity(b *testing.B) {
 	for _, keys := range []int{1_000, 10_000} {
 		b.Run(fmt.Sprintf("maxKeys=%d", keys), func(b *testing.B) {
@@ -211,13 +203,6 @@ func BenchmarkAllow_NewKeyAtCapacity(b *testing.B) {
 	}
 }
 
-// Admitting a new key into a full table must cost the same whether the table holds
-// ten keys or ten thousand, because that path is exactly what an attacker with a /48
-// to spend drives, and it runs under the limiter's only mutex.
-//
-// Counted rather than timed: the walking implementation this replaced looked at every
-// key on every eviction, and a wall-clock ceiling on that flaked under a loaded -race
-// run. One key looked at per eviction is the whole contract.
 func TestSlidingWindow_NewKeyAtCapacityDoesNotWalkTheTable(t *testing.T) {
 	t.Parallel()
 	const maxKeys = 10_000
@@ -239,9 +224,6 @@ func TestSlidingWindow_NewKeyAtCapacityDoesNotWalkTheTable(t *testing.T) {
 	assert.LessOrEqual(t, limiter.Size(), maxKeys, "and the table is still bounded")
 }
 
-// A call admitted by one limiter and refused by the next one did not happen, so the
-// first gives its slot back: a network refused by a server-wide ceiling must not come
-// out of it with its own budget spent too.
 func TestSlidingWindow_Refund(t *testing.T) {
 	t.Parallel()
 	limiter := ratelimit.New(2, time.Hour)

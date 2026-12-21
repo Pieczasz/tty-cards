@@ -8,16 +8,10 @@ import (
 	"go.uber.org/goleak"
 )
 
-// testReader is installed before any test runs because the otel global wires its
-// already-created instruments to the *first* provider it is given and no other
-// (delegateMeterOnce). metrics.go builds its instruments at package init, so this
-// has to happen here or they would record into whichever provider a test happened
-// to install first.
+// Installed before any test runs: the otel global wires init-time instruments to the first provider only.
 var testReader = sdkmetric.NewManualReader()
 
 func TestMain(m *testing.M) {
 	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(testReader)))
-	// Recording must never start a goroutine: every session and game calls into
-	// this package, so one leaked per call is a slow drift in production.
 	goleak.VerifyTestMain(m)
 }

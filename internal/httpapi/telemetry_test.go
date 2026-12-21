@@ -16,9 +16,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// Every visitor of the website polls this API, so a span per request put each
-// visitor's address and User-Agent into Tempo. The request metrics stay; spans go.
-//
 //nolint:paralleltest // reads the process-global span recorder
 func TestNewServer_ProducesNoSpans(t *testing.T) {
 	h := handler(t, Deps{RequestsPerMinute: 10, Users: &stubUsers{rankings: []db.Ranking{ranking("ana", "Poker", 1600)}}})
@@ -33,7 +30,6 @@ func TestNewServer_ProducesNoSpans(t *testing.T) {
 	assert.Empty(t, testSpans.Started(), "the stats API must not produce spans")
 }
 
-// ctxUsers keeps the context the leaderboard handler reached the repository with.
 type ctxUsers struct {
 	stubUsers
 	ctx context.Context //nolint:containedctx // the context under test
@@ -44,10 +40,6 @@ func (c *ctxUsers) BestPlayers(ctx context.Context, game string, limit int) ([]d
 	return c.stubUsers.BestPlayers(ctx, game, limit)
 }
 
-// otelhttp extracted a visitor's traceparent into the request context even with a
-// noop tracer, so the repository's leaderboard span became a child of it and Tempo
-// stored a trace under an id the visitor chose.
-//
 //nolint:paralleltest // reads the process-global span recorder
 func TestNewServer_IgnoresAVisitorsTraceContext(t *testing.T) {
 	users := &ctxUsers{}
@@ -66,20 +58,12 @@ func TestNewServer_IgnoresAVisitorsTraceContext(t *testing.T) {
 	assert.Empty(t, testSpans.Started())
 }
 
-// httpServerAttributeKeys is the whole vocabulary otelhttp's http.server.* metrics may
-// carry here. Every value behind these keys is bounded: the method is normalised to a
-// known verb or _OTHER, the route is a registered mux pattern, and server.address is
-// pinned by WithServerName rather than read from the client's Host header.
 var httpServerAttributeKeys = map[string]bool{
 	"http.request.method": true, "http.response.status_code": true, "http.route": true,
 	"url.scheme": true, "server.address": true,
 	"network.protocol.name": true, "network.protocol.version": true,
 }
 
-// internal/observability's allow-list covers the app's own instruments; otelhttp's are
-// registered here, so they are checked here. A client-chosen Host port used to become
-// server.port - up to 65535 series from one header.
-//
 //nolint:paralleltest // reads the process-global manual reader
 func TestNewServer_HTTPMetricsCarryBoundedAttributesOnly(t *testing.T) {
 	h := handler(t, Deps{RequestsPerMinute: 10})

@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -59,8 +60,6 @@ func TestLoad_ProductionRequiresPassword(t *testing.T) {
 	assert.Contains(t, err.Error(), "DB_PASSWORD")
 }
 
-// Only a local run may talk to its database in plaintext, so every other
-// environment has to default to TLS or it would fail its own validation.
 func TestLoad_SSLModeDefaultsToTLSOutsideDevelopment(t *testing.T) {
 	for env, want := range map[string]string{"development": "disable", "staging": "require", "production": "require"} {
 		t.Run(env, func(t *testing.T) {
@@ -97,10 +96,7 @@ func TestValidate_RateLimit(t *testing.T) {
 	assert.Contains(t, err.Error(), "RATE_LIMIT_CONNECTIONS")
 }
 
-// Every field has to survive the trip, whatever the password looks like: the old
-// keyword/value DSN let a blank or spaced password absorb the keywords after it, and
-// the server connected to a different database than the one it was configured with.
-func TestConfig_DSN(t *testing.T) {
+func TestConfig_DSNRoundTripsAnyPassword(t *testing.T) {
 	t.Parallel()
 
 	passwords := []struct {
@@ -120,7 +116,7 @@ func TestConfig_DSN(t *testing.T) {
 				DBHost:     "localhost",
 				DBUser:     "postgres",
 				DBPassword: config.Secret(pw.value),
-				DBName:     "terminal_card",
+				DBName:     "tty_cards",
 				DBPort:     5432,
 				DBSSLMode:  "disable",
 			}
@@ -129,7 +125,7 @@ func TestConfig_DSN(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, "localhost:5432", parsed.Host)
-			assert.Equal(t, "/terminal_card", parsed.Path)
+			assert.Equal(t, "/tty_cards", parsed.Path)
 			assert.Equal(t, "postgres", parsed.User.Username())
 			password, _ := parsed.User.Password()
 			assert.Equal(t, pw.value, password, "the driver must read back the configured password")
@@ -139,7 +135,6 @@ func TestConfig_DSN(t *testing.T) {
 	}
 }
 
-// An env var that is present but blank must not defeat the default.
 func TestLoad_BlankEnvFallsBackToDefault(t *testing.T) {
 	blanked := []string{
 		"SERVER_HOST", "SSH_KEY_PATH", "DB_HOST", "DB_USER", "DB_NAME",
@@ -154,18 +149,15 @@ func TestLoad_BlankEnvFallsBackToDefault(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "0.0.0.0", cfg.ServerHost)
-	assert.Equal(t, ".wishlist/server", cfg.SSHKeyPath)
+	assert.Equal(t, ".tty-cards/host_key", cfg.SSHKeyPath)
 	assert.Equal(t, "localhost", cfg.DBHost)
 	assert.Equal(t, "postgres", cfg.DBUser)
-	assert.Equal(t, "terminal_card", cfg.DBName)
+	assert.Equal(t, "tty_cards", cfg.DBName)
 	assert.Equal(t, "disable", cfg.DBSSLMode)
 	assert.Equal(t, "http://localhost:4317", cfg.OTelEndpoint)
 	assert.NotEmpty(t, cfg.ServiceVersion, "version always resolves to something")
 }
 
-// httpapi.NewServer applies no defaults of its own, so Load is the only place the
-// stats API gets a rate and an origin: a zero rate refuses every visitor and an empty
-// origin breaks the website's fetch.
 func TestLoad_StatsAPIDefaults(t *testing.T) {
 	t.Setenv("ENV", "development")
 	t.Setenv("API_REQUESTS_PER_MINUTE", "")
@@ -181,8 +173,6 @@ func TestLoad_StatsAPIDefaults(t *testing.T) {
 	require.ErrorContains(t, err, "API_REQUESTS_PER_MINUTE")
 }
 
-// X-Forwarded-For on a directly reachable listener can be forged, so off is the only
-// safe default and turning it on takes an explicit opt-in.
 func TestLoad_TrustProxyDefaultsToOff(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -208,9 +198,6 @@ func TestLoad_TrustProxyDefaultsToOff(t *testing.T) {
 	}
 }
 
-// The four switches used to spell "true" four ways: == "true", != "false", a three-word
-// allow-list and a plain string compare. So PROXY_PROTOCOL=off kept the PROXY header
-// on and API_TRUST_PROXY=yes left it off. A value ParseBool refuses now fails the boot.
 func TestLoad_BoolEnvTypoFailsTheBoot(t *testing.T) {
 	for _, key := range []string{"API_TRUST_PROXY", "PROXY_PROTOCOL"} {
 		for _, value := range []string{"yes", "off", "ture"} {
@@ -235,9 +222,6 @@ func TestLoad_BoolEnvs(t *testing.T) {
 	assert.False(t, cfg.ProxyProtocol)
 }
 
-// The OTel SDK reads OTEL_EXPORTER_OTLP_ENDPOINT itself and wants a URL, so a bare
-// host:port logged a parse error on every boot. The scheme also says whether the
-// exporters use TLS, which is why the separate insecure switch is gone.
 func TestLoad_OTelEndpointIsAURL(t *testing.T) {
 	for _, tc := range []struct {
 		env, want string
@@ -279,7 +263,6 @@ func TestLoad_OTelEndpointIsAURL(t *testing.T) {
 	}
 }
 
-// Every bad variable is reported at once, so a broken .env is fixed in one pass.
 func TestLoad_ReportsEveryInvalidVariable(t *testing.T) {
 	t.Setenv("ENV", "development")
 	t.Setenv("SERVER_PORT", "x")
@@ -293,8 +276,6 @@ func TestLoad_ReportsEveryInvalidVariable(t *testing.T) {
 	}
 }
 
-// An explicitly configured SSL mode has to survive Load: silently replacing it with the
-// environment default would either weaken or break a deployment.
 func TestLoad_ExplicitSSLModeIsHonored(t *testing.T) {
 	t.Setenv("ENV", "production")
 	t.Setenv("DB_PASSWORD", "secret")
@@ -306,7 +287,6 @@ func TestLoad_ExplicitSSLModeIsHonored(t *testing.T) {
 	assert.Equal(t, "verify-full", cfg.DBSSLMode)
 }
 
-// .env is a development convenience.
 func TestResolveEnv_DotEnvLoadedOutsideProductionOnly(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -315,7 +295,7 @@ func TestResolveEnv_DotEnvLoadedOutsideProductionOnly(t *testing.T) {
 	}{
 		{name: "development reads .env", env: "development", wantDBName: "from_dotenv"},
 		{name: "staging reads .env", env: "staging", wantDBName: "from_dotenv"},
-		{name: "production ignores .env", env: "production", wantDBName: "terminal_card"},
+		{name: "production ignores .env", env: "production", wantDBName: "tty_cards"},
 	}
 
 	for _, tt := range tests {
@@ -327,8 +307,7 @@ func TestResolveEnv_DotEnvLoadedOutsideProductionOnly(t *testing.T) {
 			t.Setenv("ENV", tt.env)
 			t.Setenv("DB_PASSWORD", "secret")
 			t.Setenv("PROXY_PROTOCOL", "false")
-			// godotenv never overrides a variable that is already present, so this one
-			// has to be genuinely absent for the file to be observable at all.
+			// godotenv never overrides a variable already present, so this one has to be genuinely absent.
 			t.Setenv("DB_NAME", "")
 			require.NoError(t, os.Unsetenv("DB_NAME"))
 
@@ -340,10 +319,6 @@ func TestResolveEnv_DotEnvLoadedOutsideProductionOnly(t *testing.T) {
 	}
 }
 
-// ENV is settled before .env is read, so production never reads it. An ENV line
-// in .env used to be read too late and ignored: ENV=staging there booted as
-// development with every fail-closed check off. It now fails the boot, whether or
-// not the process also sets ENV.
 func TestResolveEnv_ENVInDotEnvFailsTheBoot(t *testing.T) {
 	for _, process := range []string{"", "development", "staging"} {
 		t.Run("process ENV="+process, func(t *testing.T) {
@@ -361,8 +336,6 @@ func TestResolveEnv_ENVInDotEnvFailsTheBoot(t *testing.T) {
 	}
 }
 
-// A .env that fails to parse used to be ignored, so the server booted without the
-// settings it was written to provide.
 func TestResolveEnv_MalformedDotEnvFailsTheBoot(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("DB_NAME=\"unterminated\nnot a pair\n"), 0o600))
@@ -373,9 +346,6 @@ func TestResolveEnv_MalformedDotEnvFailsTheBoot(t *testing.T) {
 	require.ErrorContains(t, err, ".env")
 }
 
-// A mistyped ENV used to mean development, which silently switched off every
-// production check - the password requirement, the TLS default - on the one
-// deployment that needed them.
 func TestResolveEnv_UnknownIsAnError(t *testing.T) {
 	for _, env := range []string{"wat", "prod", "Production"} {
 		t.Run(env, func(t *testing.T) {
@@ -388,9 +358,6 @@ func TestResolveEnv_UnknownIsAnError(t *testing.T) {
 	}
 }
 
-// prefer and allow fall back to plaintext whenever the server declines TLS, so
-// outside development they are disable with extra steps. No host is exempt: "db" is
-// only as private as the network compose happens to put it on.
 func TestValidate_OnlyDevelopmentMayUsePlaintext(t *testing.T) {
 	t.Parallel()
 	base := func(env, mode, host string) *config.Config {
@@ -436,9 +403,7 @@ func TestValidate_OnlyDevelopmentMayUsePlaintext(t *testing.T) {
 	}
 }
 
-// make loadtest registers one account per session, far past the production budget
-// of five an hour, so the budget has to be settable without a rebuild.
-func TestLoad_RegistrationBudget(t *testing.T) {
+func TestLoad_RegistrationBudgetIsConfigurable(t *testing.T) {
 	t.Run("defaults", func(t *testing.T) {
 		t.Setenv("ENV", "development")
 		t.Setenv("REGISTRATION_LIMIT", "")
@@ -477,8 +442,7 @@ func TestLoad_RegistrationBudget(t *testing.T) {
 	})
 }
 
-// RATE_LIMIT_WINDOW is a Go duration, like REGISTRATION_WINDOW.
-func TestLoad_RateLimitWindow(t *testing.T) {
+func TestLoad_RateLimitWindowIsADuration(t *testing.T) {
 	t.Run("a duration", func(t *testing.T) {
 		t.Setenv("ENV", "development")
 		t.Setenv("RATE_LIMIT_WINDOW", "250ms")
@@ -496,8 +460,6 @@ func TestLoad_RateLimitWindow(t *testing.T) {
 	})
 }
 
-// The PROXY header names the client address every limiter keys on, so accepting it
-// from anyone lets anyone choose their own address.
 func TestLoad_ProxyTrustedCIDRs(t *testing.T) {
 	t.Run("unset trusts every peer, as before", func(t *testing.T) {
 		t.Setenv("ENV", "development")
@@ -517,9 +479,6 @@ func TestLoad_ProxyTrustedCIDRs(t *testing.T) {
 		assert.Equal(t, "172.30.0.0/24", cfg.ProxyTrustedCIDRs[0].String())
 		assert.Equal(t, "fd00:30::/64", cfg.ProxyTrustedCIDRs[1].String())
 	})
-	// net.ParseCIDR, which the PROXY listener uses, reads ::ffff:0.0.0.0/96 as
-	// 0.0.0.0/0 while netip, which the stats API uses, matches no IPv4 peer with
-	// it. An IPv4-mapped prefix is refused so the two can never disagree.
 	t.Run("an IPv4-mapped prefix fails the boot", func(t *testing.T) {
 		for _, value := range []string{"::ffff:0.0.0.0/96", "::ffff:172.29.69.0/120"} {
 			t.Setenv("ENV", "development")
@@ -583,7 +542,6 @@ func TestLoad_ProxyTrustRejectsTheWholeNet(t *testing.T) {
 	}
 }
 
-// Each of these limits is "at least one", so one itself has to pass.
 func TestValidate_LowestAllowedValuesAreValid(t *testing.T) {
 	t.Parallel()
 
@@ -617,8 +575,6 @@ func TestValidate_LowestAllowedValuesAreValid(t *testing.T) {
 			breakIt: func(c *config.Config) { c.APIRequestsPerMinute = 0 },
 			want:    "API_REQUESTS_PER_MINUTE",
 		},
-		// LimitListener accepts nothing at all with a non-positive limit, so the
-		// server would come up healthy and refuse every player.
 		{name: "no connections at all", breakIt: func(c *config.Config) { c.MaxConnections = 0 }, want: "MAX_CONNECTIONS"},
 		{name: "negative connections", breakIt: func(c *config.Config) { c.MaxConnections = -1 }, want: "MAX_CONNECTIONS"},
 		{name: "no registrations", breakIt: func(c *config.Config) { c.RegistrationLimit = 0 }, want: "REGISTRATION_LIMIT"},
@@ -652,9 +608,6 @@ func TestValidate_LowestAllowedValuesAreValid(t *testing.T) {
 	}
 }
 
-// A Config is logged, printed and marshalled whole, so the password has to be
-// unprintable by construction: every formatter a careless debug line might use is
-// checked here, and only DSN, which the driver needs, may carry it.
 func TestConfig_PasswordNeverRenders(t *testing.T) {
 	t.Parallel()
 	const password = "super-secret-value"
@@ -693,7 +646,6 @@ func TestConfig_PasswordNeverRenders(t *testing.T) {
 	assert.Contains(t, cfg.DSN(), ":"+password+"@", "the driver still gets the password")
 }
 
-// An unset password is worth seeing in a dump; it is not a secret.
 func TestSecret_EmptyRendersEmpty(t *testing.T) {
 	t.Parallel()
 	assert.Empty(t, fmt.Sprint(config.Secret("")))
@@ -730,7 +682,6 @@ func TestLoad_LogLevel(t *testing.T) {
 	}
 }
 
-// Only a local run logs every SQL statement; staging is meant to look like production.
 func TestConfig_EnvPredicates(t *testing.T) {
 	t.Parallel()
 	for env, want := range map[string][2]bool{
@@ -741,5 +692,53 @@ func TestConfig_EnvPredicates(t *testing.T) {
 		c := &config.Config{Env: env}
 		assert.Equal(t, want[0], c.IsDevelopment(), env)
 		assert.Equal(t, want[1], c.IsProduction(), env)
+	}
+}
+
+func TestLogEnvironment_WarnsUnlessProduction(t *testing.T) {
+	for env, wantLevel := range map[string]string{
+		"":            "WARN",
+		"development": "WARN",
+		"staging":     "WARN",
+		"production":  "INFO",
+	} {
+		t.Run("ENV="+env, func(t *testing.T) {
+			t.Setenv("ENV", env)
+			t.Setenv("DB_PASSWORD", "secret")
+			t.Setenv("DB_SSLMODE", "")
+			t.Setenv("PROXY_PROTOCOL", "false")
+			cfg, err := config.Load()
+			require.NoError(t, err)
+
+			var logged bytes.Buffer
+			original := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, nil)))
+			t.Cleanup(func() { slog.SetDefault(original) })
+			cfg.LogEnvironment(t.Context())
+
+			var record map[string]any
+			require.NoError(t, json.Unmarshal(logged.Bytes(), &record))
+			assert.Equal(t, wantLevel, record["level"])
+			assert.Equal(t, cmp.Or(env, "development"), record["environment"])
+		})
+	}
+}
+
+func TestLoad_ExamplePasswordIsRefusedOutsideDevelopment(t *testing.T) {
+	for env, wantErr := range map[string]bool{"development": false, "staging": true, "production": true} {
+		t.Run(env, func(t *testing.T) {
+			t.Setenv("ENV", env)
+			t.Setenv("DB_PASSWORD", "your_local_database_password")
+			t.Setenv("DB_SSLMODE", "")
+			t.Setenv("PROXY_PROTOCOL", "false")
+
+			_, err := config.Load()
+			if !wantErr {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, "DB_PASSWORD is the .env.example placeholder")
+			require.ErrorContains(t, err, "set a real password")
+		})
 	}
 }

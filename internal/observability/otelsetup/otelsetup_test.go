@@ -32,16 +32,10 @@ func (m *mockLogsService) Export(_ context.Context, req *collogpb.ExportLogsServ
 	return &collogpb.ExportLogsServiceResponse{}, nil
 }
 
-// Setup exports traces and metrics as well as logs, and all three have to
-// survive shutdown: a signal that only flushes one of them loses the other two on
-// every deploy, which is exactly when the interesting telemetry is produced.
 type mockTraceService struct {
 	coltracepb.UnimplementedTraceServiceServer
 	requests []*coltracepb.ExportTraceServiceRequest
-	// stall holds each export past providerShutdownTimeout. It answers in the end
-	// rather than never: the span processor's export outlives a shutdown that gave up
-	// on it, and an export that never returned would be a leaked goroutine.
-	stall time.Duration
+	stall    time.Duration
 }
 
 func (m *mockTraceService) Export(
@@ -71,7 +65,6 @@ type collector struct {
 	endpoint string
 }
 
-// startCollector serves the three OTLP services on a loopback port for this test.
 func startCollector(t *testing.T, stallTraces time.Duration) *collector {
 	t.Helper()
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -88,13 +81,10 @@ func startCollector(t *testing.T, stallTraces time.Duration) *collector {
 	coltracepb.RegisterTraceServiceServer(grpcServer, c.traces)
 	colmetricpb.RegisterMetricsServiceServer(grpcServer, c.metrics)
 	go func() { _ = grpcServer.Serve(lis) }()
-	// Graceful: a stalled export still gets its answer, so the exporter is not left
-	// retrying against a closed connection after the test.
 	t.Cleanup(grpcServer.GracefulStop)
 	return c
 }
 
-// emitOneOfEach gives every provider something to flush at shutdown.
 func emitOneOfEach(ctx context.Context) {
 	var record otellog.Record
 	record.SetBody(attribute.StringValue("hello from test"))
@@ -104,7 +94,6 @@ func emitOneOfEach(ctx context.Context) {
 	span.End()
 }
 
-// metricNames flattens an export request down to the instrument names in it.
 func metricNames(reqs []*colmetricpb.ExportMetricsServiceRequest) []string {
 	var out []string
 	for _, req := range reqs {
@@ -127,12 +116,8 @@ func resourceAttrs(attrs []*commonpb.KeyValue) map[string]string {
 	return out
 }
 
-// Setup installs process-global providers (otel.SetTracerProvider,
-// global.SetLoggerProvider), so this test cannot share the process with a parallel
-// one that also reads or writes them.
-//
 //nolint:paralleltest // mutates process-global OTel providers
-func TestOTel_Integration(t *testing.T) {
+func TestOTel_ShutdownFlushesLogsTracesAndMetrics(t *testing.T) {
 	c := startCollector(t, 0)
 	ctx := t.Context()
 	shutdown, err := Setup(ctx, &config.Config{OTelEndpoint: c.endpoint, Env: "development"})
@@ -144,8 +129,6 @@ func TestOTel_Integration(t *testing.T) {
 	require.NotEmpty(t, c.logs.requests, "expected mock server to receive logs")
 	req := c.logs.requests[0]
 	require.NotEmpty(t, req.ResourceLogs)
-	// A fixed service.name is one Prometheus job and one Loki service_name for every
-	// environment; the environment is its own attribute rather than a name prefix.
 	res := resourceAttrs(req.ResourceLogs[0].Resource.Attributes)
 	assert.Equal(t, "tty-cards-server", res["service.name"])
 	assert.Equal(t, "development", res["deployment.environment.name"])
@@ -163,14 +146,9 @@ func TestOTel_Integration(t *testing.T) {
 
 	assertAlertedSeriesSeeded(t)
 
-	// Nothing in the process reads baggage; a propagator for it only widened what a
-	// caller could inject.
 	assert.ElementsMatch(t, []string{"traceparent", "tracestate"}, otel.GetTextMapPropagator().Fields())
 }
 
-// An alert on increase() needs a sample before the first event, and a counter has no
-// series until its first Add. observability's instruments record into testReader,
-// which TestMain installed first, and nothing else here records them.
 func assertAlertedSeriesSeeded(t *testing.T) {
 	t.Helper()
 	finalize, drops := map[string]bool{}, map[string]bool{}
@@ -205,10 +183,6 @@ func assertAlertedSeriesSeeded(t *testing.T) {
 	assert.True(t, panics, "no ttycards.ssh.session.panics series before the first panic")
 }
 
-// Setup used to shut the providers down in the order it built them, logs first, under
-// one deadline: a collector that stalled on one signal spent the whole window and the
-// rest - the final metric flush included - were never sent.
-//
 //nolint:paralleltest // mutates process-global OTel providers
 func TestOTel_OneStalledExporterDoesNotCostTheOthers(t *testing.T) {
 	c := startCollector(t, providerShutdownTimeout+time.Second)
@@ -225,10 +199,6 @@ func TestOTel_OneStalledExporterDoesNotCostTheOthers(t *testing.T) {
 	assert.NotEmpty(t, c.logs.requests, "the log flush was lost to the stalled trace exporter")
 }
 
-// The SDK's default sampler reads OTEL_TRACES_SAMPLER, a knob outside config.Load
-// that could switch tracing off without a trace of its own.
-//
-// t.Setenv already rules out t.Parallel.
 func TestOTel_SamplerIgnoresTheEnvironment(t *testing.T) {
 	t.Setenv("OTEL_TRACES_SAMPLER", "always_off")
 	c := startCollector(t, 0)
@@ -242,9 +212,6 @@ func TestOTel_SamplerIgnoresTheEnvironment(t *testing.T) {
 	require.NoError(t, shutdown(ctx))
 }
 
-// A zoned IPv6 URL passes url.Parse, and so config, but not gRPC's target parser:
-// the one endpoint Setup itself refuses at boot.
-//
 //nolint:paralleltest // Setup touches process-global providers
 func TestOTel_UnusableEndpointIsAFatalError(t *testing.T) {
 	shutdown, err := Setup(t.Context(), &config.Config{
@@ -257,7 +224,6 @@ func TestOTel_UnusableEndpointIsAFatalError(t *testing.T) {
 	assert.Contains(t, err.Error(), "logger provider")
 }
 
-// Setup stops at the logger, so the tracer and meter refusals are checked on their own.
 func TestOTel_ProvidersRefuseAnUndialableEndpoint(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{OTelEndpoint: "http://[fe80::1%25en0]:4317", Env: "production"}

@@ -15,18 +15,11 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
-// boundedAttributeKeys is the whole vocabulary a metric attribute may use. Anything
-// that identifies a person or a session - username, user id, lobby code, address,
-// game id - multiplies the time series by the number of players and is what turns a
-// 512MB Prometheus into an OOM. Those belong on spans and log lines, where
-// cardinality is free.
 var boundedAttributeKeys = map[string]bool{
 	"outcome": true, "limiter": true, "game_type": true,
 	"ranked": true, "reason": true, "stream": true,
 }
 
-// recordEverything calls every instrument this package exposes once, so the
-// collection below sees the complete attribute vocabulary rather than a sample.
 func recordEverything(ctx context.Context) {
 	SSHSession(ctx, "accepted")
 	SSHSessionEnded(ctx, 42*time.Second, "clean")
@@ -53,8 +46,6 @@ func collect(t *testing.T) metricdata.ResourceMetrics {
 	return got
 }
 
-// Shares the process-global meter, so it cannot run beside anything else that reads it.
-//
 //nolint:paralleltest // reads a process-global manual reader
 func TestMetrics_AreRecordedWithBoundedAttributesOnly(t *testing.T) {
 	ctx := t.Context()
@@ -91,15 +82,10 @@ func TestMetrics_AreRecordedWithBoundedAttributesOnly(t *testing.T) {
 	}
 }
 
-// The SDK's default boundaries (0 to 10000) are meant for milliseconds. On seconds
-// they gave no resolution under 5s and put everything past 2.8h into +Inf.
-//
 //nolint:paralleltest // reads a process-global manual reader
 func TestHistograms_BucketTheirOwnRange(t *testing.T) {
 	recordEverything(t.Context())
 
-	// finest is a positive bound the histogram must have at or below it, so short
-	// values are told apart; longest is what the last finite bucket must still reach.
 	want := map[string]struct{ finest, longest float64 }{
 		"ttycards.ssh.session.duration": {finest: 1, longest: 8 * 3600},
 		"ttycards.game.duration":        {finest: 10, longest: 3 * 3600},
@@ -126,8 +112,6 @@ func TestHistograms_BucketTheirOwnRange(t *testing.T) {
 	assert.Equal(t, len(want), seen)
 }
 
-// attributeSets pulls the attribute sets out of whichever aggregation the metric
-// happens to use; the SDK has no common interface for that.
 type attributeSet = []attribute.KeyValue
 
 func attributeSets(m metricdata.Metrics) []attributeSet {
@@ -149,14 +133,8 @@ func attributeSets(m metricdata.Metrics) []attributeSet {
 	return out
 }
 
-// RegisterDBStats is the only early warning before the connection pool saturates and
-// queries start queueing silently, so its callback has to actually observe - and the
-// max beside the used count is what makes "near saturation" a ratio an alert can read.
-//
 //nolint:paralleltest // reads a process-global manual reader
 func TestRegisterDBStats_ObservesThePool(t *testing.T) {
-	// sql.OpenDB rather than sql.Open: the pool's counters are the subject, and a
-	// connector that is never dialled gives them without dragging a driver in.
 	pool := sql.OpenDB(unusedConnector{})
 	pool.SetMaxOpenConns(25)
 	t.Cleanup(func() { _ = pool.Close() })
@@ -180,9 +158,6 @@ func TestRegisterDBStats_ObservesThePool(t *testing.T) {
 	assert.Equal(t, int64(25), found["ttycards.db.pool.connections.max"])
 }
 
-// The gauge reads the tracker's count at collection time; a second counter kept
-// beside it is what used to be able to disagree with the number the tracker enforces.
-//
 //nolint:paralleltest // reads a process-global manual reader
 func TestRegisterSessionGauge_ObservesTheCount(t *testing.T) {
 	online := 3
@@ -209,12 +184,9 @@ func (unusedConnector) Connect(context.Context) (driver.Conn, error) {
 }
 func (unusedConnector) Driver() driver.Driver { return nil }
 
-// The must* helpers trade an error return for a panic because a bad instrument name
-// is a typo in this file, not a runtime condition. That bargain only holds if the
-// panic is real: a silently nil instrument would drop the metric instead.
 func TestMustInstruments_PanicOnAMalformedName(t *testing.T) {
 	t.Parallel()
 
 	assert.Panics(t, func() { mustCounter("", "no name") })
-	assert.Panics(t, func() { mustHistogram("", "no name") })
+	assert.Panics(t, func() { mustSecondsHistogram("", "no name") })
 }

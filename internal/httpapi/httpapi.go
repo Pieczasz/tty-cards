@@ -1,6 +1,4 @@
-// Package httpapi serves the small read-only JSON feed the marketing site reads:
-// how many people are connected, how many hands are in play, and the top of the
-// leaderboard.
+// Package httpapi serves the read-only JSON stats feed the marketing site reads.
 package httpapi
 
 import (
@@ -27,9 +25,7 @@ import (
 )
 
 const (
-	// 200 is also the repository's bestPlayersCacheSize, so every limit this endpoint
-	// accepts is one the cache can serve. Raising it past that turns each request
-	// into its own database query.
+	// Equal to the repository's bestPlayersCacheSize: a larger limit makes every request a database query.
 	maxLeaderboardLimit = 200
 	defaultLimit        = 5
 
@@ -42,22 +38,16 @@ const (
 	healthTimeout = 2 * time.Second
 )
 
-// SessionCounter is how many players are connected: ssh.SessionTracker in production.
 type SessionCounter interface {
 	Count() int
 }
 
-// LobbyCounter is how many tables are playing and waiting: lobby.Manager in production.
 type LobbyCounter interface {
 	Stats() (inGame, waiting int)
 }
 
-// ErrMissingDeps refuses a server built without its counters, its repository or its
-// health probe. A nil one used to be skipped, so a miswiring served zeros, an empty
-// leaderboard or an unconditional healthy forever instead of failing the boot.
 var ErrMissingDeps = errors.New("stats api needs Sessions, Lobbies, Users and Health")
 
-// Deps are what the stats API reads from. Sessions, Lobbies, Users and Health are required.
 type Deps struct {
 	Sessions SessionCounter
 	Lobbies  LobbyCounter
@@ -92,8 +82,6 @@ type leaderboardEntry struct {
 	Elo      uint32 `json:"elo"`
 }
 
-// NewServer returns the stats API's http.Server for addr, with its timeouts set. The
-// caller runs and shuts it down.
 func NewServer(addr string, deps Deps) (*http.Server, error) {
 	h, err := newHandler(deps)
 	if err != nil {
@@ -129,9 +117,6 @@ func newHandler(deps Deps) (http.Handler, error) {
 		writeError(w, r, http.StatusNotFound, "not found")
 	})
 
-	// No spans and no propagation: a noop tracer still carries an extracted
-	// traceparent into the request context, where the repository's spans would take
-	// the visitor's chosen trace id as their parent.
 	return otelhttp.NewHandler(
 		withCORS(deps.AllowOrigin, withRateLimit(limiter, clientAddr, mux)),
 		"stats-api",
@@ -261,8 +246,6 @@ func withRateLimit(
 	next http.Handler,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Probes must not share the visitor budget: a scraper or page poll would
-		// otherwise 429 /healthz and look like the process is down.
 		if r.URL.Path != "/healthz" && !limiter.Allow(ratelimit.NetKey(clientAddr(r))) {
 			observability.RateLimitReject(r.Context(), "http")
 			w.Header().Set("Retry-After", "60")
@@ -275,9 +258,6 @@ func withRateLimit(
 
 func healthHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Not cancelled with the request: net/http cancels it as soon as a client
-		// half-closes, as `nc` and some probes do, and the ping then failed a
-		// healthy server with a 503 and an ERROR line. healthTimeout still bounds it.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), healthTimeout)
 		defer cancel()
 		if err := deps.Health(ctx); err != nil {
@@ -285,7 +265,6 @@ func healthHandler(deps Deps) http.HandlerFunc {
 			writeError(w, r, http.StatusServiceUnavailable, "unhealthy")
 			return
 		}
-		// Not writeJSON: a cached health answer is a lie about a later moment.
 		w.Header().Set("Cache-Control", "no-store")
 		encodeJSON(w, r, http.StatusOK, healthResponse{Status: "ok"})
 	}

@@ -1,8 +1,8 @@
-// Package config reads the server's environment into one validated Config. Every
-// malformed value fails the boot.
+// Package config reads the server's environment into one validated Config, failing the boot on any malformed value.
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-// DefaultAPIPort is the stats API's port when API_PORT is unset.
 const DefaultAPIPort = 6970
 const fallbackVersion = "0.1.0"
+const exampleDBPassword Secret = "your_local_database_password"
 
 const (
 	envProduction  = "production"
@@ -24,7 +24,6 @@ const (
 	envStaging     = "staging"
 )
 
-// Config is the whole of the server's configuration, as Load reads it.
 type Config struct {
 	Env            string
 	ServerHost     string
@@ -50,86 +49,43 @@ type Config struct {
 	DBSSLMode      string
 	DBMaxOpenConns int
 
-	// OTelEndpoint is an http:// or https:// URL; the scheme decides TLS.
 	OTelEndpoint string
 	LogLevel     slog.Level
 
-	RateLimitCount     int
-	RateLimitWindow    time.Duration
-	RegistrationLimit  int
-	RegistrationWindow time.Duration
-	// RegistrationLimitWide is the budget per IPv6 /48 (ratelimit.WideKey), beside
-	// RegistrationLimit's per /64: a free tunnel is a /48, 65,536 /64 budgets.
-	RegistrationLimitWide int
-	// RegistrationGlobalLimit is the ceiling across every network, for an attacker
-	// with more networks than any per-network budget can see.
+	RateLimitCount          int
+	RateLimitWindow         time.Duration
+	RegistrationLimit       int
+	RegistrationWindow      time.Duration
+	RegistrationLimitWide   int
 	RegistrationGlobalLimit int
 }
 
-// IsProduction reports ENV=production, which turns on the checks a staging or
-// development boot may skip, such as a required database password.
 func (c *Config) IsProduction() bool { return c.Env == envProduction }
 
-// IsDevelopment reports ENV=development, the only environment allowed a
-// plaintext database and an empty PROXY_TRUSTED_CIDRS.
 func (c *Config) IsDevelopment() bool { return c.Env == envDevelopment }
 
-// Load reads the environment (and .env outside production) into a validated Config.
-// ENV itself comes from the process environment only, since it decides whether
-// .env is read at all.
+func (c *Config) LogEnvironment(ctx context.Context) {
+	if c.IsProduction() {
+		slog.InfoContext(ctx, "environment resolved", "environment", c.Env)
+		return
+	}
+	slog.WarnContext(ctx, "environment is not production: set ENV=production on a production host",
+		"environment", c.Env)
+}
+
 func Load() (*Config, error) {
 	environment, err := resolveEnvironment()
 	if err != nil {
 		return nil, err
 	}
-	defaultSSLMode := "require"
-	if environment == envDevelopment {
-		defaultSSLMode = "disable"
-	}
-	defaultOTelEndpoint := "http://localhost:4317"
-	if environment == envProduction {
-		defaultOTelEndpoint = "https://localhost:4317"
-	}
 
 	r := &envReader{}
-	cfg := &Config{
-		Env:            environment,
-		ServerHost:     getEnv("SERVER_HOST", "0.0.0.0"),
-		ServerPort:     r.int("SERVER_PORT", 6969),
-		ServiceVersion: getEnv("SERVICE_VERSION", detectVersion()),
-
-		APIPort:              r.int("API_PORT", DefaultAPIPort),
-		APIAllowOrigin:       getEnv("API_ALLOW_ORIGIN", "*"),
-		APIRequestsPerMinute: r.int("API_REQUESTS_PER_MINUTE", 120),
-		APITrustProxy:        r.bool("API_TRUST_PROXY", false),
-
-		ProxyProtocol:     r.bool("PROXY_PROTOCOL", true),
-		ProxyTrustedCIDRs: r.prefixes("PROXY_TRUSTED_CIDRS"),
-
-		MaxConnections: r.int("MAX_CONNECTIONS", 1000),
-		SSHKeyPath:     getEnv("SSH_KEY_PATH", ".wishlist/server"),
-
-		DBHost:         getEnv("DB_HOST", "localhost"),
-		DBPort:         r.int("DB_PORT", 5432),
-		DBUser:         getEnv("DB_USER", "postgres"),
-		DBName:         getEnv("DB_NAME", "terminal_card"),
-		DBPassword:     Secret(getEnv("DB_PASSWORD", "")),
-		DBSSLMode:      getEnv("DB_SSLMODE", defaultSSLMode),
-		DBMaxOpenConns: r.int("DB_MAX_OPEN_CONNS", 25),
-
-		OTelEndpoint: r.endpointURL("OTEL_EXPORTER_OTLP_ENDPOINT", defaultOTelEndpoint),
-		LogLevel:     r.logLevel("LOG_LEVEL"),
-
-		RateLimitCount:     r.int("RATE_LIMIT_CONNECTIONS", 5),
-		RateLimitWindow:    r.duration("RATE_LIMIT_WINDOW", time.Second),
-		RegistrationLimit:  r.int("REGISTRATION_LIMIT", 5),
-		RegistrationWindow: r.duration("REGISTRATION_WINDOW", time.Hour),
-		// Four /64s' worth per /48: a household or office shares one. 600 an hour is a
-		// launch spike for a 1000-player goal with room to spare, while a botnet that
-		// spreads past every per-network budget still mints at most 14,400 rows a day.
-		RegistrationLimitWide:   r.int("REGISTRATION_LIMIT_WIDE", 20),
-		RegistrationGlobalLimit: r.int("REGISTRATION_GLOBAL_LIMIT", 600),
-	}
+	cfg := &Config{Env: environment}
+	r.readServer(cfg)
+	r.readStatsAPI(cfg)
+	r.readDatabase(cfg)
+	r.readTelemetry(cfg)
+	r.readRateLimits(cfg)
 	if r.err != nil {
 		return nil, r.err
 	}
@@ -140,8 +96,61 @@ func Load() (*Config, error) {
 	return cfg, nil
 }
 
-// Validate checks every limit and that only development talks to its database in
-// plaintext.
+func (r *envReader) readServer(cfg *Config) {
+	cfg.ServerHost = getEnv("SERVER_HOST", "0.0.0.0")
+	cfg.ServerPort = r.int("SERVER_PORT", 6969)
+	cfg.ServiceVersion = getEnv("SERVICE_VERSION", detectVersion())
+	cfg.ProxyProtocol = r.bool("PROXY_PROTOCOL", true)
+	cfg.ProxyTrustedCIDRs = r.prefixes("PROXY_TRUSTED_CIDRS")
+	cfg.MaxConnections = r.int("MAX_CONNECTIONS", 1000)
+	cfg.SSHKeyPath = getEnv("SSH_KEY_PATH", ".tty-cards/host_key")
+}
+
+func (r *envReader) readStatsAPI(cfg *Config) {
+	cfg.APIPort = r.int("API_PORT", DefaultAPIPort)
+	cfg.APIAllowOrigin = getEnv("API_ALLOW_ORIGIN", "*")
+	cfg.APIRequestsPerMinute = r.int("API_REQUESTS_PER_MINUTE", 120)
+	cfg.APITrustProxy = r.bool("API_TRUST_PROXY", false)
+}
+
+func (r *envReader) readDatabase(cfg *Config) {
+	cfg.DBHost = getEnv("DB_HOST", "localhost")
+	cfg.DBPort = r.int("DB_PORT", 5432)
+	cfg.DBUser = getEnv("DB_USER", "postgres")
+	cfg.DBName = getEnv("DB_NAME", "tty_cards")
+	cfg.DBPassword = Secret(getEnv("DB_PASSWORD", ""))
+	cfg.DBSSLMode = getEnv("DB_SSLMODE", defaultSSLMode(cfg.Env))
+	cfg.DBMaxOpenConns = r.int("DB_MAX_OPEN_CONNS", 25)
+}
+
+func defaultSSLMode(environment string) string {
+	if environment == envDevelopment {
+		return "disable"
+	}
+	return "require"
+}
+
+func (r *envReader) readTelemetry(cfg *Config) {
+	cfg.OTelEndpoint = r.endpointURL("OTEL_EXPORTER_OTLP_ENDPOINT", defaultOTelEndpoint(cfg.Env))
+	cfg.LogLevel = r.logLevel("LOG_LEVEL")
+}
+
+func defaultOTelEndpoint(environment string) string {
+	if environment == envProduction {
+		return "https://localhost:4317"
+	}
+	return "http://localhost:4317"
+}
+
+func (r *envReader) readRateLimits(cfg *Config) {
+	cfg.RateLimitCount = r.int("RATE_LIMIT_CONNECTIONS", 5)
+	cfg.RateLimitWindow = r.duration("RATE_LIMIT_WINDOW", time.Second)
+	cfg.RegistrationLimit = r.int("REGISTRATION_LIMIT", 5)
+	cfg.RegistrationWindow = r.duration("REGISTRATION_WINDOW", time.Hour)
+	cfg.RegistrationLimitWide = r.int("REGISTRATION_LIMIT_WIDE", 20)
+	cfg.RegistrationGlobalLimit = r.int("REGISTRATION_GLOBAL_LIMIT", 600)
+}
+
 func (c *Config) Validate() error {
 	if err := c.validateDB(); err != nil {
 		return err
@@ -170,14 +179,15 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// validateDB exempts no host: "db" is only as private as the network compose puts it
-// on, and prefer or allow fall back to plaintext whenever the server declines TLS.
 func (c *Config) validateDB() error {
 	if c.IsProduction() && c.DBPassword == "" {
 		return errors.New("DB_PASSWORD is required when ENV=production")
 	}
 	if c.IsDevelopment() {
 		return nil
+	}
+	if c.DBPassword == exampleDBPassword {
+		return fmt.Errorf("DB_PASSWORD is the .env.example placeholder; set a real password when ENV=%s", c.Env)
 	}
 	switch c.DBSSLMode {
 	case "require", "verify-ca", "verify-full":
@@ -187,31 +197,24 @@ func (c *Config) validateDB() error {
 		c.DBSSLMode, c.Env)
 }
 
-// validateProxy refuses a listener that trusts a PROXY header or X-Forwarded-For
-// from the whole internet. Development may boot without a trusted list; everywhere
-// else an enabled proxy with nobody trusted, or a list that is the whole net, is a
-// boot failure.
 func (c *Config) validateProxy() error {
-	for _, p := range c.ProxyTrustedCIDRs {
-		if p == netip.MustParsePrefix("0.0.0.0/0") || p == netip.MustParsePrefix("::/0") {
-			return fmt.Errorf("PROXY_TRUSTED_CIDRS must not contain %s", p)
+	for _, prefix := range c.ProxyTrustedCIDRs {
+		if isWholeInternet(prefix) {
+			return fmt.Errorf("PROXY_TRUSTED_CIDRS must not contain %s", prefix)
 		}
 	}
-	if c.IsDevelopment() || (!c.ProxyProtocol && !c.APITrustProxy) {
-		return nil
-	}
-	if len(c.ProxyTrustedCIDRs) == 0 {
+	trustsAProxy := c.ProxyProtocol || c.APITrustProxy
+	if trustsAProxy && !c.IsDevelopment() && len(c.ProxyTrustedCIDRs) == 0 {
 		return errors.New("PROXY_TRUSTED_CIDRS is required when PROXY_PROTOCOL or API_TRUST_PROXY is enabled outside development")
 	}
 	return nil
 }
 
-// DSN is the one place the database password is revealed: it is for the driver
-// only and must never be logged.
-//
-// It is a URL and not keyword/value pairs because those need quoting: an empty or
-// spaced password there swallows the keywords that follow it, so the server
-// silently connects to a different database than the one it was configured with.
+func isWholeInternet(prefix netip.Prefix) bool {
+	return prefix.Bits() == 0
+}
+
+// A URL, not keyword/value pairs: unquoted, an empty or spaced password there swallows the keywords after it.
 func (c *Config) DSN() string {
 	dsn := url.URL{
 		Scheme: "postgres",

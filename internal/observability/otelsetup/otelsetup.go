@@ -1,6 +1,4 @@
-// Package otelsetup installs the process's OTLP providers. It is apart from
-// observability so the packages that only record metrics do not link the SDK, its
-// exporters and gRPC: only the composition root imports this one.
+// Package otelsetup installs the OTLP providers, apart from observability so metric callers do not link the SDK.
 package otelsetup
 
 import (
@@ -26,75 +24,65 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
 
-// providerShutdownTimeout is each provider's own share of the shutdown window, so a
-// collector stalled on one signal cannot spend the time the others needed.
 const providerShutdownTimeout = 2 * time.Second
 
-// Setup installs the OTLP log, trace and meter providers as the otel globals and
-// starts the runtime metrics. The returned shutdown flushes all three; on error
-// everything already started has been shut down and shutdown is nil.
-func Setup(ctx context.Context, cfg *config.Config) (shutdown func(context.Context) error, err error) {
-	var shutdownFuncs []func(context.Context) error
-	// Reverse order: the meter provider, whose final flush is what the alerts read,
-	// goes first, and the logger last, so the others can still log their failures.
-	cleanup := func(ctx context.Context) error {
-		var errs error
-		for _, fn := range slices.Backward(shutdownFuncs) {
-			providerCtx, cancel := context.WithTimeout(ctx, providerShutdownTimeout)
-			errs = errors.Join(errs, fn(providerCtx))
-			cancel()
-		}
-		shutdownFuncs = nil
-		return errs
+func Setup(ctx context.Context, cfg *config.Config) (func(context.Context) error, error) {
+	installed := &providerStack{}
+	if err := installed.installAll(ctx, cfg); err != nil {
+		return nil, errors.Join(err, installed.shutdown(ctx))
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, cleanup(ctx))
-		}
-	}()
+	return installed.shutdown, nil
+}
 
+type providerStack struct {
+	shutdowns []func(context.Context) error
+}
+
+func (s *providerStack) installAll(ctx context.Context, cfg *config.Config) error {
 	res := newResource(cfg)
-
-	// Nothing here reads baggage, and nothing but trace context crosses a process
-	// boundary: the stats API ignores incoming headers altogether.
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 
 	loggerProvider, err := newLoggerProvider(ctx, cfg, res)
 	if err != nil {
-		return nil, fmt.Errorf("create logger provider: %w", err)
+		return fmt.Errorf("create logger provider: %w", err)
 	}
-	shutdownFuncs = append(shutdownFuncs, loggerProvider.Shutdown)
+	s.shutdowns = append(s.shutdowns, loggerProvider.Shutdown)
 	otel.SetLoggerProvider(loggerProvider)
 
 	tracerProvider, err := newTracerProvider(ctx, cfg, res)
 	if err != nil {
-		return nil, fmt.Errorf("create tracer provider: %w", err)
+		return fmt.Errorf("create tracer provider: %w", err)
 	}
-	shutdownFuncs = append(shutdownFuncs, tracerProvider.Shutdown)
+	s.shutdowns = append(s.shutdowns, tracerProvider.Shutdown)
 	otel.SetTracerProvider(tracerProvider)
 
 	meterProvider, err := newMeterProvider(ctx, cfg, res)
 	if err != nil {
-		return nil, fmt.Errorf("create meter provider: %w", err)
+		return fmt.Errorf("create meter provider: %w", err)
 	}
-	shutdownFuncs = append(shutdownFuncs, meterProvider.Shutdown)
+	s.shutdowns = append(s.shutdowns, meterProvider.Shutdown)
 	otel.SetMeterProvider(meterProvider)
 	observability.SeedAlertedSeries(ctx)
 
 	if err := runtime.Start(runtime.WithMeterProvider(meterProvider)); err != nil {
-		return nil, fmt.Errorf("start runtime metrics: %w", err)
+		return fmt.Errorf("start runtime metrics: %w", err)
 	}
-
-	return cleanup, nil
+	return nil
 }
 
-// newResource is resource.Default with the service identity on top. A set keeps the
-// last value of a repeated key, which is what resource.Merge would do, without
-// Merge's schema-conflict error that the shared schema URL rules out anyway.
-//
-// service.name is fixed, so it is one Prometheus job and one Loki service_name in
-// every environment. There is deliberately no service.instance.id: a fresh one per
-// restart would become a Loki index label and a new set of series every deploy.
+// Newest first: the meter's final flush feeds the alerts, and the logger outlives the rest to log their failures.
+func (s *providerStack) shutdown(ctx context.Context) error {
+	var errs error
+	for _, shutdownProvider := range slices.Backward(s.shutdowns) {
+		providerCtx, cancel := context.WithTimeout(ctx, providerShutdownTimeout)
+		errs = errors.Join(errs, shutdownProvider(providerCtx))
+		cancel()
+	}
+	s.shutdowns = nil
+	return errs
+}
+
+// No service.instance.id: a fresh one per restart would be a new Loki index label and series set every deploy.
 func newResource(cfg *config.Config) *resource.Resource {
 	base := resource.Default()
 	return resource.NewWithAttributes(base.SchemaURL(), append(base.Attributes(),
@@ -120,11 +108,7 @@ func newTracerProvider(ctx context.Context, cfg *config.Config, res *resource.Re
 	if err != nil {
 		return nil, fmt.Errorf("create otlp trace exporter: %w", err)
 	}
-	// Every span is kept. The volume is one session span and a handful of repository
-	// spans per player action, with none from the stats API, which Tempo holds for
-	// 48h; a ratio would drop exactly the rare slow or failed trace worth reading.
-	// Explicit, too, so OTEL_TRACES_SAMPLER - a knob config.Load never sees - cannot
-	// switch tracing off.
+	// The sampler is explicit so OTEL_TRACES_SAMPLER, which config.Load never sees, cannot switch tracing off.
 	return sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter),
 		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.AlwaysSample())),
