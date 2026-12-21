@@ -14,12 +14,12 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Set up Go
-      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.3'
+        go-version: '1.27.5'
         cache: true
 
     - name: Download dependencies
@@ -31,12 +31,12 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Set up Go
-      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.3'
+        go-version: '1.27.5'
         cache: true
 
     - name: Download dependencies
@@ -48,11 +48,11 @@ jobs:
   semgrep:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     # uv is pinned here and semgrep in the Makefile, so CI runs what `make semgrep` runs.
     - name: Install uv
-      run: pipx install uv==0.12.19
+      run: pipx install uv==0.14.0
 
     - name: semgrep rule tests and scan
       run: make semgrep
@@ -60,18 +60,18 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Set up Go
-      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.3'
+        go-version: '1.27.5'
         cache: false
 
     - name: golangci-lint
-      uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7.0.1
+      uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
       with:
-        version: v2.15.0
+        version: v2.16.0
         install-mode: goinstall
 
     - name: gofmt and go fix leave nothing to change
@@ -88,12 +88,12 @@ jobs:
   vulncheck:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Set up Go
-      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.3'
+        go-version: '1.27.5'
 
     - name: govulncheck
       run: make vulncheck
@@ -101,12 +101,12 @@ jobs:
   image:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-    - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
     - name: Build the server image
-      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: .
         file: cmd/server/Dockerfile
@@ -118,11 +118,12 @@ jobs:
   compose:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Validate compose and the proxy config
       env:
         DB_PASSWORD: ci
+        GRAFANA_ADMIN_PASSWORD: ci
       run: |
         docker compose config --quiet
         # The image compose runs, digest and all, so this tests what is deployed.
@@ -132,6 +133,13 @@ jobs:
           -keyout "$tls/privkey.pem" -out "$tls/fullchain.pem" 2>/dev/null
         docker run --rm -v "$PWD/internal/config/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$tls:/etc/nginx/tls:ro" \
           "$nginx_image" nginx -t
+        # Again at warn, which the deployed `error` threshold hides, and with the 1024
+        # descriptors Docker gives a process: worker_connections past what a worker may
+        # open is only a warning, and the proxy then drops players once one fills.
+        warnings=$(docker run --rm --ulimit nofile=1024:1024 \
+          -v "$PWD/internal/config/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$tls:/etc/nginx/tls:ro" \
+          "$nginx_image" nginx -t -g 'error_log stderr warn;' 2>&1 | grep -F '[warn]' || true)
+        [ -z "$warnings" ] || { echo "$warnings" >&2; exit 1; }
         alloy_image=$(docker compose config --format json | jq -r '.services.alloy.image')
         docker run --rm -v "$PWD/internal/config/alloy/config.alloy:/c/config.alloy:ro" \
           "$alloy_image" fmt /c/config.alloy > /dev/null
@@ -157,20 +165,25 @@ jobs:
     - name: Grafana stays on loopback
       env:
         DB_PASSWORD: ci
+        GRAFANA_ADMIN_PASSWORD: ci
       run: |
         bindings=$(docker compose config --format json | jq -r '.services.grafana.ports[]? | "\(.host_ip // "0.0.0.0"):\(.published)"')
         echo "grafana publishes: $bindings"
         [ "$bindings" = "127.0.0.1:3000" ] || { echo "grafana must publish only 127.0.0.1:3000" >&2; exit 1; }
 
-    - name: Compose refuses to start without DB_PASSWORD
+    - name: Compose refuses to start without either password
       run: |
-        if env -u DB_PASSWORD docker compose config --quiet 2>/dev/null; then
+        if GRAFANA_ADMIN_PASSWORD=ci docker compose config --quiet 2>/dev/null; then
           echo "docker compose config must fail when DB_PASSWORD is unset" >&2; exit 1
+        fi
+        if DB_PASSWORD=ci docker compose config --quiet 2>/dev/null; then
+          echo "docker compose config must fail when GRAFANA_ADMIN_PASSWORD is unset" >&2; exit 1
         fi
 
     - name: Deployment checks
       env:
         DB_PASSWORD: ci
+        GRAFANA_ADMIN_PASSWORD: ci
       run: |
         # Every profile too: rclone runs only from scripts/backup.sh, and is pinned all the same.
         cfg=$(docker compose --profile '*' config --format json)
@@ -198,6 +211,10 @@ jobs:
         [ -z "$caps" ] || fail "services without cap_drop ALL: $caps"
         jq -e '.services.proxy.cap_add | sort == ["CHOWN","NET_BIND_SERVICE","SETGID","SETUID"]' <<<"$cfg" >/dev/null \
           || fail "proxy cap_add must be exactly NET_BIND_SERVICE, CHOWN, SETUID, SETGID"
+        # The container allows the descriptors nginx.conf tells each worker to take.
+        nofile=$(sed -n 's/^worker_rlimit_nofile \([0-9]*\);$/\1/p' internal/config/nginx.conf)
+        jq -e --argjson n "${nofile:-0}" '.services.proxy.ulimits.nofile | .soft == $n and .hard == $n' <<<"$cfg" >/dev/null \
+          || fail "proxy ulimits nofile must equal nginx.conf's worker_rlimit_nofile ($nofile)"
 
         # IPv6 on the proxy's network, nginx listening on both families, and the
         # backend trusting PROXY headers from that network only.
@@ -212,6 +229,9 @@ jobs:
         # Grafana answers only to localhost (DNS rebinding).
         jq -e '.services.grafana.environment.GF_SERVER_ENFORCE_DOMAIN == "true"' <<<"$cfg" >/dev/null \
           || fail "grafana must set GF_SERVER_ENFORCE_DOMAIN=true"
+        # Grafana needs a login: no anonymous access, at any role.
+        jq -e '.services.grafana.environment.GF_AUTH_ANONYMOUS_ENABLED == "false"' <<<"$cfg" >/dev/null \
+          || fail "grafana must set GF_AUTH_ANONYMOUS_ENABLED=false"
 
         #  Alloy reads Docker through the socket proxy, never the socket.
         jq -e '[.services.alloy.volumes[]? | .source] | any(test("docker.sock")) | not' <<<"$cfg" >/dev/null \
@@ -229,6 +249,11 @@ jobs:
           grep -qF "$d" internal/config/nginx.conf || fail "nginx.conf lost: $d"
         done
         grep -q 'stage.replace' internal/config/alloy/config.alloy || fail "alloy must redact nginx client addresses"
+        # Alloy collects this project's containers only, not every container on the host.
+        jq -e '.services.alloy.environment.COMPOSE_PROJECT == "tty-cards"' <<<"$cfg" >/dev/null \
+          || fail "alloy must get the compose project name as COMPOSE_PROJECT"
+        grep -q 'regex *= sys.env("COMPOSE_PROJECT")' internal/config/alloy/config.alloy \
+          || fail "alloy must keep only containers of its own compose project"
 
         # The database speaks TLS only: the server rejects plaintext TCP and every
         # client requires TLS.
@@ -239,6 +264,24 @@ jobs:
           || fail "db must run ssl=on with the repo's pg_hba.conf"
         jq -e '.services.backend.environment.DB_SSLMODE == "require"' <<<"$cfg" >/dev/null || fail "backend must use DB_SSLMODE=require"
         jq -e '.services.migrate.command | any(test("sslmode=require"))' <<<"$cfg" >/dev/null || fail "migrate must use sslmode=require"
+
+        # The backend and migrate log in as a role the db service creates, never as
+        # its bootstrap superuser, which pg_hba.conf refuses over TCP before the line
+        # that accepts a password (the first match wins).
+        super=$(jq -r .services.db.environment.POSTGRES_USER <<<"$cfg")
+        app=$(jq -r .services.backend.environment.DB_USER <<<"$cfg")
+        [ -n "$app" ] && [ "$app" != "$super" ] || fail "the backend's DB_USER ($app) must not be the superuser ($super)"
+        [ "$(jq -r .services.db.environment.DB_USER <<<"$cfg")" = "$app" ] || fail "db must create the role the backend logs in as"
+        jq -e --arg url "postgres://$app@db:" '.services.migrate.command | any(contains($url))' <<<"$cfg" >/dev/null \
+          || fail "migrate must log in as the backend's role"
+        jq -e '.services.db.volumes | any(.target == "/docker-entrypoint-initdb.d/init-app-role.sh")' <<<"$cfg" >/dev/null \
+          || fail "db must mount init-app-role.sh as an init script"
+        [ "$(grep -E '^hostssl' "$hba" | head -n 1 | awk '{ print $3, $5 }')" = "$super reject" ] \
+          || fail "$hba must reject $super over TCP first"
+        # Only the backend and migrate share a network with Postgres.
+        jq -e '.networks.db.internal == true and (.services.db.networks | keys == ["db"])
+               and ([.services | to_entries[] | select(.value.networks // {} | has("db")) | .key] | sort == ["backend","db","migrate"])' <<<"$cfg" >/dev/null \
+          || fail "the db network must be internal and hold only db, backend and migrate"
 
         # migrate's password travels in PGPASSWORD, never in its argv (ps, docker inspect).
         canary=$(DB_PASSWORD=pw-canary-7141 docker compose config --format json)
@@ -286,10 +329,13 @@ jobs:
         # Backups: the scripts exist, are executable and pass shellcheck, and the host key
         # is in the set - backup.sh copies the backend's /data/ssh, which must be the
         # ssh-keys volume and where SSH_KEY_PATH points.
-        for f in scripts/backup.sh scripts/restore.sh scripts/restore-drill.sh internal/config/certbot/renew.sh; do
+        # init-app-role.sh too: the postgres image sources an init script that is
+        # not executable, and its `exit` would then end the entrypoint.
+        for f in scripts/backup.sh scripts/restore.sh scripts/restore-drill.sh scripts/deploy.sh \
+                 internal/config/certbot/renew.sh internal/config/postgres/init-app-role.sh; do
           [ -x "$f" ] || fail "$f must exist and be executable"
         done
-        shellcheck scripts/*.sh internal/config/certbot/renew.sh
+        shellcheck scripts/*.sh internal/config/certbot/renew.sh internal/config/postgres/init-app-role.sh
         grep -qF 'docker cp "$backend:/data/ssh/." -' scripts/backup.sh || fail "backup.sh must copy the ssh host key"
         jq -e '.services.backend.volumes | any(.source == "ssh-keys" and .target == "/data/ssh")' <<<"$cfg" >/dev/null \
           || fail "the ssh-keys volume must be the backend's /data/ssh"

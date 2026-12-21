@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Opens three SSH clients to a local tty-cards server in one tmux session.
+# Opens one SSH client per player to a local tty-cards server in one tmux session.
+# Each player gets its own key, created on first use, so each is its own account.
 #
-#   ./scripts/dev-session.sh              # one window per player
-#   TC_LAYOUT=panes ./scripts/dev-session.sh   # all three tiled in one window
+#   ./scripts/dev-session.sh              # alice, bob, carol, dave; one window each
+#   TC_PLAYERS="alice bob" ./scripts/dev-session.sh   # pick the players
+#   TC_LAYOUT=panes ./scripts/dev-session.sh   # all players tiled in one window
+#   TC_KEY_DIR=~/keys ./scripts/dev-session.sh # where the keys live
 #   TC_PORT=6969 ./scripts/dev-session.sh      # direct to the backend, bypassing nginx
 #       (needs PROXY_PROTOCOL=false on the server: the listener otherwise REQUIREs a
 #        PROXY header, which a bare ssh client never sends)
@@ -15,27 +18,37 @@ set -euo pipefail
 
 HOST="${TC_HOST:-localhost}"
 PORT="${TC_PORT:-22}"
-SESSION="${TC_SESSION:-tty-cards}"
+SESSION="${TC_SESSION:-tty-cards-dev}"
 LAYOUT="${TC_LAYOUT:-windows}"
 
-PLAYERS=(
-	"one:$HOME/.ssh/id_localhost_1"
-	"two:$HOME/.ssh/id_ed25519"
-	"three:$HOME/.ssh/id_ed25519_second_user"
-)
+KEY_DIR="${TC_KEY_DIR:-$HOME/.ssh/tty-cards-dev}"
+read -r -a NAMES <<<"${TC_PLAYERS:-alice bob carol dave}"
 
-command -v tmux >/dev/null || {
-	echo "tmux not found" >&2
-	exit 1
-}
-
-for player in "${PLAYERS[@]}"; do
-	key="${player#*:}"
-	[ -r "$key" ] || {
-		echo "missing ssh key: $key" >&2
+for tool in tmux ssh-keygen; do
+	command -v "$tool" >/dev/null || {
+		echo "$tool not found" >&2
 		exit 1
 	}
 done
+
+PLAYERS=()
+for name in "${NAMES[@]}"; do
+	PLAYERS+=("$name:$KEY_DIR/$name")
+done
+
+ensure_key() {
+	local key="$1"
+	[ -r "$key" ] && return
+	mkdir -p -m 700 "$KEY_DIR"
+	ssh-keygen -q -t ed25519 -N '' -C "tty-cards-dev $(basename "$key")" -f "$key"
+	echo "created $key"
+}
+
+if [ -z "${TC_DRY_RUN:-}" ]; then
+	for player in "${PLAYERS[@]}"; do
+		ensure_key "${player#*:}"
+	done
+fi
 
 # IdentitiesOnly stops a loaded ssh-agent from offering another key first and
 # logging every player in as the same user.
