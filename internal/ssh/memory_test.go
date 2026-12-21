@@ -19,8 +19,6 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
-// usersByKey gives every fingerprint an account of its own, so concurrent sessions
-// do not displace one another the way stubUserRepo's single user would.
 type usersByKey struct {
 	db.Authenticator
 	mu    sync.Mutex
@@ -40,14 +38,10 @@ func (r *usersByKey) LoadUserByFingerprint(_ context.Context, fp string) (*db.Us
 
 func (*usersByKey) UpdateUserActivity(context.Context, uuid.UUID, uint) error { return nil }
 
-// countingDiscard is a session's stdout: the first byte is the first frame.
 type countingDiscard struct{ n atomic.Int64 }
 
 func (w *countingDiscard) Write(p []byte) (int, error) { w.n.Add(int64(len(p))); return len(p), nil }
 
-// sessionHeap opens n sessions at once, each asking for a terminal of size, and
-// returns the heap one of them holds - ssh connection, bubbletea program and the
-// home screen - once all have drawn their first frame.
 func sessionHeap(tb testing.TB, addr string, tracker *SessionTracker, n int, size termSize) float64 {
 	tb.Helper()
 	runtime.GC()
@@ -77,7 +71,7 @@ func sessionHeap(tb testing.TB, addr string, tracker *SessionTracker, n int, siz
 		}
 		return true
 	}, 10*time.Second, 10*time.Millisecond, "the sessions never drew a frame")
-	time.Sleep(500 * time.Millisecond) // let every first frame settle
+	time.Sleep(500 * time.Millisecond)
 
 	runtime.GC()
 	var after runtime.MemStats
@@ -90,13 +84,6 @@ func sessionHeap(tb testing.TB, addr string, tracker *SessionTracker, n int, siz
 	return float64(int64(after.HeapAlloc)-int64(before.HeapAlloc)) / float64(n) / (1 << 20)
 }
 
-// The renderer sizes its cell buffers from the size bubbletea is first given, which
-// never passes through the message filter: clamping only resizes let a client that
-// asked for 2000x600 at pty-req hold over 100 MiB for the life of its session. Now
-// five such sessions share room above the floor for two at the top tier, and what
-// they hold together stays within it: five floors plus that room, at ~260 B a cell,
-// and ~0.5 MiB a session for the connection and the home screen.
-//
 //nolint:paralleltest // measures the process heap, so nothing may run beside it
 func TestSession_HeapIsBoundedByTheCellBudget(t *testing.T) {
 	const n = 5
@@ -111,11 +98,6 @@ func TestSession_HeapIsBoundedByTheCellBudget(t *testing.T) {
 	require.Less(t, perSession, bound, "the sessions hold more than the cell budget granted them")
 }
 
-// BenchmarkSessionMemory reports the heap one session holds at each size tier.
-// Sessions x MiB/session at the floor, plus extraCellBudget's worth, has to fit
-// GOMEMLIMIT; see cellBudget.
-//
-//	go test -run '^$' -bench SessionMemory -benchtime 3x ./internal/ssh/
 func BenchmarkSessionMemory(b *testing.B) {
 	for _, size := range sizeTiers {
 		b.Run(fmt.Sprintf("%dx%d", size.w, size.h), func(b *testing.B) {

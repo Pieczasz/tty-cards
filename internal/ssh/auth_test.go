@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// MockUserRepository mocks db.Authenticator, the three methods LoadOrRegisterUser calls.
 type MockUserRepository struct {
 	mock.Mock
 }
@@ -46,10 +45,12 @@ func (m *MockUserRepository) UpdateUserActivity(ctx context.Context, userID uuid
 	return m.Called(ctx, userID, keyID).Error(0)
 }
 
+func unbudgeted() (bool, func()) { return true, func() {} }
+
 func TestSessionFingerprint_NoPublicKey(t *testing.T) {
 	t.Parallel()
 
-	_, err := SessionFingerprint(&stubSession{})
+	_, err := sessionFingerprint(&stubSession{})
 	assert.ErrorIs(t, err, errNoPublicKey)
 }
 
@@ -58,7 +59,7 @@ func TestLoadOrRegisterUser_LoadError(t *testing.T) {
 	repo := new(MockUserRepository)
 	repo.On("LoadUserByFingerprint", mock.Anything, "fp").Return(nil, nil, errors.New("db error"))
 
-	_, err := LoadOrRegisterUser(t.Context(), repo, "user", "fp", nil)
+	_, err := loadOrRegisterUser(t.Context(), repo, "user", "fp", unbudgeted)
 	assert.ErrorIs(t, err, errInternal)
 }
 
@@ -68,13 +69,10 @@ func TestLoadOrRegisterUser_RegisterError(t *testing.T) {
 	repo.On("LoadUserByFingerprint", mock.Anything, "fp").Return(nil, nil, nil)
 	repo.On("RegisterUserWithSSHKey", mock.Anything, "user", "fp").Return(nil, nil, errors.New("reg error"))
 
-	_, err := LoadOrRegisterUser(t.Context(), repo, "user", "fp", nil)
+	_, err := loadOrRegisterUser(t.Context(), repo, "user", "fp", unbudgeted)
 	assert.ErrorIs(t, err, errRegistrationFailed)
 }
 
-// The caller here is unauthenticated, so it gets fixed texts, never the database's
-// own error. A key already registered is the caller's own key and tells them nothing
-// new, so it still comes back as itself.
 func TestLoadOrRegisterUser_MapsRegistrationFailures(t *testing.T) {
 	t.Parallel()
 
@@ -86,7 +84,7 @@ func TestLoadOrRegisterUser_MapsRegistrationFailures(t *testing.T) {
 	}{
 		{
 			name: "a taken username", cause: db.ErrUsernameTaken,
-			want: errNameUnavailable, wantText: "could not register that name",
+			want: errNameUnavailable, wantText: "that name is taken",
 		},
 		{
 			name: "the caller's own key", cause: db.ErrKeyAlreadyRegistered,
@@ -105,7 +103,7 @@ func TestLoadOrRegisterUser_MapsRegistrationFailures(t *testing.T) {
 			repo.On("LoadUserByFingerprint", mock.Anything, "fp").Return(nil, nil, nil)
 			repo.On("RegisterUserWithSSHKey", mock.Anything, "user", "fp").Return(nil, nil, tt.cause)
 
-			_, err := LoadOrRegisterUser(t.Context(), repo, "user", "fp", nil)
+			_, err := loadOrRegisterUser(t.Context(), repo, "user", "fp", unbudgeted)
 
 			require.ErrorIs(t, err, tt.want)
 			require.ErrorContains(t, err, tt.wantText)
@@ -116,9 +114,6 @@ func TestLoadOrRegisterUser_MapsRegistrationFailures(t *testing.T) {
 	}
 }
 
-// Whether a name is allowed is a fixed rule, not a fact about other accounts, so it
-// is no oracle: the player gets the reason. And it is checked before the registration
-// budget is spent, or five typos lock a network out of signing up for an hour.
 func TestLoadOrRegisterUser_InvalidNameGetsTheReasonAndSpendsNoBudget(t *testing.T) {
 	t.Parallel()
 
@@ -139,8 +134,8 @@ func TestLoadOrRegisterUser_InvalidNameGetsTheReasonAndSpendsNoBudget(t *testing
 			repo.On("LoadUserByFingerprint", mock.Anything, "fp").Return(nil, nil, nil)
 
 			asked := 0
-			_, err := LoadOrRegisterUser(t.Context(), repo, tt.username, "fp",
-				func() (bool, func()) { asked++; return true, nil })
+			_, err := loadOrRegisterUser(t.Context(), repo, tt.username, "fp",
+				func() (bool, func()) { asked++; return true, func() {} })
 
 			require.ErrorIs(t, err, db.ErrInvalidUsername)
 			require.ErrorContains(t, err, tt.wantText)
@@ -150,9 +145,6 @@ func TestLoadOrRegisterUser_InvalidNameGetsTheReasonAndSpendsNoBudget(t *testing
 	}
 }
 
-// Registration is the one unauthenticated write a stranger can drive in a loop, so
-// its gate has to actually refuse - and has to leave returning players alone, since
-// a shared NAT would otherwise lock out a whole office once five accounts existed.
 func TestLoadOrRegisterUser_RegistrationGate(t *testing.T) {
 	t.Parallel()
 
@@ -161,7 +153,7 @@ func TestLoadOrRegisterUser_RegistrationGate(t *testing.T) {
 		repo := new(MockUserRepository)
 		repo.On("LoadUserByFingerprint", mock.Anything, "fp").Return(nil, nil, nil)
 
-		_, err := LoadOrRegisterUser(t.Context(), repo, "user", "fp",
+		_, err := loadOrRegisterUser(t.Context(), repo, "user", "fp",
 			func() (bool, func()) { return false, nil })
 
 		require.ErrorIs(t, err, errTooManyRegistrations)
@@ -176,7 +168,7 @@ func TestLoadOrRegisterUser_RegistrationGate(t *testing.T) {
 		repo.On("UpdateUserActivity", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 		asked := 0
-		user, err := LoadOrRegisterUser(t.Context(), repo, "known", "fp",
+		user, err := loadOrRegisterUser(t.Context(), repo, "known", "fp",
 			func() (bool, func()) { asked++; return false, nil })
 
 		require.NoError(t, err, "an existing account is not a registration")
@@ -191,15 +183,14 @@ func TestLoadOrRegisterUser_RegistrationGate(t *testing.T) {
 		repo.On("LoadUserByFingerprint", mock.Anything, "fp").Return(nil, nil, nil)
 		repo.On("RegisterUserWithSSHKey", mock.Anything, "new", "fp").Return(fresh, &db.PublicSSHKey{}, nil)
 
-		user, err := LoadOrRegisterUser(t.Context(), repo, "new", "fp",
-			func() (bool, func()) { return true, nil })
+		user, err := loadOrRegisterUser(t.Context(), repo, "new", "fp",
+			func() (bool, func()) { return true, func() {} })
 
 		require.NoError(t, err)
 		assert.Equal(t, fresh, user)
 	})
 }
 
-// A stale last-seen timestamp is cosmetic; refusing a returning player over it is not.
 func TestLoadOrRegisterUser_ActivityUpdateFailureDoesNotBlockLogin(t *testing.T) {
 	t.Parallel()
 	existing := &db.User{ID: testutil.UID(3), Username: "known"}
@@ -207,7 +198,7 @@ func TestLoadOrRegisterUser_ActivityUpdateFailureDoesNotBlockLogin(t *testing.T)
 	repo.On("LoadUserByFingerprint", mock.Anything, "fp").Return(existing, &db.PublicSSHKey{}, nil)
 	repo.On("UpdateUserActivity", mock.Anything, existing.ID, mock.Anything).Return(errors.New("deadlock detected"))
 
-	user, err := LoadOrRegisterUser(t.Context(), repo, "known", "fp", nil)
+	user, err := loadOrRegisterUser(t.Context(), repo, "known", "fp", unbudgeted)
 
 	require.NoError(t, err)
 	assert.Equal(t, existing, user)
@@ -222,7 +213,7 @@ func TestLoadOrRegisterUser_RefundsWhenRegisterCreatesNobody(t *testing.T) {
 	budget := testBudget(1, 1, 1)
 	session := &stubSession{addr: stubAddr{"10.1.1.1:1"}}
 
-	_, err := LoadOrRegisterUser(t.Context(), repo, "user", "fp", func() (bool, func()) {
+	_, err := loadOrRegisterUser(t.Context(), repo, "user", "fp", func() (bool, func()) {
 		return allowRegistration(t.Context(), budget, session)
 	})
 	require.Error(t, err)

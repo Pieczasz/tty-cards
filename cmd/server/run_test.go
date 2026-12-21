@@ -12,8 +12,6 @@ import (
 	"google.golang.org/grpc"
 )
 
-// serverEnv points config.Load at a local plaintext server on free ports, with no
-// PROXY header expected and the OTLP exporters aimed at collector.
 func serverEnv(t *testing.T, collector string) {
 	t.Helper()
 	for key, value := range map[string]string{
@@ -39,9 +37,6 @@ func freePort(t *testing.T) string {
 	return strconv.Itoa(port)
 }
 
-// fakeCollector is an OTLP endpoint that answers every export with Unimplemented,
-// which the exporters do not retry, so a shutdown flush ends at once instead of
-// backing off against a closed port for the whole drain window.
 func fakeCollector(t *testing.T) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -52,8 +47,6 @@ func fakeCollector(t *testing.T) string {
 	return listener.Addr().String()
 }
 
-// Every way run can fail before it serves has to come back as an error: that is
-// what main turns into exit status 1.
 func TestRun_BootFailuresAreReturned(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -87,8 +80,6 @@ func TestRun_BootFailuresAreReturned(t *testing.T) {
 	}
 }
 
-// A server that dies has to say why while the log pipeline can still carry it.
-//
 //nolint:paralleltest // captures the slog default
 func TestLogExit(t *testing.T) {
 	logs := captureLogs(t)
