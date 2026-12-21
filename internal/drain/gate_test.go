@@ -10,7 +10,6 @@ import (
 	"go.uber.org/goleak"
 )
 
-// TestMain fails the package if any waiter outlives its test.
 func TestMain(m *testing.M) {
 	goleak.VerifyTestMain(m)
 }
@@ -57,8 +56,6 @@ func TestGate_EnterAfterWaitIsRefused(t *testing.T) {
 	assert.False(t, ok, "Wait must close the gate")
 }
 
-// The nil-engine path and the watcher goroutine in lobby can both release the same
-// entry; a second Done would drive the WaitGroup negative and panic.
 func TestGate_ReleaseTwiceDoesNotPanic(t *testing.T) {
 	t.Parallel()
 	var g Gate
@@ -69,9 +66,6 @@ func TestGate_ReleaseTwiceDoesNotPanic(t *testing.T) {
 	require.True(t, g.Wait(t.Context()))
 }
 
-// A drain that times out is retried by design. Each retry used to strand its own
-// waiter goroutine; the one waiter is started once, reused, and exits with the last
-// release.
 func TestGate_TimedOutWaitsShareOneWaiter(t *testing.T) {
 	t.Parallel()
 	var g Gate
@@ -86,7 +80,6 @@ func TestGate_TimedOutWaitsShareOneWaiter(t *testing.T) {
 	require.True(t, g.Wait(t.Context()))
 }
 
-// timedOutWait runs a Wait that must time out and returns the waiter's channel.
 func timedOutWait(t *testing.T, g *Gate) chan struct{} {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
@@ -94,5 +87,5 @@ func timedOutWait(t *testing.T, g *Gate) chan struct{} {
 	require.False(t, g.Wait(ctx))
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.done
+	return g.drained
 }

@@ -16,8 +16,6 @@ import (
 	"github.com/joho/godotenv"
 )
 
-// envReader parses env values and keeps every failure, so one boot reports every
-// bad variable instead of the first. An unset or empty variable means the fallback.
 type envReader struct {
 	err error
 }
@@ -26,54 +24,54 @@ func (r *envReader) fail(key string, err error) {
 	r.err = errors.Join(r.err, fmt.Errorf("invalid %s: %w", key, err))
 }
 
-func (r *envReader) int(key string, fallback int) int {
+func readParsed[T any](r *envReader, key string, fallback T, parse func(string) (T, error)) T {
 	raw := os.Getenv(key)
 	if raw == "" {
 		return fallback
 	}
-	v, err := strconv.Atoi(raw)
+	value, err := parse(raw)
 	if err != nil {
 		r.fail(key, err)
 	}
-	return v
+	return value
+}
+
+func (r *envReader) int(key string, fallback int) int {
+	return readParsed(r, key, fallback, strconv.Atoi)
 }
 
 func (r *envReader) duration(key string, fallback time.Duration) time.Duration {
-	raw := os.Getenv(key)
-	if raw == "" {
-		return fallback
-	}
-	v, err := time.ParseDuration(raw)
-	if err != nil {
-		r.fail(key, err)
-	}
-	return v
+	return readParsed(r, key, fallback, time.ParseDuration)
 }
 
 func (r *envReader) bool(key string, fallback bool) bool {
-	raw := os.Getenv(key)
-	if raw == "" {
-		return fallback
-	}
-	v, err := strconv.ParseBool(raw)
-	if err != nil {
-		r.fail(key, err)
-	}
-	return v
+	return readParsed(r, key, fallback, strconv.ParseBool)
 }
 
-// endpointURL insists on a scheme because the OTel SDK reads the same variable as a
-// URL, and a bare host:port parses there as scheme "alloy" with no host.
+func (r *envReader) logLevel(key string) slog.Level {
+	level := slog.LevelInfo
+	if raw := os.Getenv(key); raw != "" {
+		if err := level.UnmarshalText([]byte(raw)); err != nil {
+			r.fail(key, err)
+		}
+	}
+	return level
+}
+
 func (r *envReader) endpointURL(key, fallback string) string {
 	raw := getEnv(key, fallback)
-	u, err := url.Parse(raw)
-	if err == nil && ((u.Scheme != "http" && u.Scheme != "https") || u.Host == "") {
+	endpoint, err := url.Parse(raw)
+	if err == nil && !isHTTPEndpoint(endpoint) {
 		err = errors.New("want an http:// or https:// URL such as http://alloy:4317")
 	}
 	if err != nil {
 		r.fail(key, err)
 	}
 	return raw
+}
+
+func isHTTPEndpoint(endpoint *url.URL) bool {
+	return (endpoint.Scheme == "http" || endpoint.Scheme == "https") && endpoint.Host != ""
 }
 
 func (r *envReader) prefixes(key string) []netip.Prefix {
@@ -84,9 +82,7 @@ func (r *envReader) prefixes(key string) []netip.Prefix {
 			continue
 		}
 		prefix, err := netip.ParsePrefix(field)
-		// The PROXY listener matches with net.ParseCIDR, which reads ::ffff:0.0.0.0/96
-		// as 0.0.0.0/0; the stats API matches with netip, which never puts an IPv4
-		// peer in it. Refusing the form keeps both consumers trusting the same peers.
+		// net.ParseCIDR (the PROXY listener) reads ::ffff:0.0.0.0/96 as 0.0.0.0/0 and netip (the stats API) does not.
 		if err == nil && prefix.Addr().Is4In6() {
 			err = fmt.Errorf("%s is IPv4-mapped; write the IPv4 network instead", field)
 		}
@@ -97,18 +93,6 @@ func (r *envReader) prefixes(key string) []netip.Prefix {
 		prefixes = append(prefixes, prefix.Masked())
 	}
 	return prefixes
-}
-
-func (r *envReader) logLevel(key string) slog.Level {
-	raw := os.Getenv(key)
-	if raw == "" {
-		return slog.LevelInfo
-	}
-	var level slog.Level
-	if err := level.UnmarshalText([]byte(raw)); err != nil {
-		r.fail(key, err)
-	}
-	return level
 }
 
 func resolveEnvironment() (string, error) {
@@ -125,10 +109,6 @@ func resolveEnvironment() (string, error) {
 	return env, nil
 }
 
-// loadDotEnv refuses an ENV line because ENV is settled before .env is read
-// (production never reads it), so the line could only mislead: ENV=staging there
-// would boot as development with every fail-closed check off. A missing .env is
-// normal; one that fails to parse would otherwise boot without what it set.
 func loadDotEnv() error {
 	vars, err := godotenv.Read()
 	if errors.Is(err, fs.ErrNotExist) {

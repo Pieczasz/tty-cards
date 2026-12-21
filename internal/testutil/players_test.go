@@ -13,8 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The fixtures promise the seats lobby.NewPlayer would make. If the lobby changes how
-// it keys a seat, every test built on these would quietly stop describing a real table.
 func TestPlayersSeatAsTheLobbyDoes(t *testing.T) {
 	t.Parallel()
 	players := testutil.Players(3)
