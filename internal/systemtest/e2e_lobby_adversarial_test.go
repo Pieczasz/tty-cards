@@ -18,8 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// junkAction is a move no catalog game defines, the sort of payload a hostile
-// client can submit once it has a seat id.
 type junkAction struct{}
 
 func (junkAction) Name() string { return "junk" }
@@ -57,7 +55,6 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		require.Nil(t, manager.FindLobbyByPlayer(guest))
 		require.Equal(t, 1, l.Snapshot().Players())
 
-		// The real code is case-sensitive: a lowercased copy is not a join.
 		lower := strings.ToLower(l.Code())
 		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), lower, guest)), "invalid lobby code")
 		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)))
@@ -89,7 +86,6 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		manager := newAdversarialManager(t)
 		host := nPlayers(1, 1)[0]
 		guest := nPlayers(2, 1)[0]
-		// Private is the default: browse is not a way in.
 		l := mustCreate(t, manager, host, "poker", 4, true)
 		require.True(t, l.Snapshot().Private)
 		require.NotContains(t, browseCodes(manager, guest), l.Code())
@@ -160,7 +156,6 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		require.Equal(t, 10, notFound, "ten well-formed misses are the whole join budget")
 		require.Equal(t, 5, limited)
 
-		// A typo never spends that budget: it is rejected before the limiter.
 		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), "nope", prober)), "invalid lobby code")
 
 		host := nPlayers(2, 1)[0]
@@ -329,8 +324,6 @@ func TestE2E_LeaderLeavePromotesAndCodeDies(t *testing.T) {
 	t.Parallel()
 	manager := newAdversarialManager(t)
 
-	// The guest who is already seated keeps the table alive, so a join racing
-	// the leader's leave still lands on that table with the guest in charge.
 	for i := range 20 {
 		ps := nPlayers(100+i*3, 3)
 		l := mustCreate(t, manager, ps[0], "poker", 4, false)
@@ -433,9 +426,7 @@ func TestE2E_BrowseFiltersWhileTablesStart(t *testing.T) {
 	}
 	require.NotContains(t, browseCodes(manager, nil), hearts.Code())
 
-	events, err := uno.Subscribe(ps[3].ID)
-	require.NoError(t, err)
-	t.Cleanup(func() { uno.Unsubscribe(ps[3].ID, events) })
+	events := subscribeLobby(t, uno, ps[3].ID)
 	require.NoError(t, manager.ToggleReady(ps[3]))
 
 	var browseWG sync.WaitGroup
@@ -532,7 +523,6 @@ func TestE2E_SubscribeExhaustion(t *testing.T) {
 		l := mustCreate(t, manager, host, "poker", 4, true)
 		t.Cleanup(func() { releaseTables(t, manager, l.Code()) })
 
-		// Two feeds for one seat is a reconnect overlapping the old session.
 		kept, err := l.Subscribe(host.ID)
 		require.NoError(t, err)
 		overlap, err := l.Subscribe(host.ID)
@@ -555,7 +545,7 @@ func TestE2E_SubscribeExhaustion(t *testing.T) {
 		require.NoError(t, err, "freeing the overlap must admit another feed")
 
 		require.NoError(t, l.SetRanked(host, true))
-		deadline := time.After(2 * time.Second)
+		deadline := time.After(eventTimeout)
 		for {
 			select {
 			case ev, ok := <-kept:
@@ -589,7 +579,6 @@ func TestE2E_SubscribeExhaustion(t *testing.T) {
 			n++
 			require.LessOrEqual(t, n, 2*2+8, "engine feed grew past 2n+8")
 		}
-		// The lobby watcher already holds one slot of the 2n+8 cap.
 		require.GreaterOrEqual(t, n, 2, "a seat and an overlapping reconnect must fit")
 		engine.Unsubscribe(one)
 		_, err := engine.Subscribe()
@@ -641,8 +630,6 @@ func TestE2E_CatalogGamesTakeClockSteps(t *testing.T) {
 		t.Run(entry.Slug, func(t *testing.T) {
 			t.Parallel()
 			manager := newAdversarialManager(t)
-			// Min seats only: a full short match of gin or hearts is thousands of
-			// clock steps, and a handful is enough to prove the table actually deals.
 			l, engine, players := startFilledLobby(t, manager, entry.Slug, entry.MinPlayers, false)
 			t.Cleanup(func() { releaseTables(t, manager, l.Code()) })
 			clockSteps(t, engine, 8)
@@ -852,8 +839,6 @@ func requireBrowse(t *testing.T, m *lobby.Manager, f lobby.BrowseFilter, want ..
 	require.ElementsMatch(t, want, got)
 }
 
-// clockSteps plays n timeout actions, stopping early when the match is already over.
-// Eight steps leaves the opening deal without playing out gin or hearts.
 func clockSteps(t *testing.T, engine *game.Engine, n int) {
 	t.Helper()
 	for step := range n {
@@ -893,9 +878,6 @@ func waitOrFail(t *testing.T, wg *sync.WaitGroup, d time.Duration) {
 	}
 }
 
-// assertSettled is the invariant after concurrent lobby traffic: one leader per
-// live table, no seat twice, nobody over the cap, and the index matches the
-// rosters with nobody left over.
 func assertSettled(t *testing.T, m *lobby.Manager, codes []string, players []*game.Player) {
 	t.Helper()
 	known := make(map[string]*game.Player, len(players))

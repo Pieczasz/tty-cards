@@ -10,9 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Seat is the only way the TUI reaches a running table, so the handle it returns has
-// to act as the seat it was asked for and no other: a view holding it cannot play
-// someone else's turn.
 func TestLobby_SeatSubmitsOnlyAsItsOwnPlayer(t *testing.T) {
 	t.Parallel()
 	_, l, leader, guest := startedGame(t)
@@ -48,9 +45,6 @@ func TestLobby_SeatIsNilWithoutALiveSeat(t *testing.T) {
 		assert.Nil(t, l.Seat("stranger"))
 	})
 
-	// The engine takes an idle seat before the lobby's roster catches up, so a
-	// reconnecting player the engine removed must keep the roster, not be routed to a
-	// table with no seat for them.
 	t.Run("a seat the engine removed", func(t *testing.T) {
 		t.Parallel()
 		m, l := newTestLobby(t, 3)
@@ -68,9 +62,6 @@ func TestLobby_SeatIsNilWithoutALiveSeat(t *testing.T) {
 		assert.NotNil(t, l.Seat(guests[1].ID), "the seats still at the table are unaffected")
 	})
 
-	// The lobby reopens a finished table on its own goroutine, so for a moment the
-	// engine is still the active one. Routing there bounced the player onto a game-over
-	// screen whose esc brought them straight back to the lobby.
 	t.Run("a finished table", func(t *testing.T) {
 		t.Parallel()
 		_, l, leader, _ := startedGame(t)
@@ -82,8 +73,6 @@ func TestLobby_SeatIsNilWithoutALiveSeat(t *testing.T) {
 	})
 }
 
-// The start event is delivered to every subscriber at once, so it cannot carry a
-// handle bound to one of them; it binds on the reader's behalf instead.
 func TestEvent_SeatBindsTheGameThatStarted(t *testing.T) {
 	t.Parallel()
 	m, l := newTestLobby(t, 2)

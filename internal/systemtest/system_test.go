@@ -1,5 +1,4 @@
-// Package systemtest drives the server's real components e2e: catalog,
-// registry, lobby manager, and game engine, through their public APIs.
+// Package systemtest drives the catalog, lobby manager and game engine end to end through their public APIs.
 package systemtest
 
 import (
@@ -24,77 +23,67 @@ const (
 
 func TestSystemRankedGameWithMidGameLeave(t *testing.T) {
 	t.Parallel()
-
 	repo := newRankedFinalizeRecorder()
 	manager := lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
-
 	leader := newPlayer(testutil.UID(1), "alice")
 	guests := []*game.Player{newPlayer(testutil.UID(2), "bob"), newPlayer(testutil.UID(3), "carol"), newPlayer(testutil.UID(4), "dave")}
+	all := slices.Concat([]*game.Player{leader}, guests)
 
-	l, err := manager.CreateLobby(leader,
-		lobby.WithCardGame(pokerSlug),
-		lobby.WithMaxPlayers(2),
-		lobby.WithPrivate(true),
-	)
-	require.NoError(t, err)
+	l := seatPlayers(t, manager, []*game.Player{leader},
+		lobby.WithCardGame(pokerSlug), lobby.WithMaxPlayers(2), lobby.WithPrivate(true))
 	require.Equal(t, leader, l.Snapshot().Leader.Player)
-
-	require.NoError(t, l.SetMaxPlayers(leader, 4))
-	require.NoError(t, l.SetPrivate(leader, false))
-	require.NoError(t, l.SetRanked(leader, true))
-	assert.Equal(t, 4, l.Snapshot().Limit)
-	assert.False(t, l.Snapshot().Private)
-	assert.True(t, l.Snapshot().Ranked)
-
+	openAsPublicRankedTableOfFour(t, l, leader)
 	require.Error(t, l.SetMaxPlayers(guests[0], 9), "only the leader may change settings")
 
-	for _, g := range guests {
-		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), g)), "guest %s should join", g.ID)
-	}
+	joinGuests(t, manager, l, guests)
 	require.Equal(t, 4, l.Snapshot().Players())
 	assert.Contains(t, browseCodes(manager, leader), l.Code(), "a public waiting lobby is listed")
 
-	events, subErr := l.Subscribe(leader.ID)
-	require.NoError(t, subErr)
-	t.Cleanup(func() { l.Unsubscribe(leader.ID, events) })
-
-	all := slices.Concat([]*game.Player{leader}, guests)
-	for _, p := range all {
-		require.NoError(t, manager.ToggleReady(p))
-	}
-
-	engine := awaitGameStart(t, l, events)
-	require.NotNil(t, engine)
+	engine := startGame(t, manager, l, all)
 	assert.NotNil(t, l.ActiveGame(), "a started lobby is in game")
 	assert.NotContains(t, browseCodes(manager, leader), l.Code(),
 		"and stops being offered to anyone browsing for a seat")
 
 	startingChips := chipsInPlay(t, engine)
 	require.Positive(t, startingChips)
-
 	require.True(t, actOnce(engine), "the first player to act should have a legal move")
-
 	leaver := guests[0]
 	manager.LeaveLobby(leaver)
 	assert.False(t, l.HasPlayer(leaver), "leaving removes the player from the lobby")
-	assert.Equal(t, startingChips, chipsInPlay(t, engine),
-		"a mid-hand disconnect must not create or destroy chips")
+	assert.Equal(t, startingChips, chipsInPlay(t, engine), "a mid-hand disconnect must not create or destroy chips")
 
 	playOutMatch(t, engine)
-
 	assert.Equal(t, startingChips, chipsInPlay(t, engine), "chips survive the whole match")
-	standings := standingIDs(engine)
-	assert.NotEmpty(t, standings, "a finished hand ranks its players")
-	assert.Contains(t, standings, leaver.ID, "a player who left still places")
+	assertLeaverStillPlaces(t, engine, leaver)
 
 	repo.awaitFinalize(t)
 	require.True(t, manager.WaitForFinalizers(5*time.Second), "ranked writes should drain")
+	assertFinalizedOnceWithEverySeat(t, repo, len(all))
+}
 
+func openAsPublicRankedTableOfFour(t *testing.T, l *lobby.Lobby, leader *game.Player) {
+	t.Helper()
+	require.NoError(t, l.SetMaxPlayers(leader, 4))
+	require.NoError(t, l.SetPrivate(leader, false))
+	require.NoError(t, l.SetRanked(leader, true))
+	assert.Equal(t, 4, l.Snapshot().Limit)
+	assert.False(t, l.Snapshot().Private)
+	assert.True(t, l.Snapshot().Ranked)
+}
+
+func assertLeaverStillPlaces(t *testing.T, engine *game.Engine, leaver *game.Player) {
+	t.Helper()
+	standings := standingIDs(engine)
+	assert.NotEmpty(t, standings, "a finished hand ranks its players")
+	assert.Contains(t, standings, leaver.ID, "a player who left still places")
+}
+
+func assertFinalizedOnceWithEverySeat(t *testing.T, repo *rankedFinalizeRecorder, seats int) {
+	t.Helper()
 	finalized := repo.calls()
 	require.Len(t, finalized, 1, "a ranked hand finalizes exactly once")
 	assert.Equal(t, pokerGame, finalized[0].gameName)
-	assert.Len(t, finalized[0].userIDs, len(all),
-		"every player is ranked, including the one who left mid-hand")
+	assert.Len(t, finalized[0].userIDs, seats, "every player is ranked, including the one who left mid-hand")
 }
 
 func TestSystemLobbyRespectsGameBounds(t *testing.T) {

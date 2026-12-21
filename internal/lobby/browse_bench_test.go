@@ -15,8 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// benchGames are the slugs the browse tables play: enough distinct games that
-// GamesOnOffer and the per-game rating lookups have work to do.
 var benchGames = []string{"crazy_eights", "uno", "poker", "hearts", "gin_rummy"}
 
 func benchRegistry() *game.Registry {
@@ -33,8 +31,6 @@ func benchRegistry() *game.Registry {
 	return game.NewRegistry(mods...)
 }
 
-// benchPlayer is a rated player, so a table's average and a browser's distance to it
-// are real lookups rather than the unrated fast path.
 func benchPlayer(i int) *game.Player {
 	ratings := make(map[string]uint32, len(benchGames))
 	for g, slug := range benchGames {
@@ -43,14 +39,9 @@ func benchPlayer(i int) *game.Player {
 	return &game.Player{ID: fmt.Sprintf("bench-%06d", i), UserID: testutil.UID(i + 1), Ratings: ratings}
 }
 
-// browseFixture is a server with n tables, each a leader and one guest: half public
-// and waiting, a quarter private, a quarter mid-game. Only the first half is ever on
-// offer, so a browse has to tell them apart.
 type browseFixture struct {
-	m *Manager
-	// public is the tables on offer, which churn flips private and back.
-	public []*Lobby
-	// browser is a rated player seated nowhere, the one refreshing the join screen.
+	m       *Manager
+	public  []*Lobby
 	browser *game.Player
 }
 
@@ -76,16 +67,11 @@ func newBrowseFixture(b *testing.B, n int) browseFixture {
 	return f
 }
 
-// refresh is what one join-screen tick asks of the server (join.go's refresh): the
-// list a browser sees, and the games its filter cycles through.
 func (f browseFixture) refresh() int {
 	entries := f.m.BrowseLobbies(f.browser, BrowseFilter{OnlyWithRoom: true, Limit: MaxBrowseLimit})
 	return len(entries) + len(f.m.GamesOnOffer())
 }
 
-// churnRates are how often a public table changes its settings while browsers read:
-// never, and a thousand times a second - far above what players do, and every one of
-// them a write that changes which tables are on offer.
 var churnRates = []time.Duration{0, time.Millisecond}
 
 func churnName(every time.Duration) string {
@@ -95,8 +81,7 @@ func churnName(every time.Duration) string {
 	return every.String()
 }
 
-// startChurn flips a public table private and back every interval until the returned
-// stop, which waits for the goroutine: goleak checks the package after benchmarks too.
+// The returned stop waits for the goroutine: goleak checks the package after benchmarks too.
 func startChurn(tables []*Lobby, every time.Duration) (stop func()) {
 	if every == 0 || len(tables) == 0 {
 		return func() {}
@@ -122,8 +107,6 @@ func startChurn(tables []*Lobby, every time.Duration) (stop func()) {
 	}
 }
 
-// BenchmarkBrowse is the join screen's cost to the server: every op is one refresh,
-// from as many browsers as there are CPUs.
 func BenchmarkBrowse(b *testing.B) {
 	for _, n := range []int{10, 100, 1000} {
 		for _, churn := range churnRates {
@@ -145,16 +128,11 @@ func BenchmarkBrowse(b *testing.B) {
 	}
 }
 
-// BenchmarkJoinUnderBrowse is a join and a leave, the writes that take m.mu
-// exclusively, while every other CPU refreshes the join screen flat out: what the
-// browse costs everyone else on the manager lock.
 func BenchmarkJoinUnderBrowse(b *testing.B) {
 	const n = 1000
 	for _, churn := range churnRates {
 		b.Run(fmt.Sprintf("lobbies=%d/churn=%s", n, churnName(churn)), func(b *testing.B) {
 			f := newBrowseFixture(b, n)
-			// A window so short no join is ever refused, and the per-player log never
-			// grows past one entry: Allow's cost stays what a real join pays.
 			f.m.joinLimiter = ratelimit.New(1_000_000, time.Microsecond)
 			table, err := f.m.CreateLobby(benchPlayer(2*n+1), WithCardGame(benchGames[0]), WithPrivate(false))
 			require.NoError(b, err)

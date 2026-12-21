@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/elo"
+	"github.com/Pieczasz/tty-cards/internal/rating"
 	"github.com/Pieczasz/tty-cards/internal/repository"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 
@@ -19,8 +21,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// gameRef is what the lobby hands the repository: the slug is the stable key rows are
-// written under, the name is display only.
 const (
 	antiFarmGame = "Poker"
 	antiFarmSlug = "poker"
@@ -30,7 +30,6 @@ func gameRef(name string) db.GameRef {
 	return db.GameRef{Slug: strings.ToLower(strings.ReplaceAll(name, " ", "_")), Name: name}
 }
 
-// finalizeErr drops what a finalize wrote, for a test that asserts only its error.
 func finalizeErr(_ map[uuid.UUID]uint32, err error) error { return err }
 
 func TestMatchRepositoryRecordCasualMatch(t *testing.T) {
@@ -45,7 +44,7 @@ func TestMatchRepositoryRecordCasualMatch(t *testing.T) {
 	repo := repository.NewMatchRepository(gormDB)
 	ctx := t.Context()
 
-	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Crazy Eights"), []uuid.UUID{u1.ID, u2.ID}))
+	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Crazy Eights"), []uuid.UUID{u1.ID, u2.ID}, nil))
 
 	var match db.Match
 	require.NoError(t, gormDB.Preload("Participants").First(&match).Error)
@@ -56,14 +55,34 @@ func TestMatchRepositoryRecordCasualMatch(t *testing.T) {
 	require.NoError(t, gormDB.Where("name = ?", "Crazy Eights").First(&game).Error)
 	assert.Equal(t, game.ID, match.GameID, "the game row is created on first sight")
 
-	// A casual result must not create rankings.
 	var rankings int64
 	require.NoError(t, gormDB.Model(&db.Ranking{}).Count(&rankings).Error)
 	assert.Zero(t, rankings)
 }
 
-// getOrCreateGame is an internal transaction helper, so its idempotence is only
-// observable through a second RecordCasualMatch reusing the same games row.
+func TestMatchRepositoryRecordCasualMatchKeepsSharedPlaces(t *testing.T) {
+	t.Parallel()
+	gormDB := testutil.SetupTestDB(t)
+	users := make([]uuid.UUID, 3)
+	for i := range users {
+		u := &db.User{Username: fmt.Sprintf("tied%d", i)}
+		require.NoError(t, gormDB.Create(u).Error)
+		users[i] = u.ID
+	}
+	ctx := t.Context()
+
+	require.NoError(t, repository.NewMatchRepository(gormDB).
+		RecordCasualMatch(ctx, gameRef("Poker"), users, []int{1, 1, 3}))
+
+	profiles := repository.NewUserRepository(gormDB)
+	for i, want := range []int{1, 1, 3} {
+		history, err := profiles.UserMatchHistory(ctx, users[i], 10)
+		require.NoError(t, err)
+		require.Len(t, history, 1)
+		assert.Equal(t, want, history[0].Placement, "seat %d", i)
+	}
+}
+
 func TestMatchRepositoryReusesTheGameRow(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -74,8 +93,8 @@ func TestMatchRepositoryReusesTheGameRow(t *testing.T) {
 	repo := repository.NewMatchRepository(gormDB)
 	ctx := t.Context()
 
-	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), []uuid.UUID{u.ID}))
-	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), []uuid.UUID{u.ID}))
+	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), []uuid.UUID{u.ID}, nil))
+	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), []uuid.UUID{u.ID}, nil))
 
 	var games []db.Game
 	require.NoError(t, gormDB.Where("name = ?", "Poker").Find(&games).Error)
@@ -98,7 +117,7 @@ func TestMatchRepositoryFinalizeRankedMatch(t *testing.T) {
 	repo := repository.NewMatchRepository(gormDB)
 	ctx := t.Context()
 
-	written, err := repo.FinalizeRankedMatch(ctx, gameRef("Crazy Eights"), []uuid.UUID{u1.ID, u2.ID}, nil)
+	written, err := repo.FinalizeRankedMatch(ctx, gameRef("Crazy Eights"), []uuid.UUID{u1.ID, u2.ID}, nil, nil)
 	require.NoError(t, err)
 
 	var game db.Game
@@ -122,13 +141,11 @@ func TestMatchRepositoryRejectsUnknownUsers(t *testing.T) {
 	repo := repository.NewMatchRepository(gormDB)
 	ctx := t.Context()
 
-	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), nil), "no players is a no-op")
-	require.Error(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), []uuid.UUID{uuid.New(), uuid.New()}),
+	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), nil, nil), "no players is a no-op")
+	require.Error(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), []uuid.UUID{uuid.New(), uuid.New()}, nil),
 		"the participants foreign key must reject users that do not exist")
 }
 
-// A repeated seat would move that player's rating twice before colliding on the
-// match_participants primary key and rolling the whole match back.
 func TestMatchRepositoryRejectsDuplicateUserIDs(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -139,9 +156,9 @@ func TestMatchRepositoryRejectsDuplicateUserIDs(t *testing.T) {
 	repo := repository.NewMatchRepository(gormDB)
 	ctx := t.Context()
 
-	require.ErrorContains(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u.ID, u.ID}, nil)),
+	require.ErrorContains(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u.ID, u.ID}, nil, nil)),
 		"duplicate user id")
-	require.ErrorContains(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), []uuid.UUID{u.ID, u.ID}),
+	require.ErrorContains(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), []uuid.UUID{u.ID, u.ID}, nil),
 		"duplicate user id")
 
 	var matches int64
@@ -149,9 +166,6 @@ func TestMatchRepositoryRejectsDuplicateUserIDs(t *testing.T) {
 	assert.Zero(t, matches, "the duplicate is rejected before anything is written")
 }
 
-// Reproduction: a brand-new (user_id, game_id) has no row for the FOR UPDATE select
-// to lock, so two concurrent finalizes both inserted the ranking, one lost to a
-// unique violation and its entire match - Elo and history - was rolled back.
 func TestMatchRepositoryConcurrentFinalizeFirstEverMatch(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -169,7 +183,7 @@ func TestMatchRepositoryConcurrentFinalizeFirstEverMatch(t *testing.T) {
 	for range workers {
 		go func() {
 			<-start
-			errs <- finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil))
+			errs <- finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil, nil))
 		}()
 	}
 	close(start)
@@ -186,13 +200,8 @@ func TestMatchRepositoryConcurrentFinalizeFirstEverMatch(t *testing.T) {
 	assert.Equal(t, int64(2), rankings, "one ranking row per player, not one per match")
 }
 
-// Proves the FOR UPDATE lock actually serializes: concurrent finalizes on an
-// existing ranking must land on the same Elo as running them one after another.
 func TestMatchRepositoryConcurrentFinalizeMatchesSequential(t *testing.T) {
 	t.Parallel()
-	// Two rounds on top of the seed keeps the pair under maxSamePairingPerDay in both
-	// orders: run sequentially the fourth would be damped, run concurrently the
-	// uncommitted siblings are invisible to each other and none would be.
 	const rounds = 2
 
 	elos := func(t *testing.T, concurrent bool) (uint32, uint32) {
@@ -207,11 +216,10 @@ func TestMatchRepositoryConcurrentFinalizeMatchesSequential(t *testing.T) {
 		repo := repository.NewMatchRepository(gormDB)
 		ctx := t.Context()
 
-		// Seed the rankings so this exercises the locking path, not the seeding one.
-		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil)))
+		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil, nil)))
 
 		run := func() error {
-			return finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil))
+			return finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil, nil))
 		}
 		if concurrent {
 			errs := make(chan error, rounds)
@@ -246,9 +254,6 @@ func TestMatchRepositoryConcurrentFinalizeMatchesSequential(t *testing.T) {
 	assert.Equal(t, wantLoser, gotLoser)
 }
 
-// Reproduction: a ranked match must still read back as ranked through the history
-// the profile screen renders from. The write and the read are in different
-// repositories, so each being correct on its own does not prove the pair is.
 func TestRankedMatchReadsBackAsRankedInHistory(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -262,7 +267,7 @@ func TestRankedMatchReadsBackAsRankedInHistory(t *testing.T) {
 	users := repository.NewUserRepository(gormDB)
 	ctx := t.Context()
 
-	require.NoError(t, finalizeErr(matches.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil)))
+	require.NoError(t, finalizeErr(matches.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil, nil)))
 
 	var stored db.Match
 	require.NoError(t, gormDB.First(&stored).Error)
@@ -277,18 +282,11 @@ func TestRankedMatchReadsBackAsRankedInHistory(t *testing.T) {
 	assert.NotZero(t, history[0].EloDelta, "a ranked match moved the rating")
 }
 
-// seat is a starting ranking row: matches_played below the provisional threshold is
-// what makes the seat provisional, and distinct Elos keep every seat's natural delta
-// nonzero (equal ratings cancel out to zero for the middle seats of a table, which
-// would make "the delta was zeroed" unfalsifiable).
 type seat struct {
 	elo    uint32
 	played uint64
 }
 
-// antiFarmTable creates the game and one user per seat, pre-seeding the ranking rows
-// so a track record does not cost five real matches to build. Every anti-farm case
-// uses one game: the rules are cross-game, so which one it is proves nothing.
 func antiFarmTable(t *testing.T, gormDB *gorm.DB, seats ...seat) (uint, []uuid.UUID) {
 	t.Helper()
 
@@ -297,7 +295,7 @@ func antiFarmTable(t *testing.T, gormDB *gorm.DB, seats ...seat) (uint, []uuid.U
 
 	userIDs := make([]uuid.UUID, 0, len(seats))
 	for i, s := range seats {
-		u := db.User{Username: fmt.Sprintf("seat%d", i)}
+		u := db.User{Username: fmt.Sprintf("seat%d", i), CreatedAt: time.Now().Add(-2 * rating.ProvisionalAge)}
 		require.NoError(t, gormDB.Create(&u).Error)
 		require.NoError(t, gormDB.Create(&db.Ranking{
 			UserID: u.ID, GameID: game.ID, Elo: s.elo, MatchesPlayed: s.played,
@@ -314,8 +312,6 @@ func rankingOf(t *testing.T, gormDB *gorm.DB, userID uuid.UUID, gameID uint) db.
 	return r
 }
 
-// lastMatchDeltas is the elo_delta history of the most recent match, which is where a
-// damped or unpaid result has to show up as a zero rather than as nothing at all.
 func lastMatchDeltas(t *testing.T, gormDB *gorm.DB) map[uuid.UUID]int {
 	t.Helper()
 	var match db.Match
@@ -328,31 +324,36 @@ func lastMatchDeltas(t *testing.T, gormDB *gorm.DB) map[uuid.UUID]int {
 	return deltas
 }
 
-// Minting an account is free, so beating a fresh one must pay nothing - while the
-// fresh account's own rating still converges. The rule is per pair, not per table:
-// an established seat that lost to the fresh account still pays, or seating an alt
-// would freeze a rating in place, and seats that never faced it are rated as usual.
+func eloOfEach(t *testing.T, gormDB *gorm.DB, gameID uint, userIDs []uuid.UUID) []uint32 {
+	t.Helper()
+	elos := make([]uint32, len(userIDs))
+	for i, id := range userIDs {
+		elos[i] = rankingOf(t, gormDB, id, gameID).Elo
+	}
+	return elos
+}
+
 func TestFinalizeRankedMatchProvisionalOpponentPaysNothing(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
 		seats []seat
-		moves []bool // whether each seat's rating changes at all
+		want  []uint32
 	}{
 		{
 			"heads up, established beats fresh: only the fresh account moves",
 			[]seat{{1500, 10}, {1500, 0}},
-			[]bool{false, true},
+			[]uint32{1500, 1484},
 		},
 		{
 			"heads up, fresh beats established: the loss still costs",
 			[]seat{{1500, 0}, {1500, 10}},
-			[]bool{true, true},
+			[]uint32{1516, 1484},
 		},
 		{
-			"one fresh account at a table of four: only its beaten neighbour is unpaid",
-			[]seat{{1500, 10}, {1450, 0}, {1300, 12}, {1100, 7}},
-			[]bool{false, true, true, true},
+			"a fresh account between two established ones: the winner is paid by the established seat alone",
+			[]seat{{1500, 10}, {1500, 0}, {1500, 12}},
+			[]uint32{1508, 1500, 1484},
 		},
 	}
 
@@ -363,29 +364,47 @@ func TestFinalizeRankedMatchProvisionalOpponentPaysNothing(t *testing.T) {
 			gameID, userIDs := antiFarmTable(t, gormDB, tt.seats...)
 
 			repo := repository.NewMatchRepository(gormDB)
-			require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), userIDs, nil)))
+			require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), userIDs, nil, nil)))
 
+			assert.Equal(t, tt.want, eloOfEach(t, gormDB, gameID, userIDs))
 			deltas := lastMatchDeltas(t, gormDB)
-			require.Len(t, deltas, len(tt.seats), "history is written either way")
-
 			for i, s := range tt.seats {
-				r := rankingOf(t, gormDB, userIDs[i], gameID)
-				assert.Equal(t, s.played+1, r.MatchesPlayed, "seat %d has played another match", i)
-
-				if tt.moves[i] {
-					assert.NotEqual(t, s.elo, r.Elo, "seat %d is rated", i)
-					assert.NotZero(t, deltas[userIDs[i]], "and its history records the move")
-					continue
-				}
-				assert.Equal(t, s.elo, r.Elo, "seat %d must not be paid by a provisional", i)
-				assert.Zero(t, deltas[userIDs[i]], "and its history delta is zeroed too")
+				assert.Equal(t, s.played+1, rankingOf(t, gormDB, userIDs[i], gameID).MatchesPlayed, "seat %d", i)
+				assert.Equal(t, int(tt.want[i])-int(s.elo), deltas[userIDs[i]], "seat %d history", i)
 			}
 		})
 	}
 }
 
-// Two accounts trading wins all day is farming or a private rivalry; either way the
-// fourth match of the day between the same set stops paying.
+func TestFinalizeRankedMatchAYoungAccountIsProvisionalWhateverItsRecord(t *testing.T) {
+	t.Parallel()
+	gormDB := testutil.SetupTestDB(t)
+	gameID, userIDs := antiFarmTable(t, gormDB, seat{1500, 10}, seat{1500, 10})
+	almostGraduated := time.Now().Add(-rating.ProvisionalAge + time.Hour)
+	require.NoError(t, gormDB.Model(&db.User{}).Where("id = ?", userIDs[1].String()).
+		Update("created_at", almostGraduated).Error)
+
+	repo := repository.NewMatchRepository(gormDB)
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), userIDs, nil, nil)))
+
+	assert.Equal(t, []uint32{1500, 1484}, eloOfEach(t, gormDB, gameID, userIDs),
+		"beating an account younger than rating.ProvisionalAge paid the winner")
+}
+
+func TestFinalizeRankedMatchLeaversPayTheSeatThatStayedAndNeverGain(t *testing.T) {
+	t.Parallel()
+	gormDB := testutil.SetupTestDB(t)
+	gameID, userIDs := antiFarmTable(t, gormDB, seat{1500, 10}, seat{1800, 10}, seat{1500, 10})
+	stayed, highLeaver, lowLeaver := userIDs[0], userIDs[1], userIDs[2]
+
+	repo := repository.NewMatchRepository(gormDB)
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(
+		t.Context(), gameRef("Poker"), userIDs, []int{1, 2, 2}, []uuid.UUID{highLeaver, lowLeaver})))
+
+	assert.Equal(t, []uint32{1522, 1786, 1492}, eloOfEach(t, gormDB, gameID, userIDs))
+	assert.Equal(t, map[uuid.UUID]int{stayed: 22, highLeaver: -14, lowLeaver: -8}, lastMatchDeltas(t, gormDB))
+}
+
 func TestFinalizeRankedMatchDampsRepeatedPairing(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -395,7 +414,7 @@ func TestFinalizeRankedMatchDampsRepeatedPairing(t *testing.T) {
 	ctx := t.Context()
 
 	for range 3 {
-		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), userIDs, nil)))
+		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), userIDs, nil, nil)))
 	}
 	before := []db.Ranking{
 		rankingOf(t, gormDB, userIDs[0], gameID),
@@ -403,7 +422,7 @@ func TestFinalizeRankedMatchDampsRepeatedPairing(t *testing.T) {
 	}
 	require.NotEqual(t, uint32(1500), before[0].Elo, "the first three still move rating")
 
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), userIDs, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), userIDs, nil, nil)))
 
 	deltas := lastMatchDeltas(t, gormDB)
 	require.Len(t, deltas, 2, "the damped match is still recorded")
@@ -420,8 +439,6 @@ func TestFinalizeRankedMatchDampsRepeatedPairing(t *testing.T) {
 	assert.Equal(t, int64(4), matches)
 }
 
-// Switching game is not a new pairing: A and B meeting at Poker then Hearts is still
-// the same two accounts trading rating. The fourth match of the day pays nobody.
 func TestFinalizeRankedMatchDampsAPairAcrossGames(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -446,12 +463,12 @@ func TestFinalizeRankedMatchDampsAPairAcrossGames(t *testing.T) {
 		}
 	}
 
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), ids, nil)))
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), ids, nil)))
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Hearts"), ids, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), ids, nil, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), ids, nil, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Hearts"), ids, nil, nil)))
 
 	before := rankingOfSlug(t, gormDB, u1.ID, "hearts")
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Hearts"), ids, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Hearts"), ids, nil, nil)))
 
 	deltas := lastMatchDeltas(t, gormDB)
 	after := rankingOfSlug(t, gormDB, u1.ID, "hearts")
@@ -461,8 +478,6 @@ func TestFinalizeRankedMatchDampsAPairAcrossGames(t *testing.T) {
 	assert.Equal(t, before.MatchesPlayed+1, after.MatchesPlayed)
 }
 
-// matches_played is what a provisional account graduates on, so a finalize that
-// forgot to increment it would leave every account provisional forever.
 func TestFinalizeRankedMatchCountsMatchesPlayed(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -475,8 +490,8 @@ func TestFinalizeRankedMatchCountsMatchesPlayed(t *testing.T) {
 	repo := repository.NewMatchRepository(gormDB)
 	ctx := t.Context()
 
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil)))
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil, nil)))
 
 	var game db.Game
 	require.NoError(t, gormDB.Where("name = ?", "Poker").First(&game).Error)
@@ -484,13 +499,10 @@ func TestFinalizeRankedMatchCountsMatchesPlayed(t *testing.T) {
 	for _, u := range []*db.User{u1, u2} {
 		r := rankingOf(t, gormDB, u.ID, game.ID)
 		assert.Equal(t, uint64(2), r.MatchesPlayed, "a seeded row starts at zero and counts up")
-		// Both seats are provisional, so both ratings still move.
 		assert.NotEqual(t, uint32(elo.DefaultRating), r.Elo)
 	}
 }
 
-// Soft-deleted rankings used to make seed's ON CONFLICT DO NOTHING leave fetch
-// empty, aborting the whole table's Elo write.
 func TestFinalizeRankedMatchRevivesSoftDeletedRanking(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -500,16 +512,13 @@ func TestFinalizeRankedMatchRevivesSoftDeletedRanking(t *testing.T) {
 		Delete(&db.Ranking{}).Error)
 
 	repo := repository.NewMatchRepository(gormDB)
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), userIDs, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), userIDs, nil, nil)))
 
 	r := rankingOf(t, gormDB, userIDs[0], gameID)
 	assert.False(t, r.DeletedAt.Valid, "the soft-deleted row is revived")
 	assert.Equal(t, uint64(4), r.MatchesPlayed)
 }
 
-// A soft-deleted games row still occupies the unique slug, so ON CONFLICT DO NOTHING
-// left the insert with no id and the default-scoped reload could not see the row it
-// had just conflicted with: every finalize for that game failed, forever.
 func TestMatchRepositoryRevivesASoftDeletedGame(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -525,7 +534,7 @@ func TestMatchRepositoryRevivesASoftDeletedGame(t *testing.T) {
 	require.NoError(t, gormDB.Create(&buried).Error)
 	require.NoError(t, gormDB.Delete(&buried).Error)
 
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{u1.ID, u2.ID}, nil, nil)))
 
 	var game db.Game
 	require.NoError(t, gormDB.Where("slug = ?", "poker").First(&game).Error)
@@ -536,9 +545,6 @@ func TestMatchRepositoryRevivesASoftDeletedGame(t *testing.T) {
 	assert.Equal(t, int64(1), matches)
 }
 
-// The slug is the identity a rating hangs off; the display name is refreshed in place.
-// Keying on the name meant a rename created a second games row and orphaned every
-// ranking on the first.
 func TestMatchRepositoryRenamingAGameKeepsItsRatings(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -551,12 +557,11 @@ func TestMatchRepositoryRenamingAGameKeepsItsRatings(t *testing.T) {
 	require.NoError(t, gormDB.Create(u2).Error)
 
 	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, db.GameRef{Slug: "poker", Name: "Poker"},
-		[]uuid.UUID{u1.ID, u2.ID}, nil)))
+		[]uuid.UUID{u1.ID, u2.ID}, nil, nil)))
 	before := rankingOfSlug(t, gormDB, u1.ID, "poker")
 
-	// Same slug, new display name - what renaming the catalog entry looks like here.
 	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, db.GameRef{Slug: "poker", Name: "Texas Holdem"},
-		[]uuid.UUID{u1.ID, u2.ID}, nil)))
+		[]uuid.UUID{u1.ID, u2.ID}, nil, nil)))
 
 	var games []db.Game
 	require.NoError(t, gormDB.Find(&games).Error)
@@ -575,86 +580,156 @@ func rankingOfSlug(t *testing.T, gormDB *gorm.DB, userID uuid.UUID, slug string)
 	return rankingOf(t, gormDB, userID, game.ID)
 }
 
-// Two accounts do not become legitimate by padding the table with a third: {A,B},
-// {A,B,C} and {A,B,D} are three different participant sets, so a cap on exact-set
-// repeats handed each of them its own budget and A and B could trade rating all day.
-// The cap counts pairs, so A and B meeting for the fourth time pays nobody.
-func TestFinalizeRankedMatchDampsAPairPaddedWithAlts(t *testing.T) {
+func establishedSeats(n int) []seat {
+	seats := make([]seat, n)
+	for i := range seats {
+		seats[i] = seat{elo: 1500, played: 10}
+	}
+	return seats
+}
+
+func TestFinalizeRankedMatchASettledPairPaddedWithAnAltExchangesNothing(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
 	repo := repository.NewMatchRepository(gormDB)
-
-	// Six established seats: A and B farm, C/D/E/F are the padding.
-	seats := make([]seat, 6)
-	for i := range seats {
-		seats[i] = seat{elo: 1500, played: 10}
-	}
-	gameID, ids := antiFarmTable(t, gormDB, seats...)
+	gameID, ids := antiFarmTable(t, gormDB, establishedSeats(6)...)
 	a, b, padding := ids[0], ids[1], ids[2:]
 
-	// Three different participant sets, each containing the same pair.
 	for _, extra := range padding[:3] {
-		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{a, b, extra}, nil)))
+		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{a, b, extra}, nil, nil)))
 	}
+	require.Equal(t, []uint32{1546, 1501}, eloOfEach(t, gormDB, gameID, []uuid.UUID{a, b}))
 
-	before := rankingOf(t, gormDB, a, gameID)
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{a, b, padding[3]}, nil)))
-	after := rankingOf(t, gormDB, a, gameID)
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{a, b, padding[3]}, nil, nil)))
 
-	assert.Equal(t, before.Elo, after.Elo, "a padded repeat of the same pair still paid out")
-	assert.Zero(t, lastMatchDeltas(t, gormDB)[a], "the damped result recorded a nonzero delta")
-	assert.Equal(t, before.MatchesPlayed+1, after.MatchesPlayed, "a damped match is still a match played")
+	assert.Equal(t, map[uuid.UUID]int{a: 7, b: 8, padding[3]: -15}, lastMatchDeltas(t, gormDB),
+		"rated against each other again, a would have taken +14 and left b +1")
+	assert.Equal(t, uint64(14), rankingOf(t, gormDB, a, gameID).MatchesPlayed)
 }
 
-// Two tables that share a seat must not both read the pair count before either writes,
-// or the cap can be undercut by finalizing in parallel. One advisory lock per seat,
-// taken in user-id order, is what serializes them.
-func TestFinalizeRankedMatchConcurrentOverlappingTablesRespectTheCap(t *testing.T) {
+func TestFinalizeRankedMatchASettledPairDoesNotVoidAStrangersResult(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
 	repo := repository.NewMatchRepository(gormDB)
+	gameID, ids := antiFarmTable(t, gormDB, seat{1800, 10}, seat{1400, 10}, seat{1500, 10})
+	p, q, stranger := ids[0], ids[1], ids[2]
 
-	seats := make([]seat, 4)
-	for i := range seats {
-		seats[i] = seat{elo: 1500, played: 10}
+	for range rating.MaxSamePairingPerDay {
+		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{p, q}, nil, nil)))
 	}
-	gameID, ids := antiFarmTable(t, gormDB, seats...)
-	a, b, c, d := ids[0], ids[1], ids[2], ids[3]
+	require.Equal(t, []uint32{1809, 1391}, eloOfEach(t, gormDB, gameID, []uuid.UUID{p, q}))
 
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{a, b, c}, nil)))
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{a, b, d}, nil)))
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{a, b, c}, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{stranger, p, q}, nil, nil)))
 
-	before := rankingOf(t, gormDB, a, gameID)
-
-	// Both tables hold the same pair and are already at the cap.
-	errs := make(chan error, 2)
-	for _, third := range []uuid.UUID{c, d} {
-		go func(third uuid.UUID) {
-			errs <- finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), []uuid.UUID{a, b, third}, nil))
-		}(third)
-	}
-	for range 2 {
-		require.NoError(t, <-errs)
-	}
-
-	after := rankingOf(t, gormDB, a, gameID)
-	assert.Equal(t, before.Elo, after.Elo, "parallel finalizes slipped past the pair cap")
-	assert.Equal(t, before.MatchesPlayed+2, after.MatchesPlayed)
+	assert.Equal(t, map[uuid.UUID]int{stranger: 19, p: -14, q: -6}, lastMatchDeltas(t, gormDB))
+	assert.Equal(t, []uint32{1519, 1795, 1385}, eloOfEach(t, gormDB, gameID, []uuid.UUID{stranger, p, q}))
 }
 
-// An empty table is not an error: a game that ended with nobody in it has nothing to
-// record, and refusing it would turn a finished match into a logged failure.
+func TestFinalizeRankedMatchALossCannotBeVoidedByEndingAParkedTableFirst(t *testing.T) {
+	t.Parallel()
+	gormDB := testutil.SetupTestDB(t)
+	ctx := t.Context()
+	repo := repository.NewMatchRepository(gormDB)
+	gameID, ids := antiFarmTable(t, gormDB,
+		seat{1800, 10}, seat{1400, 10}, seat{1500, 10}, seat{1500, 10}, seat{1500, 10})
+	p, q, x, y, stranger := ids[0], ids[1], ids[2], ids[3], ids[4]
+	eloOf := func(id uuid.UUID) uint32 { return rankingOf(t, gormDB, id, gameID).Elo }
+
+	for range rating.MaxSamePairingPerDay {
+		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{x, y}, nil, nil)))
+	}
+	for range rating.MaxSamePairingPerDay - 1 {
+		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{p, q}, nil, nil)))
+	}
+	beforeParkedTable := eloOf(p)
+
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(
+		ctx, gameRef("Poker"), []uuid.UUID{x, y, p, q}, []int{1, 2, 3, 3}, []uuid.UUID{p, q})))
+	afterParkedTable := eloOf(p)
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), []uuid.UUID{stranger, p, q}, nil, nil)))
+
+	assert.Less(t, afterParkedTable, beforeParkedTable, "leaving the parked table was free")
+	assert.Less(t, eloOf(p), afterParkedTable, "the loss to the stranger was voided")
+	assert.Greater(t, eloOf(stranger), uint32(1500), "the stranger's win was voided")
+}
+
+func TestFinalizeRankedMatchAPairIsPaidAgainOnceItsRatedMatchesLeaveTheWindow(t *testing.T) {
+	t.Parallel()
+	gormDB := testutil.SetupTestDB(t)
+	ctx := t.Context()
+	repo := repository.NewMatchRepository(gormDB)
+	gameID, ids := antiFarmTable(t, gormDB, seat{1500, 10}, seat{1500, 10})
+
+	const rated, damped = rating.MaxSamePairingPerDay, 3
+	for range rated + damped {
+		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), ids, nil, nil)))
+	}
+	require.Equal(t, []uint32{1544, 1456}, eloOfEach(t, gormDB, gameID, ids), "only the first three moved rating")
+
+	var matches []db.Match
+	require.NoError(t, gormDB.Order("id").Find(&matches).Error)
+	require.Len(t, matches, rated+damped)
+	for i, match := range matches {
+		playedAt := time.Now().Add(-25 * time.Hour)
+		if i >= rated {
+			playedAt = time.Now().Add(-23 * time.Hour)
+		}
+		require.NoError(t, gormDB.Model(&db.Match{}).Where("id = ?", match.ID).Update("created_at", playedAt).Error)
+	}
+
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), ids, nil, nil)))
+
+	assert.Equal(t, map[uuid.UUID]int{ids[0]: 12, ids[1]: -12}, lastMatchDeltas(t, gormDB),
+		"the damped matches inside the window kept the pair settled")
+	assert.Equal(t, []uint32{1556, 1444}, eloOfEach(t, gormDB, gameID, ids))
+}
+
+func TestFinalizeRankedMatchConcurrentOverlappingTablesShareOnePairBudget(t *testing.T) {
+	t.Parallel()
+
+	ratingsOfTheSharedPair := func(t *testing.T, concurrent bool) []uint32 {
+		t.Helper()
+		gormDB := testutil.SetupTestDB(t)
+		repo := repository.NewMatchRepository(gormDB)
+		gameID, ids := antiFarmTable(t, gormDB, establishedSeats(4)...)
+		a, b, c, d := ids[0], ids[1], ids[2], ids[3]
+		for range rating.MaxSamePairingPerDay - 1 {
+			require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), []uuid.UUID{a, b}, nil, nil)))
+		}
+
+		errs := make(chan error, 2)
+		for _, third := range []uuid.UUID{c, d} {
+			finalize := func() {
+				errs <- finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), []uuid.UUID{a, b, third}, nil, nil))
+			}
+			if concurrent {
+				go finalize()
+			} else {
+				finalize()
+			}
+		}
+		for range 2 {
+			require.NoError(t, <-errs)
+		}
+		return eloOfEach(t, gormDB, gameID, []uuid.UUID{a, b})
+	}
+
+	oneAfterTheOther := ratingsOfTheSharedPair(t, false)
+	require.Equal(t, []uint32{1552, 1480}, oneAfterTheOther, "the pair's last paid meeting and one settled one")
+
+	assert.Equal(t, oneAfterTheOther, ratingsOfTheSharedPair(t, true), "both tables rated the pair's one remaining meeting")
+}
+
 func TestMatchRepositoryEmptyStandingsAreANoOp(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
 	repo := repository.NewMatchRepository(gormDB)
 
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), nil, nil)))
-	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), nil))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), nil, nil, nil)))
+	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), nil, nil))
 
 	var matches, games int64
 	require.NoError(t, gormDB.Model(&db.Match{}).Count(&matches).Error)

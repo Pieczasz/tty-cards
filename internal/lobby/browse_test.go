@@ -225,10 +225,6 @@ func TestBrowse_NilManagerIsSafe(t *testing.T) {
 	assert.Nil(t, m.GamesOnOffer())
 }
 
-// The cache holds lobby pointers, and a miss that scanned just before a table went
-// private or started stores it anyway - the invalidation it raced was already spent.
-// Each entry is re-checked under its own lock, so the cache can only be late about a
-// new table, never wrong about a closed one.
 func TestBrowseLobbies_RechecksACachedTable(t *testing.T) {
 	t.Parallel()
 
@@ -243,7 +239,6 @@ func TestBrowseLobbies_RechecksACachedTable(t *testing.T) {
 			l := openTable(t, m, "p1", testutil.UID(1), "poker", 0)
 			require.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1, "the table is cached as public")
 
-			// Behind the cache's back, the way a concurrent miss leaves it.
 			l.mu.Lock()
 			flip(l)
 			l.mu.Unlock()
@@ -259,9 +254,9 @@ func TestPublicLobbies_StaleScanDoesNotReplaceANewerOne(t *testing.T) {
 	fresh := openTable(t, m, "p1", testutil.UID(1), "poker", 0)
 	require.Equal(t, []*Lobby{fresh}, m.publicLobbies())
 
-	stale := m.browseEpoch.Load()
-	m.browseEpoch.Add(1)
+	stale := m.browse.epoch.Load()
+	m.browse.epoch.Add(1)
 	m.publishPublicLobbies(stale, nil)
-	require.Equal(t, []*Lobby{fresh}, m.cachedPublicLobbies,
+	require.Equal(t, []*Lobby{fresh}, m.browse.lobbies,
 		"an older scan must not replace the list a newer scan already published")
 }

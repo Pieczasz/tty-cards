@@ -11,10 +11,12 @@ import (
 	"pgregory.net/rapid"
 )
 
+const anonymisedUsernameLength = len(AnonymisedPrefix) + 32
+
 func TestValidateUsername_Valid(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
-		gen := rapid.StringMatching(`^[A-Za-z0-9_]{1,16}$`).Filter(func(s string) bool {
+		gen := rapid.StringMatching(`^[A-Za-z0-9_]{2,16}$`).Filter(func(s string) bool {
 			folded := strings.ToLower(s)
 			return !strings.HasPrefix(folded, AnonymisedPrefix) && !reservedUsernames[folded]
 		})
@@ -36,11 +38,19 @@ func TestValidateUsername_InvalidLength(t *testing.T) {
 	})
 }
 
+func TestValidateUsername_TooShort(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"", "x", "_", "7"} {
+		require.ErrorContains(t, ValidateUsername(name), "username must be at least 2 characters", "%q", name)
+	}
+	assert.NoError(t, ValidateUsername("xy"))
+}
+
 func TestValidateUsername_InvalidCharacters(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		gen := rapid.StringMatching(`^.*[^A-Za-z0-9_].*$`).Filter(func(s string) bool {
-			return len(s) > 0 && len(s) <= 16
+			return len(s) >= minUsernameLength && len(s) <= 16
 		})
 		username := gen.Draw(t, "username")
 
@@ -49,16 +59,12 @@ func TestValidateUsername_InvalidCharacters(t *testing.T) {
 	})
 }
 
-// FuzzValidateUsername covers a trust boundary: the username comes straight from the
-// SSH client via s.User(). Validation must never be looser than the chosen-name cap
-// (16 chars, letters/digits/underscore), or a 40-char squat could occupy the unique
-// index that erasure needs.
 func FuzzValidateUsername(f *testing.F) {
 	f.Add("alice")
 	f.Add("")
 	f.Add(strings.Repeat("a", 17))
 	f.Add("a\x00b")
-	f.Add("аdmin") // Cyrillic 'а'
+	f.Add("аdmin")
 	f.Add("日本語")
 	f.Add("has space")
 	f.Add("dash-not-allowed")
@@ -69,9 +75,9 @@ func FuzzValidateUsername(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, name string) {
 		if ValidateUsername(name) != nil {
-			return // rejected: nothing more to prove
+			return
 		}
-		assert.NotEmpty(t, name, "an accepted username must not be empty")
+		assert.GreaterOrEqual(t, len(name), minUsernameLength, "an accepted username must have at least two characters")
 		assert.LessOrEqual(t, len(name), maxUsernameLength, "an accepted username must fit the chosen-name cap")
 		assert.False(t, strings.HasPrefix(strings.ToLower(name), AnonymisedPrefix),
 			"the erasure prefix is not a player-chosen name")
@@ -91,9 +97,6 @@ func TestValidateUsername_RejectsAnonymisedPrefix(t *testing.T) {
 	}
 }
 
-// A name that reads as staff or as the server itself is an impersonation vector on a
-// public leaderboard, whatever its case. The refusal is the same fixed text for every
-// reserved name, so it says nothing about which accounts exist.
 func TestValidateUsername_RejectsImpersonationNames(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{
@@ -109,8 +112,6 @@ func TestValidateUsername_RejectsImpersonationNames(t *testing.T) {
 	}
 }
 
-// Only the exact names are reserved: a player called admin_fan or rooty is not
-// impersonating anyone.
 func TestValidateUsername_AllowsNamesThatOnlyContainAReservedWord(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"admin_fan", "rooty", "modest", "my_server", "deleted", "deletedX"} {
@@ -118,10 +119,6 @@ func TestValidateUsername_AllowsNamesThatOnlyContainAReservedWord(t *testing.T) 
 	}
 }
 
-// The anonymised name is written into users.username, so it has to clear the column
-// CHECK (charset, and deleted_ plus 32 hex). ValidateUsername must refuse it: that
-// prefix is how erasure occupies the unique index, and a player who registers it
-// first bricks Art. 17 for that id.
 func TestAnonymisedUsername(t *testing.T) {
 	t.Parallel()
 
@@ -136,8 +133,6 @@ func TestAnonymisedUsername(t *testing.T) {
 	id := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
 	assert.Equal(t, "deleted_550e8400e29b41d4a716446655440000", AnonymisedUsername(id))
 
-	// Distinct ids must stay distinct names, or two erased accounts collide on the
-	// unique index and the second player cannot be erased at all.
 	seen := make(map[string]uuid.UUID, len(ids))
 	for _, id := range ids {
 		name := AnonymisedUsername(id)

@@ -8,14 +8,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 )
 
-// NewPlayer seats a database user. It is the only place a db.User becomes a
-// game.Player, which is what lets internal/game stay free of internal/db: the
-// ratings are flattened here, once, from the Rankings the session preloaded, keyed
-// by slug - a game's name can change without moving anyone's rating.
-//
-// The seat key, Player.ID, is the account id as a string. Manager.refreshRatings
-// finds a player's table by that key from the ids a ranked write returns, so a
-// Player built any other way is not refreshed.
 func NewPlayer(u *db.User) *game.Player {
 	if u == nil {
 		return nil
@@ -34,11 +26,7 @@ func NewPlayer(u *db.User) *game.Player {
 	}
 }
 
-// withRatings is p carrying ratings (slug to rating): a copy when any of them differs,
-// p itself otherwise.
-//
-// A copy, never a write through the pointer: snapshots, sessions and browse rows
-// hold the seated *game.Player and its Ratings map without a lock.
+// A copy, never a write through p: snapshots, sessions and browse rows read seated players without a lock.
 func withRatings(p *game.Player, ratings map[string]uint32) *game.Player {
 	next := p
 	for slug, rating := range ratings {
@@ -58,9 +46,6 @@ func withRatings(p *game.Player, ratings map[string]uint32) *game.Player {
 	return next
 }
 
-// refreshRatings replaces each seat written (player ID to slug to rating) names with
-// a copy carrying those ratings, and returns the feed to announce it on, or nil when
-// no seat changed.
 func (l *Lobby) refreshRatings(written map[string]map[string]uint32) *broadcaster.Broadcaster[Event] {
 	l.mu.Lock()
 	defer l.mu.Unlock()

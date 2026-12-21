@@ -14,7 +14,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// captureLogs is a gormLogger writing JSON records into a buffer.
 func captureLogs(t *testing.T, verbose bool) (gormLogger, func() []map[string]any) {
 	t.Helper()
 	var buf bytes.Buffer
@@ -35,9 +34,6 @@ func sqlOf(query string) func() (string, int64) {
 	return func() (string, int64) { return query, 1 }
 }
 
-// GORM's logger wrote every failed query at ERROR, context.Canceled from a closed
-// session included, and the caller then logged and span-recorded the same failure:
-// one database error was three records. The caller's log is the one kept.
 func TestGormLogger_LeavesFailuresToTheCaller(t *testing.T) {
 	t.Parallel()
 	for name, err := range map[string]error{
@@ -57,7 +53,6 @@ func TestGormLogger_LeavesFailuresToTheCaller(t *testing.T) {
 	}
 }
 
-// A slow query that succeeded is the one thing no caller reports.
 func TestGormLogger_WarnsOnASlowQueryWithANumericDuration(t *testing.T) {
 	t.Parallel()
 	l, records := captureLogs(t, false)
@@ -89,8 +84,6 @@ func TestGormLogger_VerboseLogsEveryQuery(t *testing.T) {
 	assert.Empty(t, none(), "LogMode must still turn the per-query log off")
 }
 
-// GORM inlines bound values into the logged SQL unless the logger filters them, and
-// they include key fingerprints and usernames.
 func TestGormLogger_KeepsBoundValuesOutOfTheSQL(t *testing.T) {
 	t.Parallel()
 	l, _ := captureLogs(t, false)

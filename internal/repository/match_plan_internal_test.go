@@ -16,9 +16,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// The pair count runs on every ranked finalize, so its window scan must be able to
-// use idx_matches_ranked_created rather than read a veteran's whole history. Sequential
-// scans are switched off so a toy table cannot hide which indexes the query can use.
 func TestRecentRankedMatchesCanUseTheWindowIndex(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -40,8 +37,6 @@ func TestRecentRankedMatchesCanUseTheWindowIndex(t *testing.T) {
 	assert.Contains(t, joined, "idx_matches_ranked_created", "plan:\n%s", joined)
 }
 
-// golang-migrate holds a single-bigint advisory lock while it migrates. The seat locks
-// use the two-int4 form, which Postgres keeps in a separate key space (objsubid 2).
 func TestSeatLocksDoNotShareMigratesKeySpace(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)

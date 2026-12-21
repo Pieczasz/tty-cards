@@ -1,6 +1,4 @@
-// Package repository is the GORM implementation of the internal/db contracts. Only
-// cmd/server, the composition root, imports it; everything else depends on the db
-// interfaces.
+// Package repository is the GORM implementation of the internal/db contracts.
 package repository
 
 import (
@@ -14,13 +12,11 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// Pool is how Connect sizes and logs its connection pool.
 type Pool struct {
 	MaxOpenConns int
 	Verbose      bool
 }
 
-// Connect opens the Postgres pool the repositories run on.
 func Connect(dsn string, pool Pool) (*gorm.DB, error) {
 	conn, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
 		Logger: newGormLogger(slog.Default(), pool.Verbose),
@@ -44,12 +40,7 @@ func Connect(dsn string, pool Pool) (*gorm.DB, error) {
 
 const slowQueryThreshold = 200 * time.Millisecond
 
-// gormLogger logs slow queries, and every query when verbose, but no failure outside
-// verbose mode: every failed query is returned to a caller that logs it once, with
-// the context it has, and records it on its span. GORM's own logger also wrote each
-// at ERROR, a closed session's context.Canceled included - three records per error.
 type gormLogger struct {
-	// GORM's own messages (the migrator's, a callback's) still go through its logger.
 	logger.Interface
 
 	log     *slog.Logger
@@ -68,14 +59,12 @@ func newGormLogger(log *slog.Logger, verbose bool) gormLogger {
 	}
 }
 
-// LogMode is what db.Debug() and db.Session(&gorm.Session{Logger: ...}) call.
 func (l gormLogger) LogMode(level logger.LogLevel) logger.Interface {
 	l.Interface = l.Interface.LogMode(level)
 	l.verbose = level >= logger.Info
 	return l
 }
 
-// Trace logs one executed statement.
 func (l gormLogger) Trace(ctx context.Context, begin time.Time, fc func() (sql string, rowsAffected int64), err error) {
 	elapsed := time.Since(begin)
 	level, msg := slog.LevelInfo, "query"
@@ -100,8 +89,6 @@ func (l gormLogger) Trace(ctx context.Context, begin time.Time, fc func() (sql s
 	l.log.LogAttrs(ctx, level, msg, attrs...)
 }
 
-// ParamsFilter keeps bound values out of the logged SQL: GORM inlines them otherwise,
-// and they include key fingerprints and usernames.
 func (gormLogger) ParamsFilter(_ context.Context, sql string, _ ...any) (string, []any) {
 	return sql, nil
 }

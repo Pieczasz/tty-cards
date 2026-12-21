@@ -23,8 +23,7 @@ import (
 	"uuid"
 )
 
-// Installed before any test runs: the repository's tracer and the observability
-// instruments are otel globals, which forward only to the first provider given.
+// The otel globals forward only to the first provider set, so these are set before any test runs.
 var (
 	testSpans   = tracetest.NewSpanRecorder()
 	testMetrics = sdkmetric.NewManualReader()
@@ -36,8 +35,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// spansIn is the recorder's spans named name under traceID, which is what keeps a
-// parallel test's spans out of the count.
 func spansIn(traceID trace.TraceID, name string) []sdktrace.ReadOnlySpan {
 	var out []sdktrace.ReadOnlySpan
 	for _, s := range testSpans.Ended() {
@@ -48,8 +45,6 @@ func spansIn(traceID trace.TraceID, name string) []sdktrace.ReadOnlySpan {
 	return out
 }
 
-// Every website visitor polls the leaderboard. A span per call put a trace into Tempo
-// per poll; only the query a cache miss runs, at most once per TTL, is worth one.
 func TestUserRepository_BestPlayersSpansOnlyTheQuery(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -70,7 +65,6 @@ func TestUserRepository_BestPlayersSpansOnlyTheQuery(t *testing.T) {
 	assert.Len(t, spansIn(caller.SpanContext().TraceID(), "db.BestPlayers"), 1, "a cache hit opened a span")
 }
 
-// dampedCount is ttycards.match.damped for gameType, as the manual reader sees it.
 func dampedCount(t *testing.T, gameType string) int64 {
 	t.Helper()
 	var got metricdata.ResourceMetrics
@@ -91,14 +85,11 @@ func dampedCount(t *testing.T, gameType string) int64 {
 	return 0
 }
 
-// The anti-farm cap is logged at Info, which says a match was damped but not how
-// often: the counter is what shows whether the cap bites a real rivalry or a farm.
 func TestFinalizeRankedMatchCountsADampedMatch(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
-	// A game no other test finalizes, so parallel tests cannot move this count.
-	ref := db.GameRef{Slug: "metered_rummy", Name: "Metered Rummy"}
-	game := db.Game{Slug: ref.Slug, Name: ref.Name}
+	unsharedGame := db.GameRef{Slug: "metered_rummy", Name: "Metered Rummy"}
+	game := db.Game{Slug: unsharedGame.Slug, Name: unsharedGame.Name}
 	require.NoError(t, gormDB.Create(&game).Error)
 	userIDs := make([]uuid.UUID, 0, 2)
 	for i := range 2 {
@@ -108,12 +99,13 @@ func TestFinalizeRankedMatchCountsADampedMatch(t *testing.T) {
 		userIDs = append(userIDs, u.ID)
 	}
 	repo := repository.NewMatchRepository(gormDB)
+	countedBeforeThisRun := dampedCount(t, unsharedGame.Slug)
 
 	for range 3 {
-		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), ref, userIDs, nil)))
+		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), unsharedGame, userIDs, nil, nil)))
 	}
-	require.Zero(t, dampedCount(t, ref.Slug), "the first three pairings of the day pay")
+	require.Equal(t, countedBeforeThisRun, dampedCount(t, unsharedGame.Slug), "the first three pairings of the day pay")
 
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), ref, userIDs, nil)))
-	assert.Equal(t, int64(1), dampedCount(t, ref.Slug))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), unsharedGame, userIDs, nil, nil)))
+	assert.Equal(t, countedBeforeThisRun+1, dampedCount(t, unsharedGame.Slug))
 }

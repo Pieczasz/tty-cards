@@ -17,8 +17,6 @@ import (
 	"pgregory.net/rapid"
 )
 
-// A duplicate seat would move one player's rating twice and then collide on the
-// match_participants primary key, rolling the whole match back.
 func TestCheckDistinctPlayers(t *testing.T) {
 	t.Parallel()
 
@@ -46,11 +44,8 @@ func TestCheckDistinctPlayers(t *testing.T) {
 	}
 }
 
-// Each finalize names itself in its errors: the interrupted path used to report a
-// failure as a ranked one, and the lobby then wrapped that same prefix a second time.
 func TestFinalize_ErrorsNameTheirOwnPath(t *testing.T) {
 	t.Parallel()
-	// A duplicate seat is refused before the database is touched, so no pool is needed.
 	repo := NewMatchRepository(nil)
 	dup := []uuid.UUID{testutil.UID(1), testutil.UID(1)}
 
@@ -62,7 +57,7 @@ func TestFinalize_ErrorsNameTheirOwnPath(t *testing.T) {
 		{
 			name: "ranked",
 			call: func() error {
-				return finalizeErr(repo.FinalizeRankedMatch(t.Context(), db.GameRef{Slug: "x"}, dup, nil))
+				return finalizeErr(repo.FinalizeRankedMatch(t.Context(), db.GameRef{Slug: "x"}, dup, nil, nil))
 			},
 			want: "finalize ranked match: duplicate user id",
 		},
@@ -75,7 +70,7 @@ func TestFinalize_ErrorsNameTheirOwnPath(t *testing.T) {
 		},
 		{
 			name: "casual",
-			call: func() error { return repo.RecordCasualMatch(t.Context(), db.GameRef{Slug: "x"}, dup) },
+			call: func() error { return repo.RecordCasualMatch(t.Context(), db.GameRef{Slug: "x"}, dup, nil) },
 			want: "record casual match: duplicate user id",
 		},
 	}
@@ -89,17 +84,13 @@ func TestFinalize_ErrorsNameTheirOwnPath(t *testing.T) {
 	}
 }
 
-// likePrefix has to escape the anonymised prefix's underscore, or LIKE reads it as a
-// wildcard and a chosen name such as "deletedX..." would count as erased.
-func TestLikePrefix(t *testing.T) {
+func TestLikePrefixEscapesWildcards(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, `deleted\_%`, likePrefix(db.AnonymisedPrefix))
 	assert.Equal(t, `a\%b\\c%`, likePrefix(`a%b\c`))
 }
 
-// The advisory key is what two overlapping finalizes agree on, so it has to depend on
-// the seat alone - and two different seats must not collapse onto one lock.
-func TestSeatAdvisoryKey(t *testing.T) {
+func TestSeatAdvisoryKeyIsDistinctPerSeat(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		a := uuid.New()
@@ -112,23 +103,18 @@ func TestSeatAdvisoryKey(t *testing.T) {
 	})
 }
 
-// Two seats can fold onto one key. Locking in user-id order then took the same key at
-// two different points, so two finalizes sharing those seats could grab the locks in
-// opposite orders and deadlock. The order - and the dedupe - has to be by key.
-func TestSeatLockKeys(t *testing.T) {
+func TestSeatLockKeysAreSortedAndDeduplicated(t *testing.T) {
 	t.Parallel()
-	var swapped uuid.UUID // high word 1, low word 0: folds to the same key as UID(1)
-	swapped[7] = 1
-	require.Equal(t, seatAdvisoryKey(testutil.UID(1)), seatAdvisoryKey(swapped), "the fixture must collide")
+	var collidesWithUID1 uuid.UUID
+	collidesWithUID1[7] = 1
+	require.Equal(t, seatAdvisoryKey(testutil.UID(1)), seatAdvisoryKey(collidesWithUID1), "the fixture must collide")
 
-	keys := seatLockKeys([]uuid.UUID{testutil.UID(9), swapped, testutil.UID(1)})
+	keys := seatLockKeys([]uuid.UUID{testutil.UID(9), collidesWithUID1, testutil.UID(1)})
 
 	assert.Len(t, keys, 2, "a colliding pair must be locked once")
 	assert.True(t, slices.IsSorted(keys), "locks must be taken in key order: %v", keys)
 }
 
-// A lost registration race arrives as 23505 from the driver, and the only honest way
-// to tell it from a real failure is the code.
 func TestIsUniqueViolation(t *testing.T) {
 	t.Parallel()
 
@@ -156,5 +142,4 @@ func TestIsUniqueViolation(t *testing.T) {
 	}
 }
 
-// finalizeErr drops what a finalize wrote, for a test that asserts only its error.
 func finalizeErr(_ map[uuid.UUID]uint32, err error) error { return err }

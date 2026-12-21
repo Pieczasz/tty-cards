@@ -13,8 +13,6 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-// Decision #30: nothing calls AutoMigrate, so a default: tag enforces nothing and reads
-// like it does. The users.id default lives in the SQL schema; BeforeCreate is the Go side.
 func TestModelsCarryNoDefaultTags(t *testing.T) {
 	t.Parallel()
 	for _, model := range []any{&User{}, &PublicSSHKey{}, &Game{}, &Ranking{}, &Match{}, &MatchParticipant{}} {
@@ -27,8 +25,6 @@ func TestModelsCarryNoDefaultTags(t *testing.T) {
 	}
 }
 
-// A column that does not parse must fail the read rather than hand back the nil UUID,
-// which would pass for a real account id downstream.
 func TestUUIDSerializer_Scan(t *testing.T) {
 	t.Parallel()
 	s, err := schema.Parse(&User{}, &sync.Map{}, schema.NamingStrategy{})
@@ -64,8 +60,6 @@ func TestUUIDSerializer_Scan(t *testing.T) {
 	}
 }
 
-// Only a uuid.UUID field is supported. Scan always sets a uuid.UUID, so a pointer
-// field has to fail on its first write rather than panic on its first read.
 func TestUUIDSerializer_Value(t *testing.T) {
 	t.Parallel()
 	id := uuid.New()

@@ -1,7 +1,7 @@
 -- Indexes no query can use still cost every insert (register, finalize).
 
 -- Implied by idx_users_username_lower: names equal byte for byte are equal folded,
--- so that index is the uniqueness rule (decision D-4) and registerUser's 23505 still
+-- so that index is the uniqueness rule (decision 11) and registerUser's 23505 still
 -- fires on it. No query compares the raw username.
 ALTER TABLE users DROP CONSTRAINT users_username_key;
 

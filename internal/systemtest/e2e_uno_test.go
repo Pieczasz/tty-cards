@@ -23,8 +23,7 @@ const (
 	unoGame = "Uno"
 )
 
-// unoManager is a catalog-backed lobby manager. A nil repo is an untyped nil: a nil
-// *rankedFinalizeRecorder would box into a non-nil interface and panic on casual writes.
+// Pass an untyped nil repo: a nil *rankedFinalizeRecorder is a non-nil interface and panics on casual writes.
 func unoManager(t *testing.T, repo db.MatchRepository) *lobby.Manager {
 	t.Helper()
 	m := lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
@@ -143,7 +142,6 @@ func TestUno_LeaveDuringReverseOrSkip(t *testing.T) {
 
 	t.Run("reverse", func(t *testing.T) {
 		t.Parallel()
-		// Direction, not the rank just played: heads-up reverse is a skip and stays clockwise.
 		leaveAfter(t, tableCap, []deck.Rank{unorules.Reverse, unorules.Skip, unorules.DrawTwo},
 			func(_ deck.Rank, dir int8, _ deck.Rank) bool { return dir < 0 })
 	})
@@ -207,9 +205,7 @@ func TestUno_RepeatedMatches(t *testing.T) {
 	n := max(min(4, maxPlayers), minPlayers)
 
 	l, engine, players := startFilledLobby(t, m, unoSlug, n, false)
-	events, err := l.Subscribe(players[0].ID)
-	require.NoError(t, err)
-	t.Cleanup(func() { l.Unsubscribe(players[0].ID, events) })
+	events := subscribeLobby(t, l, players[0].ID)
 
 	for match := range 5 {
 		if match > 0 {
@@ -239,7 +235,6 @@ func leaveAfter(
 	current := engine.CurrentPlayerID()
 	require.NotEmpty(t, current)
 
-	// A seat that is not on turn must not move the cursor or the direction.
 	if bystander := unoOther(players, current, l); bystander != nil {
 		m.LeaveLobby(bystander)
 		require.False(t, engine.IsFinished(), "one leave from %d seats must leave the hand in play", n)
@@ -291,8 +286,6 @@ func driveUno(
 	t.Fatalf("uno never reached the scripted action; last rank %d direction %d opening %d", played, dir, opening)
 }
 
-// playUnoBiased plays the first legal card in prefer, else the clock's draw. Rank 0
-// means a draw: it is not an Uno rank, so callers can tell a lay-down from a pass.
 func playUnoBiased(t *testing.T, engine *game.Engine, prefer []deck.Rank) deck.Rank {
 	t.Helper()
 	id := engine.CurrentPlayerID()
@@ -351,9 +344,7 @@ func readyRematch(
 	t.Helper()
 	require.Eventually(t, func() bool { return l.ActiveGame() == nil }, 10*time.Second, 5*time.Millisecond,
 		"the finished uno table must reopen before the next hand")
-	for _, p := range players {
-		require.NoError(t, m.ToggleReady(p))
-	}
+	readyAll(t, m, players)
 	engine := awaitGameStart(t, l, events)
 	require.NotSame(t, prev, engine)
 	require.False(t, engine.IsFinished())
@@ -485,8 +476,6 @@ func unoSeatIDs(engine *game.Engine) []string {
 	return ids
 }
 
-// unoNeighbor is the seat the turn moves to when leaver, who is on turn, walks out.
-// Clockwise is the next index; counterclockwise is the previous one, wrapping.
 func unoNeighbor(t *testing.T, ids []string, leaver string, dir int8) string {
 	t.Helper()
 	idx := slices.Index(ids, leaver)

@@ -9,8 +9,6 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-// Stdlib uuid.UUID has no database/sql Scanner/Valuer; GORM needs this to talk
-// to a Postgres uuid column.
 func init() {
 	schema.RegisterSerializer("stduuid", uuidSerializer{})
 }
@@ -26,8 +24,7 @@ func (uuidSerializer) Scan(ctx context.Context, field *schema.Field, dst reflect
 	return nil
 }
 
-// Value takes only uuid.UUID. Scan always sets a uuid.UUID, so a *uuid.UUID field
-// is refused on its first write instead of panicking on its first read.
+// A *uuid.UUID is refused here: Scan always sets a uuid.UUID, which would panic on that field's first read.
 func (uuidSerializer) Value(_ context.Context, _ *schema.Field, _ reflect.Value, fieldValue any) (any, error) {
 	v, ok := fieldValue.(uuid.UUID)
 	if !ok {
@@ -36,7 +33,7 @@ func (uuidSerializer) Value(_ context.Context, _ *schema.Field, _ reflect.Value,
 	return v.String(), nil
 }
 
-// pgx's database/sql driver hands a uuid column over as its text form, never as bytes.
+// pgx's database/sql driver hands a uuid column over as text, never as bytes.
 func parseUUID(dbValue any) (uuid.UUID, error) {
 	switch v := dbValue.(type) {
 	case nil:

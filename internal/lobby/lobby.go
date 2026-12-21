@@ -1,11 +1,11 @@
-// Package lobby seats players at tables, starts a game once every seat is ready, and
-// hands the finished match to a db.MatchRepository.
+// Package lobby seats players at tables, starts their games and records the finished matches.
 package lobby
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"slices"
 	"sync"
@@ -19,18 +19,10 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/observability"
 )
 
-// Lobby is one table.
-//
-// A Lobby is a leaf in the lock order: its methods take only l.mu, with engine calls
-// innermost, and it holds no pointer back to its Manager. Only the Manager ever holds
-// two locks, so nothing a lobby does under l.mu can reach for m.mu.
 type Lobby struct {
 	mu sync.RWMutex
-	// cacheDirty is the manager's browse-cache flag, shared rather than reached
-	// through the manager: setting it takes no lock, so a lobby sets it under l.mu.
-	cacheDirty *atomic.Bool
-	// game is what the table plays. CreateLobby sets it and nothing changes it, so it
-	// is read without l.mu.
+	// Atomic and shared: a lobby sets it under l.mu, where taking m.mu would invert the lock order.
+	offerChanged *atomic.Bool
 	game         game.Module
 	broadcaster  *broadcaster.Broadcaster[Event]
 	leader       *game.Player
@@ -45,25 +37,17 @@ type Lobby struct {
 	startedAt    time.Time
 }
 
-// Event is one change a lobby publishes to its subscribers.
 type Event struct {
-	Type EventType
-	// engine is the table EventGameStarted opened. It stays unexported so the TUI
-	// never holds a *game.Engine: every subscriber gets the same Event, and Seat binds
-	// it for one of them.
+	Type   EventType
 	engine *game.Engine
 }
 
-// Seat is playerID's handle on the table this EventGameStarted opened, nil for any
-// other event.
 func (e Event) Seat(playerID string) *game.BoundEngine {
 	return game.Bind(e.engine, playerID)
 }
 
-// EventType is what changed. 0 value means no event.
 type EventType uint8
 
-// The lobby events.
 const (
 	EventPlayersUpdated EventType = iota + 1
 	EventSettingsUpdated
@@ -79,7 +63,6 @@ const (
 	inGame
 )
 
-// Option configures a lobby at CreateLobby.
 type Option func(*options)
 
 type options struct {
@@ -89,60 +72,45 @@ type options struct {
 	isRanked   bool
 }
 
-// WithCardGame picks the game by its slug, the game.Registry key.
 func WithCardGame(slug string) Option {
 	return func(o *options) {
 		o.cardGame = slug
 	}
 }
 
-// defaultMaxPlayers is a table's size when WithMaxPlayers is not given, clamped to
-// the seats its game deals for.
 const defaultMaxPlayers = 4
 
-// WithMaxPlayers caps the table, leader included, within the seats its game deals
-// for. The default is defaultMaxPlayers, clamped to that range.
 func WithMaxPlayers(limit int) Option {
 	return func(o *options) {
 		o.maxPlayers = limit
 	}
 }
 
-// WithPrivate keeps the table out of BrowseLobbies. Lobbies are private by default.
 func WithPrivate(isPrivate bool) Option {
 	return func(o *options) {
 		o.isPrivate = isPrivate
 	}
 }
 
-// WithRanked makes a finished match move Elo. Lobbies are casual by default.
 func WithRanked(isRanked bool) Option {
 	return func(o *options) {
 		o.isRanked = isRanked
 	}
 }
 
-func setupDefaultOptions() *options {
-	return &options{
-		isPrivate: true,
-		isRanked:  false,
-	}
+func defaultOptions() *options {
+	return &options{isPrivate: true}
 }
 
-// setStateLocked dirties the browse cache only when the table joins or leaves the
-// offered set: the cache holds that set and nothing else, so a private table's
-// games would otherwise force a rescan on every browse.
 func (l *Lobby) setStateLocked(s state) {
 	was := l.onOfferLocked()
 	l.state = s
 	l.markOfferChangeLocked(was)
 }
 
-// markOfferChangeLocked sets cacheDirty when the table's on-offer status differs
-// from was. Set under l.mu, which publicLobbies' ordering relies on.
-func (l *Lobby) markOfferChangeLocked(was bool) {
-	if l.onOfferLocked() != was {
-		l.cacheDirty.Store(true)
+func (l *Lobby) markOfferChangeLocked(wasOnOffer bool) {
+	if l.onOfferLocked() != wasOnOffer {
+		l.offerChanged.Store(true)
 	}
 }
 
@@ -152,7 +120,6 @@ func (l *Lobby) broadcastLocked(event Event) {
 	}
 }
 
-// SetPrivate updates lobby visibility. Only the current leader may change settings.
 func (l *Lobby) SetPrivate(actor *game.Player, isPrivate bool) error {
 	return l.withLeaderSettings(actor, func() error {
 		l.options.isPrivate = isPrivate
@@ -160,7 +127,6 @@ func (l *Lobby) SetPrivate(actor *game.Player, isPrivate bool) error {
 	})
 }
 
-// SetRanked updates whether the lobby writes Elo on finish. Leader-only while waiting.
 func (l *Lobby) SetRanked(actor *game.Player, isRanked bool) error {
 	return l.withLeaderSettings(actor, func() error {
 		l.options.isRanked = isRanked
@@ -168,12 +134,9 @@ func (l *Lobby) SetRanked(actor *game.Player, isRanked bool) error {
 	})
 }
 
-// SetMaxPlayers updates capacity, within the current roster and the bounds of the
-// table's game. The bounds are the lobby's own: a caller that supplied them could
-// open a seat the game cannot deal.
 func (l *Lobby) SetMaxPlayers(actor *game.Player, limit int) error {
 	return l.withLeaderSettings(actor, func() error {
-		current := 1 + len(l.guests)
+		current := l.seatCountLocked()
 		if limit < current {
 			return refusalf("max players cannot be below current roster (%d)", current)
 		}
@@ -189,26 +152,10 @@ func (l *Lobby) SetMaxPlayers(actor *game.Player, limit int) error {
 }
 
 func (l *Lobby) withLeaderSettings(actor *game.Player, mutate func() error) error {
-	l.mu.Lock()
-	if !l.leader.Equal(actor) {
-		l.mu.Unlock()
-		return fmt.Errorf("%w change settings", errNotLeader)
-	}
-	if l.state != waiting {
-		l.mu.Unlock()
-		return errSettingsLocked
-	}
-	was := l.onOfferLocked()
-	if err := mutate(); err != nil {
-		l.mu.Unlock()
+	bc, err := l.changeSettings(actor, mutate)
+	if err != nil {
 		return err
 	}
-
-	clear(l.ready)
-	l.markOfferChangeLocked(was)
-
-	bc := l.broadcaster
-	l.mu.Unlock()
 	if bc != nil {
 		bc.Broadcast(Event{Type: EventSettingsUpdated})
 		bc.Broadcast(Event{Type: EventPlayersUpdated})
@@ -216,45 +163,67 @@ func (l *Lobby) withLeaderSettings(actor *game.Player, mutate func() error) erro
 	return nil
 }
 
+func (l *Lobby) changeSettings(actor *game.Player, mutate func() error) (*broadcaster.Broadcaster[Event], error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.leader.Equal(actor) {
+		return nil, fmt.Errorf("%w change settings", errNotLeader)
+	}
+	if l.state != waiting {
+		return nil, errSettingsLocked
+	}
+	was := l.onOfferLocked()
+	if err := mutate(); err != nil {
+		return nil, err
+	}
+	clear(l.ready)
+	l.markOfferChangeLocked(was)
+	return l.broadcaster, nil
+}
+
 type departure struct {
-	engine     *game.Engine
 	bc         *broadcaster.Broadcaster[Event]
 	event      EventType
 	closeLobby bool
 }
 
-func (d departure) notify(playerID string) {
-	if d.engine != nil {
-		d.engine.RemovePlayer(playerID)
-	}
+func (d departure) announce() {
 	if d.bc != nil && d.event != 0 {
 		d.bc.Broadcast(Event{Type: d.event})
 	}
 }
 
-func (l *Lobby) detachPlayerLocked(p *game.Player) (leave departure, ok bool) {
-	leave = departure{engine: l.activeEngine, bc: l.broadcaster}
+// The engine drops the seat in this hold: whoever sees the table empty must find every leave applied.
+func (l *Lobby) detachPlayerLocked(p *game.Player) departure {
+	left := l.removeFromRosterLocked(p)
+	if left.event != 0 && l.activeEngine != nil {
+		l.activeEngine.RemovePlayer(p.ID)
+	}
+	return left
+}
 
-	if l.leader.Equal(p) {
-		if len(l.guests) > 0 {
-			l.leader = l.guests[0]
-			l.guests = l.guests[1:]
-			clear(l.ready)
-			leave.event = EventPlayersUpdated
-			return leave, true
-		}
+func (l *Lobby) removeFromRosterLocked(p *game.Player) departure {
+	left := departure{bc: l.broadcaster, event: EventPlayersUpdated}
+	guest := l.guestIndexLocked(p)
+	switch {
+	case guest != -1:
+		l.removeGuestAtLocked(guest)
+	case !l.leader.Equal(p):
+		return departure{}
+	case len(l.guests) > 0:
+		l.leader = l.guests[0]
+		l.guests = l.guests[1:]
+		clear(l.ready)
+	default:
 		l.setStateLocked(closed)
-		leave.event = EventLobbyClosed
-		leave.closeLobby = true
-		return leave, true
+		left.event = EventLobbyClosed
+		left.closeLobby = true
 	}
+	return left
+}
 
-	if idx := slices.IndexFunc(l.guests, func(g *game.Player) bool { return g.Equal(p) }); idx != -1 {
-		l.removeGuestAtLocked(idx)
-		leave.event = EventPlayersUpdated
-		return leave, true
-	}
-	return departure{}, false
+func (l *Lobby) guestIndexLocked(p *game.Player) int {
+	return slices.IndexFunc(l.guests, func(g *game.Player) bool { return g.Equal(p) })
 }
 
 func (l *Lobby) removeGuestAtLocked(idx int) {
@@ -264,9 +233,6 @@ func (l *Lobby) removeGuestAtLocked(idx int) {
 	clear(l.ready)
 }
 
-// Subscribe registers a lobby event channel for playerID so disconnect can unsubscribe.
-// An error means the caller receives nothing and must say so rather than sitting on a
-// silent channel.
 func (l *Lobby) Subscribe(playerID string) (<-chan Event, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -281,7 +247,6 @@ func (l *Lobby) Subscribe(playerID string) (<-chan Event, error) {
 	return ch, nil
 }
 
-// Unsubscribe removes a single channel previously returned by Subscribe.
 func (l *Lobby) Unsubscribe(playerID string, ch <-chan Event) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -307,10 +272,6 @@ func (l *Lobby) unsubscribePlayerLocked(playerID string) {
 	delete(l.playerSubs, playerID)
 }
 
-// toggleReady flips p's ready flag, and starts the game once every seat is ready.
-// The started game is returned for the manager to watch; its zero value means there
-// is nothing to watch. canStart is false while the server drains; opts are the
-// manager's, for the engine a start builds.
 func (l *Lobby) toggleReady(p *game.Player, canStart bool, opts ...game.EngineOption) (gameStart, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -320,45 +281,48 @@ func (l *Lobby) toggleReady(p *game.Player, canStart bool, opts ...game.EngineOp
 	if !l.hasPlayerLocked(p) {
 		return gameStart{}, errNotInLobby
 	}
-
 	l.ready[p.ID] = !l.ready[p.ID]
-
-	if !l.allReadyLocked() {
+	start, err := l.startIfAllReadyLocked(canStart, opts)
+	if start.engine == nil {
 		l.broadcastLocked(Event{Type: EventPlayersUpdated})
-		return gameStart{}, nil
 	}
+	return start, err
+}
 
-	if !canStart {
-		l.broadcastLocked(Event{Type: EventPlayersUpdated})
+func (l *Lobby) startIfAllReadyLocked(canStart bool, opts []game.EngineOption) (gameStart, error) {
+	switch {
+	case !l.allReadyLocked():
+		return gameStart{}, nil
+	case !canStart:
 		return gameStart{}, errServerRestarting
 	}
-	start, err := l.startGameLocked(opts)
-	if err != nil {
-		// The ready flip is already committed, so the other clients have to see it even
-		// though the start failed, or their rosters disagree with the server.
-		l.broadcastLocked(Event{Type: EventPlayersUpdated})
-		return gameStart{}, err
-	}
-	return start, nil
+	return l.startGameLocked(opts)
 }
 
 func (l *Lobby) allReadyLocked() bool {
-	if !l.ready[l.leader.ID] {
-		return false
-	}
-	for _, g := range l.guests {
-		if !l.ready[g.ID] {
+	for p := range l.seatsLocked() {
+		if !l.ready[p.ID] {
 			return false
 		}
 	}
 	return true
 }
 
-// Code is the 8-character code players join by.
+func (l *Lobby) seatsLocked() iter.Seq[*game.Player] {
+	return func(yield func(*game.Player) bool) {
+		if !yield(l.leader) {
+			return
+		}
+		for _, g := range l.guests {
+			if !yield(g) {
+				return
+			}
+		}
+	}
+}
+
 func (l *Lobby) Code() string { return l.code }
 
-// ActiveGame is the running engine, or nil. It is the server side's: a view reaches
-// the table through Seat.
 func (l *Lobby) ActiveGame() *game.Engine {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -368,13 +332,8 @@ func (l *Lobby) ActiveGame() *game.Engine {
 	return l.activeEngine
 }
 
-// Seat is playerID's handle on the running table, or nil when there is none, it has
-// finished, or the engine no longer seats playerID (idle removal takes the seat before
-// the roster catches up). A reconnecting view lands back at the table through it.
 func (l *Lobby) Seat(playerID string) *game.BoundEngine {
 	engine := l.ActiveGame()
-	// A finished engine still lists its seats until the lobby reopens on its own
-	// goroutine; routing there would show a game-over screen whose esc lands back here.
 	if engine == nil || engine.IsFinished() {
 		return nil
 	}
@@ -384,17 +343,18 @@ func (l *Lobby) Seat(playerID string) *game.BoundEngine {
 	return game.Bind(engine, playerID)
 }
 
-// HasPlayer is whether p is seated here.
+func (l *Lobby) currentState() state {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.state
+}
+
 func (l *Lobby) HasPlayer(p *game.Player) bool {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	return l.hasPlayerLocked(p)
 }
 
-// ratingFor is a player's rating in the game slug names. Missing and zero both mean
-// unrated: no stored rating can be zero (elo.MinRating is the floor), so a zero is a
-// map that was never filled in, and it is matched at the starting rating like any
-// newcomer.
 func ratingFor(ratings map[string]uint32, slug string) uint32 {
 	if rating := ratings[slug]; rating != 0 {
 		return rating
@@ -402,16 +362,13 @@ func ratingFor(ratings map[string]uint32, slug string) uint32 {
 	return elo.ToUint32(elo.DefaultRating)
 }
 
-// averageEloLocked is the table's average rating in its game. Caller holds l.mu.
 func (l *Lobby) averageEloLocked() uint32 {
-	slug := l.game.Slug
-	totalElo := ratingFor(l.leader.Ratings, slug)
-	count := uint32(1)
-	for _, g := range l.guests {
-		totalElo += ratingFor(g.Ratings, slug)
-		count++
+	var total, seats uint32
+	for p := range l.seatsLocked() {
+		total += ratingFor(p.Ratings, l.game.Slug)
+		seats++
 	}
-	return totalElo / count
+	return total / seats
 }
 
 func (l *Lobby) addGuest(p *game.Player) error {
@@ -422,7 +379,7 @@ func (l *Lobby) addGuest(p *game.Player) error {
 		return errNotAccepting
 	}
 
-	if 1+len(l.guests) >= l.options.maxPlayers {
+	if l.seatCountLocked() >= l.options.maxPlayers {
 		return errLobbyFull
 	}
 
@@ -435,71 +392,62 @@ func (l *Lobby) addGuest(p *game.Player) error {
 	return nil
 }
 
+func (l *Lobby) seatCountLocked() int {
+	return 1 + len(l.guests)
+}
+
 func (l *Lobby) hasPlayerLocked(p *game.Player) bool {
-	if l.leader.Equal(p) {
-		return true
-	}
-	for _, g := range l.guests {
-		if g.Equal(p) {
+	for seated := range l.seatsLocked() {
+		if seated.Equal(p) {
 			return true
 		}
 	}
 	return false
 }
 
-// startGameLocked starts a match and returns it for the manager to watch. A watch
-// that cannot subscribe is an error and leaves the lobby waiting. Caller must hold l.mu. Never more seats
-// than the game deals for: CreateLobby and SetMaxPlayers keep the cap inside its
-// range, and addGuest keeps the roster under the cap.
 func (l *Lobby) startGameLocked(opts []game.EngineOption) (gameStart, error) {
 	if l.state != waiting {
 		return gameStart{}, errors.New("lobby is not in waiting state")
 	}
-
-	mod := l.game
-	if totalPlayers := len(l.guests) + 1; totalPlayers < mod.MinPlayers {
-		return gameStart{}, refusalf("need at least %d players to start", mod.MinPlayers)
+	if l.seatCountLocked() < l.game.MinPlayers {
+		return gameStart{}, refusalf("need at least %d players to start", l.game.MinPlayers)
 	}
-
-	// The slug, not the display name, is what the match is persisted under.
-	rules := mod.Factory()
-	players := slices.Concat([]*game.Player{l.leader}, l.guests)
-	logger := slog.With("lobby", l.code, "game", mod.Slug)
-	engine := game.NewEngine(rules, players, append(opts, game.WithLogger(logger))...)
-
-	// A failure, not a refusal, and the caller logs it: the error names the table,
-	// since that is all the log line will know of it.
-	if err := engine.Start(); err != nil {
-		return gameStart{}, fmt.Errorf("start game engine for lobby %s (%s): %w", l.code, mod.Slug, err)
+	engine, err := l.newStartedEngineLocked(opts)
+	if err != nil {
+		return gameStart{}, err
 	}
-
-	// Before watchLocked, which snapshots it for the finalize. A watch that cannot
-	// subscribe never opens the table: the engine is closed so its clock does not
-	// keep playing a match the lobby does not know about.
 	l.startedAt = time.Now()
-	start, err := l.watchLocked(engine, db.GameRef{Slug: mod.Slug, Name: mod.Name})
+	start, err := l.watchLocked(engine, db.GameRef{Slug: l.game.Slug, Name: l.game.Name})
 	if err != nil {
 		engine.Close()
-		return gameStart{}, fmt.Errorf("watch game for lobby %s (%s): %w", l.code, mod.Slug, err)
+		return gameStart{}, fmt.Errorf("watch game for lobby %s (%s): %w", l.code, l.game.Slug, err)
 	}
 
 	l.setStateLocked(inGame)
 	l.activeEngine = engine
 	clear(l.ready)
-
-	observability.GameStarted(context.Background(), mod.Slug, l.options.isRanked)
-	if !l.createdAt.IsZero() {
-		observability.LobbyStarted(context.Background(), mod.Slug, time.Since(l.createdAt))
-	}
-
+	l.recordGameStartLocked()
 	l.broadcastLocked(Event{Type: EventGameStarted, engine: engine})
-
 	return start, nil
 }
 
-// releaseFinishedGameLocked returns a finished lobby to Waiting and hands back the
-// engine to close. Caller holds l.mu; closing it and releaseHeldSeats are the
-// manager's, once l.mu is released.
+func (l *Lobby) newStartedEngineLocked(opts []game.EngineOption) (*game.Engine, error) {
+	logger := slog.With("lobby", l.code, "game", l.game.Slug)
+	players := slices.Collect(l.seatsLocked())
+	engine := game.NewEngine(l.game.Factory(), players, append(opts, game.WithLogger(logger))...)
+	if err := engine.Start(); err != nil {
+		return nil, fmt.Errorf("start game engine for lobby %s (%s): %w", l.code, l.game.Slug, err)
+	}
+	return engine, nil
+}
+
+func (l *Lobby) recordGameStartLocked() {
+	observability.GameStarted(context.Background(), l.game.Slug, l.options.isRanked)
+	if !l.createdAt.IsZero() {
+		observability.LobbyStarted(context.Background(), l.game.Slug, time.Since(l.createdAt))
+	}
+}
+
 func (l *Lobby) releaseFinishedGameLocked() *game.Engine {
 	if l.state != inGame || l.activeEngine == nil || !l.activeEngine.IsFinished() {
 		return nil
@@ -511,35 +459,15 @@ func (l *Lobby) releaseFinishedGameLocked() *game.Engine {
 	return finished
 }
 
-// releaseFinishedGame is releaseFinishedGameLocked for a caller holding no lock, and
-// announces the reopened table.
-func (m *Manager) releaseFinishedGame(l *Lobby) {
-	l.mu.Lock()
-	finished := l.releaseFinishedGameLocked()
-	bc := l.broadcaster
-	l.mu.Unlock()
-
-	if finished == nil {
-		return
-	}
-	finished.Close()
-	m.releaseHeldSeats(l)
-	if bc != nil {
-		bc.Broadcast(Event{Type: EventPlayersUpdated})
-	}
-}
-
-// kickableGuestLocked returns the guest index host may remove. Caller holds l.mu.
 func (l *Lobby) kickableGuestLocked(host, target *game.Player) (int, error) {
 	switch {
-	// A leader who can kick mid-hand can farm Elo: drop whoever is winning, let the
-	// engine finish the match without them, and take the rating.
+	// A kick mid-hand would let a leader farm Elo by dropping whoever is winning.
 	case l.state == inGame:
 		return -1, errKickInGame
 	case !l.leader.Equal(host):
 		return -1, fmt.Errorf("%w kick players", errNotLeader)
 	}
-	idx := slices.IndexFunc(l.guests, func(g *game.Player) bool { return g.Equal(target) })
+	idx := l.guestIndexLocked(target)
 	if idx == -1 {
 		return -1, errNotInLobby
 	}

@@ -31,8 +31,6 @@ const (
 	ginClockSteps = 5000
 )
 
-// ginRepo records casual and ranked finishes. The shared ranked recorder leaves
-// RecordCasualMatch on a nil interface, which a casual gin match would panic on.
 type ginRepo struct {
 	*rankedFinalizeRecorder
 	casual atomic.Int32
@@ -42,7 +40,7 @@ func newGinRepo() *ginRepo {
 	return &ginRepo{rankedFinalizeRecorder: newRankedFinalizeRecorder()}
 }
 
-func (r *ginRepo) RecordCasualMatch(ctx context.Context, _ db.GameRef, _ []uuid.UUID) error {
+func (r *ginRepo) RecordCasualMatch(ctx context.Context, _ db.GameRef, _ []uuid.UUID, _ []int) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -126,8 +124,6 @@ func otherSeatID(players []*game.Player, id string) string {
 	return ""
 }
 
-// Three full clock matches: one gin deal is a thin sample, and the auto-player
-// mostly walls, so the match end is several hands out.
 func TestGinRummyCasualHeadsUpPlaysOut(t *testing.T) {
 	t.Parallel()
 	for match := 1; match <= 3; match++ {
@@ -207,7 +203,7 @@ func TestGinRummyLeaveMidHandForfeit(t *testing.T) {
 	})
 	assert.Contains(t, out, "MATCH COMPLETE")
 	assert.Contains(t, out, stayer.Name)
-	assert.NotContains(t, out, "Press Esc to go back", "a forfeit shows the scoreboard")
+	assert.Contains(t, out, leaver.Name, "a forfeit shows the scoreboard, leaver included")
 
 	repo.awaitFinalize(t)
 	assert.Equal(t, int32(1), repo.casual.Load(), "the forfeit is still a recorded result")

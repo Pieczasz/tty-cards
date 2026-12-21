@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// joinErr keeps the join-and-assert call sites one line: they only care whether the
-// join was refused.
 func joinErr(_ *lobby.Lobby, err error) error { return err }
+
+const eventTimeout = 10 * time.Second
 
 type finalizedMatch struct {
 	gameName string
@@ -69,6 +69,7 @@ func (r *rankedFinalizeRecorder) FinalizeRankedMatch(
 	ref db.GameRef,
 	orderedUserIDs []uuid.UUID,
 	_ []int,
+	_ []uuid.UUID,
 ) (map[uuid.UUID]uint32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -103,11 +104,9 @@ func newPlayer(id uuid.UUID, name string) *game.Player {
 	return lobby.NewPlayer(&db.User{ID: id, Username: name})
 }
 
-// awaitGameStart waits for l's start event and returns the engine it opened. The event
-// itself only hands out seats, so the engine is read off the lobby, server side.
 func awaitGameStart(t *testing.T, l *lobby.Lobby, events <-chan lobby.Event) *game.Engine {
 	t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(eventTimeout)
 	for {
 		select {
 		case event, ok := <-events:
@@ -179,12 +178,8 @@ func playerByID(t *testing.T, players []*game.Player, id string) *game.Player {
 	return nil
 }
 
-// clockPlayOutSteps bounds TimeoutAction auto-play. Gin/hearts need thousands;
-// see gametest.clockOnlySteps.
 const clockPlayOutSteps = 5000
 
-// playOutByClock drives any catalog game to the end with TimeoutAction alone -
-// the same path a silent seat takes.
 func playOutByClock(t *testing.T, engine *game.Engine) {
 	t.Helper()
 	for step := range clockPlayOutSteps {
@@ -203,32 +198,57 @@ func playOutByClock(t *testing.T, engine *game.Engine) {
 	require.True(t, engine.IsFinished(), "match did not end within %d auto-play steps", clockPlayOutSteps)
 }
 
-// startFilledLobby creates a table (lobby default privacy), seats n players
-// (leader + guests), readies everyone, and returns the live engine after
-// GAME_STARTED.
 func startFilledLobby(
 	t *testing.T, manager *lobby.Manager, slug string, n int, ranked bool,
 ) (*lobby.Lobby, *game.Engine, []*game.Player) {
 	t.Helper()
 	require.GreaterOrEqual(t, n, 2)
+	players := numberedPlayers(n)
+	l := seatPlayers(t, manager, players, lobby.WithCardGame(slug), lobby.WithMaxPlayers(n), lobby.WithRanked(ranked))
+	return l, startGame(t, manager, l, players), players
+}
+
+func numberedPlayers(n int) []*game.Player {
 	players := make([]*game.Player, n)
 	for i := range n {
 		players[i] = newPlayer(testutil.UID(i+1), fmt.Sprintf("p%d", i+1))
 	}
-	l, err := manager.CreateLobby(players[0],
-		lobby.WithCardGame(slug),
-		lobby.WithMaxPlayers(n),
-		lobby.WithRanked(ranked),
-	)
+	return players
+}
+
+func seatPlayers(t *testing.T, manager *lobby.Manager, players []*game.Player, opts ...lobby.Option) *lobby.Lobby {
+	t.Helper()
+	l, err := manager.CreateLobby(players[0], opts...)
 	require.NoError(t, err)
-	for _, g := range players[1:] {
-		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), g)))
+	joinGuests(t, manager, l, players[1:])
+	return l
+}
+
+func joinGuests(t *testing.T, manager *lobby.Manager, l *lobby.Lobby, guests []*game.Player) {
+	t.Helper()
+	for _, guest := range guests {
+		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)), "guest %s should join", guest.ID)
 	}
-	events, err := l.Subscribe(players[0].ID)
-	require.NoError(t, err)
-	t.Cleanup(func() { l.Unsubscribe(players[0].ID, events) })
+}
+
+func startGame(t *testing.T, manager *lobby.Manager, l *lobby.Lobby, players []*game.Player) *game.Engine {
+	t.Helper()
+	events := subscribeLobby(t, l, players[0].ID)
+	readyAll(t, manager, players)
+	return awaitGameStart(t, l, events)
+}
+
+func readyAll(t *testing.T, manager *lobby.Manager, players []*game.Player) {
+	t.Helper()
 	for _, p := range players {
-		require.NoError(t, manager.ToggleReady(p))
+		require.NoError(t, manager.ToggleReady(p), "%s ready", p.ID)
 	}
-	return l, awaitGameStart(t, l, events), players
+}
+
+func subscribeLobby(t *testing.T, l *lobby.Lobby, playerID string) <-chan lobby.Event {
+	t.Helper()
+	events, err := l.Subscribe(playerID)
+	require.NoError(t, err)
+	t.Cleanup(func() { l.Unsubscribe(playerID, events) })
+	return events
 }

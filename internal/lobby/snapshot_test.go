@@ -46,8 +46,6 @@ func TestLobby_Snapshot(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// A snapshot is a copy: what the lobby does next, and what a view does to the copy,
-// stay on their own side.
 func TestLobby_SnapshotDoesNotAlias(t *testing.T) {
 	t.Parallel()
 
@@ -75,16 +73,12 @@ func TestLobby_SnapshotDoesNotAlias(t *testing.T) {
 	assert.False(t, before.Ranked)
 }
 
-// The torn frame Snapshot exists to prevent: read leader and guests in two holds and
-// a promotion between them shows the new leader twice. Under -race this also proves
-// the copy is taken under the lock.
 func TestLobby_SnapshotIsConsistentUnderChurn(t *testing.T) {
 	t.Parallel()
 
 	m := newTestManager(t, nil)
 	unlimitedJoins(m)
 	leader := mockPlayer("leader", testutil.UID(1))
-	// The anchor never leaves or readies, so the table neither closes nor starts.
 	anchor := mockPlayer("anchor", testutil.UID(2))
 	l, err := m.CreateLobby(leader, WithCardGame("testgame"), WithMaxPlayers(10))
 	require.NoError(t, err)

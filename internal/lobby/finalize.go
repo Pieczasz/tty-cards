@@ -13,8 +13,8 @@ import (
 	"uuid"
 )
 
-// finalizeRequest is the lobby-side snapshot a finished game needs to persist.
-// Lobby gathers it under its lock; Manager owns the write.
+const finalizeTimeout = 15 * time.Second
+
 type finalizeRequest struct {
 	lobbyCode string
 	game      db.GameRef
@@ -22,39 +22,22 @@ type finalizeRequest struct {
 	startedAt time.Time
 }
 
-// finalizeFinishedGame persists the result of a game that just ended. It runs on the
-// game's watcher, which WaitForFinalizers waits for.
 func (m *Manager) finalizeFinishedGame(req finalizeRequest, engine *game.Engine, reason game.EndReason) {
 	if m.matchRepo == nil {
 		return
 	}
-	parentCtx := m.appCtx
-
 	if req.game.Slug == "" {
-		// Every other bail-out says so; this one used to drop a finished match in
-		// silence. A lobby cannot start a game the registry does not hold, so an empty
-		// slug means the snapshot and the registry disagree.
-		slog.ErrorContext(parentCtx, "finished match dropped; the lobby recorded no game",
+		slog.ErrorContext(m.appCtx, "finished match dropped; the lobby recorded no game",
 			"lobby", req.lobbyCode, "ranked", req.isRanked)
-		observability.MatchFinalize(parentCtx, "dropped", req.isRanked)
+		observability.MatchFinalize(m.appCtx, "dropped", req.isRanked)
 		return
 	}
-
-	// The write is detached from the app context on purpose: WaitForFinalizers exists so
-	// a match that ends during the drain is still recorded, and a parent cancelled at
-	// shutdown would abort exactly those writes. finalizeTimeout is its only deadline.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(parentCtx), finalizeTimeout)
+	// Detached from the app context: a match ending during the drain must still be written.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.appCtx), finalizeTimeout)
 	defer cancel()
 	m.persistFinishedMatch(ctx, engine, reason, req)
 }
 
-// unratedReason is why a ranked match ending for reason is recorded without moving
-// Elo, or "" when it is rated.
-//
-// A match the deploy interrupted has no honest winner: SSH teardown order, not play,
-// decided who was left holding cards. Rules errors are the same class - half-applied
-// state must not move the ladder. So is a table every seat left: standings are then
-// reverse leave order, so rating it pays the last to quit.
 func unratedReason(reason game.EndReason, shuttingDown bool) string {
 	switch {
 	case reason == game.EndReasonRulesError:
@@ -67,12 +50,10 @@ func unratedReason(reason game.EndReason, shuttingDown bool) string {
 	return ""
 }
 
-// matchResult is what a finished engine leaves to be written.
 type matchResult struct {
-	ref     db.GameRef
-	userIDs []uuid.UUID
-	places  []int
-	// leavers is set for an interrupted match only: the seats that are charged.
+	ref         db.GameRef
+	userIDs     []uuid.UUID
+	places      []int
 	leavers     []uuid.UUID
 	interrupted bool
 }
@@ -80,43 +61,12 @@ type matchResult struct {
 func (m *Manager) persistFinishedMatch(
 	ctx context.Context, engine *game.Engine, reason game.EndReason, req finalizeRequest,
 ) {
-	standings := engine.Standings()
-	if len(standings) == 0 {
-		// Nobody to record (every seat left, or Standings panicked and was recovered),
-		// so there is no history to write - but it is still a finished match that
-		// produced no row, which is what the counter tracks.
-		slog.WarnContext(ctx, "finished match had no standings; nothing recorded",
-			"lobby", req.lobbyCode, "game", req.game.Slug, "ranked", req.isRanked, "reason", reason.String())
+	res, ok := resultToRecord(ctx, engine.Standings(), reason, req)
+	if !ok {
 		observability.MatchFinalize(ctx, "dropped", req.isRanked)
 		return
 	}
-
-	res := matchResult{ref: req.game, interrupted: reason == game.EndReasonInterrupted}
-	res.userIDs = make([]uuid.UUID, 0, len(standings))
-	res.places = make([]int, 0, len(standings))
-	for i, s := range standings {
-		p := s.Player
-		if p == nil || p.UserID == uuid.Nil() {
-			slog.ErrorContext(ctx, "standing player has no database user; match not recorded",
-				"lobby", req.lobbyCode, "game", req.game.Slug, "ranked", req.isRanked, "player_index", i)
-			observability.MatchFinalize(ctx, "dropped", req.isRanked)
-			return
-		}
-		res.userIDs = append(res.userIDs, p.UserID)
-		res.places = append(res.places, s.Place)
-	}
-	if res.interrupted {
-		res.leavers = leaverIDs(standings)
-	}
-
-	// An interrupted match stays rated, but only against its leavers: see
-	// recordFinishedMatch.
-	rated := req.isRanked
-	if why := unratedReason(reason, m.shuttingDown.Load()); rated && why != "" {
-		rated = false
-		slog.WarnContext(ctx, why, "lobby", req.lobbyCode, "game", req.game.Slug)
-	}
-
+	rated := m.isRated(ctx, reason, req)
 	written, err := m.recordFinishedMatch(ctx, res, rated)
 	if err != nil {
 		slog.ErrorContext(ctx, "record finished match",
@@ -128,40 +78,46 @@ func (m *Manager) persistFinishedMatch(
 	m.refreshRatings(req.game.Slug, written)
 }
 
-// refreshRatings puts the ratings a ranked finalize wrote on the seats of those
-// players, at whichever table each sits at now - by the time the write commits the
-// table has reopened, and a player may have moved on. Matchmaking, the table's
-// average and the waiting room all read a seat's ratings, which would otherwise stay
-// the ones its session logged in with.
-//
-// It also keeps them in m.written. A player seated nowhere when the write commits -
-// a forfeiter, who left before the match ended - has no seat to refresh, and their
-// session holds the login's copy: the next table they sit at seats them with the
-// written ratings, and the lobby view hands that seat back to the session.
-//
-// The index is keyed by Player.ID, found here as the account id's string form:
-// NewPlayer, the only way a session is seated, sets ID that way.
-//
-// m.mu is held across each lobby's update so no player can change tables between the
-// index lookup and the seat write; the broadcasts wait for both locks to be released.
+func resultToRecord(
+	ctx context.Context, standings []game.Standing, reason game.EndReason, req finalizeRequest,
+) (matchResult, bool) {
+	if len(standings) == 0 {
+		slog.WarnContext(ctx, "finished match had no standings; nothing recorded",
+			"lobby", req.lobbyCode, "game", req.game.Slug, "ranked", req.isRanked, "reason", reason.String())
+		return matchResult{}, false
+	}
+	res := matchResult{ref: req.game, interrupted: reason == game.EndReasonInterrupted}
+	for i, s := range standings {
+		if s.Player == nil || s.Player.UserID == uuid.Nil() {
+			slog.ErrorContext(ctx, "standing player has no database user; match not recorded",
+				"lobby", req.lobbyCode, "game", req.game.Slug, "ranked", req.isRanked, "player_index", i)
+			return matchResult{}, false
+		}
+		res.userIDs = append(res.userIDs, s.Player.UserID)
+		res.places = append(res.places, s.Place)
+	}
+	res.leavers = leaverIDs(standings)
+	return res, true
+}
+
+func (m *Manager) isRated(ctx context.Context, reason game.EndReason, req finalizeRequest) bool {
+	if !req.isRanked {
+		return false
+	}
+	why := unratedReason(reason, m.shuttingDown.Load())
+	if why != "" {
+		slog.WarnContext(ctx, why, "lobby", req.lobbyCode, "game", req.game.Slug)
+	}
+	return why == ""
+}
+
 func (m *Manager) refreshRatings(slug string, written map[uuid.UUID]uint32) {
 	if len(written) == 0 {
 		return
 	}
 	m.mu.Lock()
-	tables := make(map[*Lobby]struct{}, len(written))
-	for id, rating := range written {
-		key := id.String()
-		if m.written[key] == nil {
-			m.written[key] = make(map[string]uint32, 1)
-		}
-		m.written[key][slug] = rating
-		if l := m.playerLobby[key]; l != nil {
-			tables[l] = struct{}{}
-		}
-	}
 	var changed []*broadcaster.Broadcaster[Event]
-	for l := range tables {
+	for l := range m.storeWrittenLocked(slug, written) {
 		if bc := l.refreshRatings(m.written); bc != nil {
 			changed = append(changed, bc)
 		}
@@ -173,26 +129,33 @@ func (m *Manager) refreshRatings(slug string, written map[uuid.UUID]uint32) {
 	}
 }
 
-// recordFinishedMatch picks the write. An interrupted match (decision D-1) is rated
-// only against its leavers: the seats still playing did not finish, so nothing moves
-// for them, but quitting a losing match must not be free.
-//
-// It returns the ratings the write stored, none for a casual one. The repository's
-// error already names the write, so it is returned as it is.
-//
+func (m *Manager) storeWrittenLocked(slug string, written map[uuid.UUID]uint32) (tables map[*Lobby]struct{}) {
+	tables = make(map[*Lobby]struct{}, len(written))
+	for id, rating := range written {
+		key := id.String()
+		if m.written[key] == nil {
+			m.written[key] = make(map[string]uint32, 1)
+		}
+		m.written[key][slug] = rating
+		if l := m.playerLobby[key]; l != nil {
+			tables[l] = struct{}{}
+		}
+	}
+	return tables
+}
+
 //nolint:wrapcheck // wrapping it again logged "finalize ranked match: finalize ranked match"
 func (m *Manager) recordFinishedMatch(ctx context.Context, res matchResult, rated bool) (map[uuid.UUID]uint32, error) {
 	switch {
 	case !rated:
-		return nil, m.matchRepo.RecordCasualMatch(ctx, res.ref, res.userIDs)
+		return nil, m.matchRepo.RecordCasualMatch(ctx, res.ref, res.userIDs, res.places)
 	case res.interrupted:
 		return m.matchRepo.FinalizeInterruptedMatch(ctx, res.ref, res.userIDs, res.places, res.leavers)
 	default:
-		return m.matchRepo.FinalizeRankedMatch(ctx, res.ref, res.userIDs, res.places)
+		return m.matchRepo.FinalizeRankedMatch(ctx, res.ref, res.userIDs, res.places, res.leavers)
 	}
 }
 
-// leaverIDs is who left the finished table, as its standings mark them.
 func leaverIDs(standings []game.Standing) []uuid.UUID {
 	var ids []uuid.UUID
 	for _, s := range standings {
@@ -203,10 +166,6 @@ func leaverIDs(standings []game.Standing) []uuid.UUID {
 	return ids
 }
 
-// StopNewGames refuses every game start from now on, and nothing else: the drain
-// calls it before its graceful window, so a table already in play can still finish
-// there, rated, while one readying up inside the window is never started only for
-// the teardown to cut it short.
 func (m *Manager) StopNewGames() {
 	if m == nil {
 		return
@@ -214,44 +173,24 @@ func (m *Manager) StopNewGames() {
 	m.watchers.Close()
 }
 
-// BeginShutdown marks the process as going away and stops new games, without
-// stopping the ones in play: a hand that ends while sessions are torn down still
-// belongs in the players' history, it just must not move anyone's rating.
-//
-// Seats still held for a reconnect are given up here, not in StopNewGames: their
-// timers would fire long after the drain, so the lobby would never be removed and
-// its engine never closed - but given up before the graceful window, the forfeit
-// would be rated against a player the closed listener keeps from coming back.
 func (m *Manager) BeginShutdown() {
 	if m == nil {
 		return
 	}
-	// Gate first: ToggleReady asks only the gate, so once shuttingDown is visible no
-	// game may still be admitted. A game ending between the two began before
-	// shutdown, so rating it is right.
 	m.StopNewGames()
 	m.shuttingDown.Store(true)
 	m.mu.Lock()
 	held := m.heldSeatsLocked(nil)
 	m.mu.Unlock()
-	// LeaveLobby stops the timer under m.mu before touching the roster.
 	for id := range held {
 		m.LeaveLobby(&game.Player{ID: id})
 	}
 }
 
-// WaitForFinalizers stops new games (BeginShutdown normally has already), then blocks
-// until every game's watcher - and the finalize it runs when its game ends - has
-// finished, or timeout elapses. A non-positive timeout waits indefinitely.
-//
-// Watchers are counted from game start, not from game end, so a table that a late
-// session teardown ends while this waits is still written rather than refused. A
-// caller that times out may call again; the gate reuses its one waiter.
 func (m *Manager) WaitForFinalizers(timeout time.Duration) bool {
 	if m == nil {
 		return true
 	}
-	// Wait closes the gate too, but too late: the flag must not be visible first.
 	m.watchers.Close()
 	m.shuttingDown.Store(true)
 	ctx := context.Background()

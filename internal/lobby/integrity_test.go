@@ -11,8 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// joinErr keeps the many join-and-assert call sites one line: they only care whether
-// the join was refused.
 func joinErr(_ *Lobby, err error) error { return err }
 
 func isReady(l *Lobby, p *game.Player) bool {
@@ -26,9 +24,6 @@ func isWaiting(l *Lobby) bool {
 	return l.state == waiting
 }
 
-// A guest readied up for the table they saw. Once the leader changes what the table
-// is - ranked, capacity, visibility - that consent no longer covers it, and the
-// leader's own ready must not start a match the guests never agreed to.
 func TestLobby_SettingChangeUnreadiesTheTable(t *testing.T) {
 	t.Parallel()
 
@@ -59,9 +54,6 @@ func TestLobby_SettingChangeUnreadiesTheTable(t *testing.T) {
 	}
 }
 
-// The start is only ever checked on a ready toggle, so a roster change that left
-// everyone else ready used to strand the table: all-ready, and nothing to start it.
-// The same rule as a setting change applies - the table changed, so nobody is ready.
 func TestLobby_RosterChangeUnreadiesTheTable(t *testing.T) {
 	t.Parallel()
 
@@ -109,10 +101,6 @@ func TestLobby_RosterChangeUnreadiesTheTable(t *testing.T) {
 	})
 }
 
-// A hold can outlive its hand: releaseFinishedGame reopens the table before
-// releaseHeldSeats reaches m.mu, and a kick in that gap unmaps the guest, so the
-// release no longer finds them. The timer then fires a DisconnectGrace later and
-// LeaveLobby takes the player out of whatever table they sit at by then.
 func TestKick_ClearsTheTargetsGraceHold(t *testing.T) {
 	t.Parallel()
 	m, l := newTestLobby(t, 4)
