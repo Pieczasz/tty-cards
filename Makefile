@@ -21,8 +21,8 @@ lint:
 # The tools' versions live here only: CI runs these targets, so a bump cannot reach
 # one and not the other. They are not go.mod tool directives, which would pull
 # x/tools and x/vuln into the module graph the server's own dependencies resolve in.
-DEADCODE = go run golang.org/x/tools/cmd/deadcode@v0.50.0
-GOVULNCHECK = go run golang.org/x/vuln/cmd/govulncheck@v1.8.0
+DEADCODE = go run golang.org/x/tools/cmd/deadcode@v0.54.0
+GOVULNCHECK = go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 # Tests count as roots: the engine's WithTurnTimeout and the two figlet-cache hooks
 # exist for them. Anything unreachable from main AND from every test is dead.
@@ -37,7 +37,7 @@ vulncheck:
 # tests run first: a rule that stopped matching would otherwise pass as a clean tree.
 # The explicit test paths are needed because semgrep skips dot directories when
 # discovering tests.
-SEMGREP = uvx semgrep@1.178.0
+SEMGREP = uvx semgrep@1.190.0
 semgrep:
 	$(SEMGREP) --metrics=off --test --config .semgrep/tty-cards.yml .semgrep/tty-cards.go
 	$(SEMGREP) scan --metrics=off --config .semgrep/ --error .
@@ -80,7 +80,7 @@ loadtest:
 		-hold $(or $(HOLD),60s) -ramp $(or $(RAMP),10s) -journey $(or $(JOURNEY),menu) \
 		-prefix $(or $(PREFIX),load) -play-fraction $(or $(PLAY),0) -table-size $(or $(TABLE),4)
 
-# Backups of the running compose stack: README.md "Backups". restore needs the
+# Backups of the running compose stack: docs/operations.md, "Backups". restore needs the
 # archive (BACKUP=backups/tty-cards-<stamp>.tar); restore-drill defaults to the newest.
 backup:
 	./scripts/backup.sh
@@ -93,7 +93,7 @@ restore-drill:
 
 # Database Migrations
 install-tools:
-	go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.18.3
+	go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
 
 migrate-create:
 	@read -p "Enter migration name: " name; \
