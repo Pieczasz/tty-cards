@@ -1,5 +1,4 @@
-// Package hearts is four-handed Hearts played to 100 points: the three-card
-// pass, trick play with broken hearts and the queen of spades, and shooting the moon.
+// Package hearts is four-handed Hearts played to 100 points.
 package hearts
 
 import (
@@ -12,13 +11,11 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 )
 
-// Hearts is strictly four-handed.
 const (
 	MinPlayers = playerCount
 	MaxPlayers = playerCount
 )
 
-// Rules implements Hearts. It is strictly four-handed, so a leave ends the match.
 type Rules struct{}
 
 var (
@@ -27,21 +24,18 @@ var (
 	_ game.TurnDurationHandler = (*Rules)(nil)
 )
 
-// ActionPassCards hands exactly three cards to the seat PassDirection names.
 type ActionPassCards struct {
 	Cards []deck.Card
 }
 
 func (a ActionPassCards) Name() string { return "hearts.PassCards" }
 
-// ActionPlayCard plays Card to the trick on the table.
 type ActionPlayCard struct {
 	Card deck.Card
 }
 
 func (a ActionPlayCard) Name() string { return "hearts.PlayCard" }
 
-// ActionNextHand deals the next hand; only the incoming dealer may submit it.
 type ActionNextHand struct{}
 
 func (a ActionNextHand) Name() string { return "hearts.NextHand" }
@@ -53,8 +47,6 @@ func (r *Rules) OnGameStart(state *game.State) error {
 	}
 	extra := &State{
 		CumulativeScores: make(map[string]int, n),
-		HandPoints:       make(map[string]int, n),
-		TrickCards:       make(map[string]deck.Card, n),
 		TargetScore:      targetScore,
 	}
 	for _, p := range state.Players {
@@ -65,29 +57,42 @@ func (r *Rules) OnGameStart(state *game.State) error {
 }
 
 func beginHand(state *game.State, extra *State, dealer int) error {
-	resetHandState(extra)
-	extra.HandNumber++
-	extra.DealerIndex = dealer
-
+	extra.startHand(dealer)
 	if err := state.Deal(deck.Standard(), cardsPerHand); err != nil {
 		return fmt.Errorf("deal hearts: %w", err)
 	}
+	sortHands(state.Players)
 
-	extra.PassDirection = PassDirection((extra.HandNumber - 1) % passDirectionCount) //nolint:gosec // G115: a value in 0..3 always fits
 	if extra.PassDirection == PassNone {
-		extra.Phase = PhaseTrickPlay
-		state.SetTurn(findTwoOfClubs(state))
+		beginTrickPlay(state, extra)
 		return nil
 	}
-
 	extra.Phase = PhasePassing
 	extra.PendingPasses = make(map[string][]deck.Card, playerCount)
 	state.SetTurn(dealer)
 	return nil
 }
 
+func beginTrickPlay(state *game.State, extra *State) {
+	extra.Phase = PhaseTrickPlay
+	extra.PendingPasses = nil
+	state.SetTurn(findTwoOfClubs(state))
+}
+
+var (
+	errCardNotHeld        = errors.New("you don't have that card")
+	errMustPass           = errors.New("must pass cards during passing phase")
+	errAlreadyPassed      = errors.New("you already passed this hand")
+	errDuplicatePass      = errors.New("duplicate card in pass")
+	errMustPlay           = errors.New("must play a card during trick play")
+	errMustLeadTwoOfClubs = errors.New("must lead the 2 of clubs on trick 1")
+	errHeartsNotBroken    = errors.New("hearts have not been broken yet")
+	errMustFollowSuit     = errors.New("must follow suit")
+	errPointsOnFirstTrick = errors.New("cannot play a point card on trick 1")
+)
+
 func (r *Rules) ValidateAction(state *game.State, action game.Action) error {
-	extra := extraOf(state)
+	extra := game.ExtraOf[State](state)
 
 	switch action.(type) {
 	case ActionNextHand:
@@ -98,103 +103,90 @@ func (r *Rules) ValidateAction(state *game.State, action game.Action) error {
 		return game.ErrUnknownAction
 	}
 
+	hero := state.Players[state.CurrentTurn]
 	switch extra.Phase {
 	case PhasePassing:
-		return validatePass(state, extra, action)
+		return validatePass(extra, hero, action)
 	case PhaseTrickPlay:
-		return validatePlay(state, extra, action)
+		return validatePlay(extra, hero, action)
 	case PhaseHandOver:
 	}
 	return game.ErrHandOver
 }
 
-func validatePass(state *game.State, extra *State, action game.Action) error {
-	a, ok := action.(ActionPassCards)
+func validatePass(extra *State, hero *game.Player, action game.Action) error {
+	pass, ok := action.(ActionPassCards)
 	if !ok {
-		return errors.New("must pass cards during passing phase")
+		return errMustPass
 	}
-	if len(a.Cards) != cardsToPass {
-		return fmt.Errorf("must pass exactly %d cards", cardsToPass)
+	if len(pass.Cards) != CardsToPass {
+		return fmt.Errorf("must pass exactly %d cards", CardsToPass)
 	}
-	p := state.Players[state.CurrentTurn]
-	if extra.passed(p.ID) {
-		return errors.New("you already passed this hand")
+	if extra.passed(hero.ID) {
+		return errAlreadyPassed
 	}
-	seen := make(map[deck.Card]bool, cardsToPass)
-	for _, c := range a.Cards {
-		if seen[c] {
-			return errors.New("duplicate card in pass")
+	return validateDistinctCardsFrom(hero.Cards, pass.Cards)
+}
+
+func validateDistinctCardsFrom(hand, cards []deck.Card) error {
+	for i, card := range cards {
+		if slices.Contains(cards[:i], card) {
+			return errDuplicatePass
 		}
-		seen[c] = true
-		if !slices.Contains(p.Cards, c) {
-			return errors.New("you don't have that card")
+		if !slices.Contains(hand, card) {
+			return errCardNotHeld
 		}
 	}
 	return nil
 }
 
-func validatePlay(state *game.State, extra *State, action game.Action) error {
-	a, ok := action.(ActionPlayCard)
+func validatePlay(extra *State, hero *game.Player, action game.Action) error {
+	play, ok := action.(ActionPlayCard)
 	if !ok {
-		return errors.New("must play a card during trick play")
+		return errMustPlay
 	}
-	return validatePlayCard(extra, state.Players[state.CurrentTurn], a.Card)
+	return validatePlayCard(extra, hero.Cards, play.Card)
 }
 
-func validatePlayCard(extra *State, p *game.Player, card deck.Card) error {
-	if !slices.Contains(p.Cards, card) {
-		return errors.New("you don't have that card")
+func validatePlayCard(extra *State, hand []deck.Card, card deck.Card) error {
+	if !slices.Contains(hand, card) {
+		return errCardNotHeld
 	}
+	if extra.leadingTrick() {
+		return validateLead(extra, hand, card)
+	}
+	return validateFollow(extra, hand, card)
+}
 
-	leading := extra.leadingTrick()
-	firstTrick := extra.TricksPlayed == 0
-	// Both first-trick rules have an exemption for the hand that has nothing else:
-	// a player holding only hearts may lead one, and a player holding only points
-	// must be allowed to play one on trick 1.
-	openingLead := leading && firstTrick
-	unbrokenHeartLead := leading && card.Suit == deck.Hearts &&
-		!extra.HeartsBroken && !onlyHearts(p.Cards)
-	revoke := !leading && card.Suit != extra.LedSuit && handHasSuit(p.Cards, extra.LedSuit)
-	dumpingPointsOnTrickOne := firstTrick && isPenaltyCard(card) && hasNonPenaltyCard(p.Cards)
-
+func validateLead(extra *State, hand []deck.Card, card deck.Card) error {
 	switch {
-	case openingLead && card != twoOfClubs:
-		return errors.New("must lead the 2 of clubs on trick 1")
-	case unbrokenHeartLead:
-		return errors.New("hearts have not been broken yet")
-	case revoke:
-		return errors.New("must follow suit")
-	case dumpingPointsOnTrickOne:
-		return errors.New("cannot play a point card on trick 1")
+	case extra.onFirstTrick() && card != twoOfClubs:
+		return errMustLeadTwoOfClubs
+	case card.Suit == deck.Hearts && !extra.HeartsBroken && !onlyHearts(hand):
+		return errHeartsNotBroken
+	default:
+		return nil
+	}
+}
+
+func validateFollow(extra *State, hand []deck.Card, card deck.Card) error {
+	switch {
+	case card.Suit != extra.LedSuit && handHasSuit(hand, extra.LedSuit):
+		return errMustFollowSuit
+	case extra.onFirstTrick() && isPenaltyCard(card) && hasNonPenaltyCard(hand):
+		return errPointsOnFirstTrick
 	default:
 		return nil
 	}
 }
 
 func (r *Rules) ApplyAction(state *game.State, action game.Action) error {
-	extra := extraOf(state)
-	switch a := action.(type) {
+	extra := game.ExtraOf[State](state)
+	switch action := action.(type) {
 	case ActionPassCards:
-		p := state.Players[state.CurrentTurn]
-		p.Cards = deck.RemoveEach(p.Cards, a.Cards)
-		// Cloned: these cards sit in engine state for up to three turns before
-		// applyAllPasses delivers them, and a caller that retains its slice must
-		// not be able to rewrite another seat's incoming cards.
-		extra.PendingPasses[p.ID] = slices.Clone(a.Cards)
-		afterPass(state, extra)
+		applyPass(state, extra, action.Cards)
 	case ActionPlayCard:
-		p := state.Players[state.CurrentTurn]
-		extra.startTrick()
-		p.Cards = deck.RemoveOne(p.Cards, a.Card)
-		if len(extra.TrickCards) == 0 {
-			extra.LedSuit = a.Card.Suit
-			extra.TrickLeader = state.CurrentTurn
-		}
-		extra.TrickCards[p.ID] = a.Card
-		if a.Card.Suit == deck.Hearts {
-			extra.HeartsBroken = true
-		}
-		afterPlay(state, extra)
+		applyPlay(state, extra, action.Card)
 	case ActionNextHand:
 		return beginHand(state, extra, state.CurrentTurn)
 	default:
@@ -203,36 +195,53 @@ func (r *Rules) ApplyAction(state *game.State, action game.Action) error {
 	return nil
 }
 
-func afterPass(state *game.State, extra *State) {
+func applyPass(state *game.State, extra *State, cards []deck.Card) {
+	hero := state.Players[state.CurrentTurn]
+	hero.Cards = deck.RemoveEach(hero.Cards, cards)
+	// Cloned so a caller that keeps its slice cannot rewrite the cards another seat is about to receive.
+	extra.PendingPasses[hero.ID] = slices.Clone(cards)
+
 	if len(extra.PendingPasses) < len(state.Players) {
 		state.OverrideTurn(nextUnpassedSeat(state, extra, state.CurrentTurn))
 		return
 	}
-	applyAllPasses(state, extra)
-	extra.Phase = PhaseTrickPlay
-	extra.PendingPasses = nil
-	state.SetTurn(findTwoOfClubs(state))
+	deliverPasses(state, extra)
+	beginTrickPlay(state, extra)
 }
 
-func afterPlay(state *game.State, extra *State) {
-	if len(extra.TrickCards) < len(state.Players) {
-		return
+func applyPlay(state *game.State, extra *State, card deck.Card) {
+	hero := state.Players[state.CurrentTurn]
+	extra.sweepWonTrick()
+	hero.Cards = deck.RemoveOne(hero.Cards, card)
+	if len(extra.TrickCards) == 0 {
+		extra.LedSuit = card.Suit
+		extra.TrickLeader = state.CurrentTurn
 	}
+	extra.TrickCards[hero.ID] = card
+	if card.Suit == deck.Hearts {
+		extra.HeartsBroken = true
+	}
+	if len(extra.TrickCards) == len(state.Players) {
+		closeTrick(state, extra)
+	}
+}
 
+func closeTrick(state *game.State, extra *State) {
 	winnerSeat := trickWinner(state, extra)
 	winnerID := state.Players[winnerSeat].ID
 	extra.HandPoints[winnerID] += trickPoints(extra.TrickCards)
 	extra.LastTrickWinner = winnerID
 	extra.TricksPlayed++
-	// The cards stay on the table: the engine broadcasts this play next, and a
-	// trick swept here would never be seen by the three players who did not take it.
 	extra.TrickComplete = true
 
 	if extra.TricksPlayed < cardsPerHand {
 		state.SetTurn(winnerSeat)
 		return
 	}
+	closeHand(state, extra)
+}
 
+func closeHand(state *game.State, extra *State) {
 	scoreHand(state, extra)
 	extra.Phase = PhaseHandOver
 
@@ -240,74 +249,60 @@ func afterPlay(state *game.State, extra *State) {
 		extra.MatchComplete = true
 		return
 	}
-
-	state.SetTurn(game.SeatAt(extra.DealerIndex+1, len(state.Players)))
+	nextDealer := game.SeatAt(extra.DealerIndex+1, len(state.Players))
+	state.SetTurn(nextDealer)
 }
 
 func (r *Rules) CheckWinCondition(state *game.State) bool {
-	return extraOf(state).MatchComplete
+	return game.ExtraOf[State](state).MatchComplete
 }
 
-// Standings ranks by cumulative score ascending: hearts is a low-score-wins game,
-// so the seat that took the fewest points is first.
 func (r *Rules) Standings(state *game.State) []game.Standing {
-	extra := extraOf(state)
+	extra := game.ExtraOf[State](state)
 	return game.RankByScore(state, func(p *game.Player) int { return standingScore(extra, p) })
 }
 
+func standingScore(extra *State, p *game.Player) int {
+	if extra.HandComplete() {
+		return extra.CumulativeScores[p.ID]
+	}
+	return extra.CumulativeScores[p.ID] + extra.HandPoints[p.ID]
+}
+
 func (r *Rules) TimeoutAction(state *game.State) game.Action {
-	extra := extraOf(state)
+	extra := game.ExtraOf[State](state)
+	hero := state.Players[state.CurrentTurn]
 	switch extra.Phase {
-	case PhaseHandOver:
-		if extra.MatchComplete {
-			return nil
-		}
-		return ActionNextHand{}
 	case PhasePassing:
-		p := state.Players[state.CurrentTurn]
-		return ActionPassCards{Cards: threeMostDangerous(p.Cards)}
+		return ActionPassCards{Cards: threeMostDangerous(hero.Cards)}
 	case PhaseTrickPlay:
-		p := state.Players[state.CurrentTurn]
-		if card, ok := firstLegalCard(extra, p); ok {
+		if card, ok := firstLegalCard(extra, hero); ok {
 			return ActionPlayCard{Card: card}
+		}
+	case PhaseHandOver:
+		if !extra.MatchComplete {
+			return ActionNextHand{}
 		}
 	}
 	return nil
 }
 
 func (r *Rules) TurnDuration(state *game.State) time.Duration {
-	extra := extraOf(state)
-	switch extra.Phase {
+	switch game.ExtraOf[State](state).Phase {
 	case PhasePassing:
 		return passTurnDuration
 	case PhaseHandOver:
-		// The between-hands prompt is a decision, not a play, and it needs longer
-		// than a turn. Every other phase returns zero, which means "engine default"
-		// rather than "no clock".
 		return game.NextHandTurnDuration
 	case PhaseTrickPlay:
 	}
-	return 0
+	const engineDefault = 0
+	return engineDefault
 }
 
-// OnPlayerLeave ends the match: hearts does not play three-handed.
 func (r *Rules) OnPlayerLeave(state *game.State, _ string) {
-	extraOf(state).MatchComplete = true
+	game.ExtraOf[State](state).MatchComplete = true
 }
 
-// AfterPlayerRemoved tells the engine, and through it finalize, that the seats still
-// playing did not finish the match.
 func (r *Rules) AfterPlayerRemoved(_ *game.State, _ int) game.LeaveOutcome {
 	return game.LeaveInterruptsMatch
-}
-
-// standingScore is the total Standings ranks by, so players who finished the match
-// on the same total are reported as the draw they are. Mid-hand - a table that ended
-// on a disconnect - the live hand's points count too, or the winner is whoever sat
-// first. Once scoreHand has folded them into the totals they must not count twice.
-func standingScore(extra *State, p *game.Player) int {
-	if extra.HandComplete() {
-		return extra.CumulativeScores[p.ID]
-	}
-	return extra.CumulativeScores[p.ID] + extra.HandPoints[p.ID]
 }

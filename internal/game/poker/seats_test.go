@@ -12,10 +12,6 @@ import (
 	"pgregory.net/rapid"
 )
 
-// SeatsFor is the one place that decides whose cards a player may see, from
-// whole-table state. Every branch of that decision is a hand somebody could otherwise
-// read for free, so each one is pinned here rather than left to whichever branch the
-// engine happens to walk.
 func TestSeatsFor_RevealsHoleCardsOnlyWhereTheRulesDo(t *testing.T) {
 	t.Parallel()
 
@@ -37,9 +33,7 @@ func TestSeatsFor_RevealsHoleCardsOnlyWhereTheRulesDo(t *testing.T) {
 	newExtra := func() *State {
 		return &State{
 			Seats: map[string]*Seat{
-				"hero": {Chips: 100},
-				// Both non-hero seats have their stack in the middle: an all-in run-out
-				// is exactly the case where the cards go face up before anyone acts again.
+				"hero":    {Chips: 100},
 				"villain": {Chips: 100, AllIn: true},
 				"folder":  {Folded: true},
 			},
@@ -64,11 +58,9 @@ func TestSeatsFor_RevealsHoleCardsOnlyWhereTheRulesDo(t *testing.T) {
 			wantVillain: true,
 		},
 		{
-			name:     "a seat that folded into the showdown still shows nothing",
-			phase:    game.Playing,
-			showdown: true,
-			// wantFolder stays false: mucking is the whole point of folding, and with
-			// hands still to play a free read is worth real chips.
+			name:        "a seat that folded into the showdown still shows nothing",
+			phase:       game.Playing,
+			showdown:    true,
 			wantVillain: true,
 		},
 		{
@@ -84,8 +76,6 @@ func TestSeatsFor_RevealsHoleCardsOnlyWhereTheRulesDo(t *testing.T) {
 			wantVillain: true,
 		},
 		{
-			// The match being over is not a showdown: a last pot won face-down keeps
-			// the winner's cards hidden like any other.
 			name:  "a final hand won face-down shows no winner cards",
 			phase: game.Finished,
 		},
@@ -111,8 +101,6 @@ func TestSeatsFor_RevealsHoleCardsOnlyWhereTheRulesDo(t *testing.T) {
 			assertHole(t, byID["villain"], villainCards, tt.wantVillain, "the live opponent")
 			assertHole(t, byID["folder"], foldedCards, tt.wantFolder, "the folded seat")
 
-			// Whatever is hidden, the hand size still has to be right or the table
-			// draws a seat holding cards it was never dealt.
 			for _, s := range seats {
 				assert.Equal(t, 2, s.HandSize, "%s was dealt two cards", s.Name)
 			}
@@ -129,9 +117,6 @@ func assertHole(t *testing.T, s SeatView, want []deck.Card, revealed bool, who s
 	assert.Empty(t, s.Hole, "%s must not leak a hole card", who)
 }
 
-// The revealed cards are copied out of the engine's own player, so a later deal into
-// the same backing array cannot rewrite a hand the view is still drawing - under -race
-// reading it at all would be a race.
 func TestSeatsFor_CopiesTheHoleCardsItReveals(t *testing.T) {
 	t.Parallel()
 
@@ -149,10 +134,6 @@ func TestSeatsFor_CopiesTheHoleCardsItReveals(t *testing.T) {
 	assert.Equal(t, deck.Ace, seats[0].Hole[0].Rank, "the seat holds its own copy")
 }
 
-// A seat that left mid-hand is a nil entry in State.Players. Skipping it is what keeps
-// the table from panicking on a disconnect the engine has not finished cleaning up.
-// An all-in player who left still contests the showdown. Their cards are on the
-// left-player record, not on a seat the engine still lists.
 func TestSeatsFor_ShowdownIncludesAContestingLeaver(t *testing.T) {
 	t.Parallel()
 
@@ -183,20 +164,6 @@ func TestSeatsFor_ShowdownIncludesAContestingLeaver(t *testing.T) {
 	assert.Equal(t, "allin", seats[1].PlayerID)
 }
 
-func TestSeatsFor_SkipsAnEmptySeat(t *testing.T) {
-	t.Parallel()
-
-	state := &game.State{
-		Phase:   game.Playing,
-		Players: []*game.Player{{ID: "hero", Name: "alice"}, nil},
-		Extra:   &State{},
-	}
-
-	assert.Len(t, SeatsFor(state, "hero"), 1)
-}
-
-// A view calls SeatsFor inside Frame, which has no recover: a table whose Extra is not
-// poker's yet has no seats to show rather than a panic.
 func TestSeatsFor_AStateThatIsNotPokersHasNoSeats(t *testing.T) {
 	t.Parallel()
 	state := &game.State{Players: []*game.Player{{ID: "hero"}}}
@@ -204,8 +171,6 @@ func TestSeatsFor_AStateThatIsNotPokersHasNoSeats(t *testing.T) {
 	assert.Empty(t, SeatsFor(state, "hero"))
 }
 
-// Whatever the betting did, the viewer sees their own cards, nobody's before a
-// showdown, and never a folded seat's.
 func TestSeatsFor_RevealsNoOtherHandBeforeAShowdownAndNoFoldedHandEver(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -237,4 +202,70 @@ func TestSeatsFor_RevealsNoOtherHandBeforeAShowdownAndNoFoldedHandEver(t *testin
 			}
 		}
 	})
+}
+
+func TestCoWinners(t *testing.T) {
+	t.Parallel()
+	state, _ := seatedRound(0, seat{id: "a", chips: 1000}, seat{id: "b", chips: 1000}, seat{id: "c", chips: 400})
+	assert.Len(t, CoWinners(state), 2)
+
+	state, _ = seatedRound(0, seat{id: "a", chips: 1000}, seat{id: "b", chips: 1000, folded: true})
+	assert.Len(t, CoWinners(state), 2, "folding the last hand does not break a tie on chips")
+
+	state, _ = seatedRound(0, seat{id: "a", chips: 1400}, seat{id: "b", chips: 1000})
+	assert.Empty(t, CoWinners(state), "an outright winner")
+
+	state.Extra = "not poker"
+	assert.Empty(t, CoWinners(state), "a state that is not poker")
+}
+
+func TestWinningHand(t *testing.T) {
+	t.Parallel()
+
+	board := []deck.Card{
+		{Rank: deck.Ace, Suit: deck.Hearts}, {Rank: deck.Seven, Suit: deck.Spades}, {Rank: deck.Nine, Suit: deck.Clubs},
+		{Rank: deck.King, Suit: deck.Diamonds}, {Rank: deck.Four, Suit: deck.Hearts},
+	}
+	aces := &game.Player{ID: "aces", Cards: []deck.Card{{Rank: deck.Ace, Suit: deck.Clubs}, {Rank: deck.Ace, Suit: deck.Diamonds}}}
+	kings := &game.Player{ID: "kings", Cards: []deck.Card{{Rank: deck.King, Suit: deck.Clubs}, {Rank: deck.King, Suit: deck.Hearts}}}
+	sevens := &game.Player{ID: "sevens", Cards: []deck.Card{{Rank: deck.Seven, Suit: deck.Clubs}, {Rank: deck.Two, Suit: deck.Hearts}}}
+
+	tests := []struct {
+		name     string
+		showdown bool
+		winners  []*game.Player
+		want     string
+	}{
+		{name: "a showdown names the hand that won", showdown: true, winners: []*game.Player{aces}, want: "three of a kind"},
+		{name: "a pot won face-down names no hand", winners: []*game.Player{aces}, want: ""},
+		{name: "two pots won with the same kind of hand", showdown: true, winners: []*game.Player{kings, aces}, want: "three of a kind"},
+		{name: "two pots won with different hands name neither", showdown: true, winners: []*game.Player{sevens, aces}, want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			extra := &State{Table: board, ReachedShowdown: tt.showdown, Winners: tt.winners}
+
+			assert.Equal(t, tt.want, extra.WinningHand())
+		})
+	}
+}
+
+func TestWinnerNames_ListsEveryWinnerInPotOrder(t *testing.T) {
+	t.Parallel()
+	extra := &State{Winners: []*game.Player{{ID: "short", Name: "shorty"}, {ID: "deep", Name: "deepstack"}}}
+
+	assert.Equal(t, []string{"shorty", "deepstack"}, extra.WinnerNames())
+}
+
+func TestSeatsFor_CarriesEachStackAsItWasAtTheDeal(t *testing.T) {
+	t.Parallel()
+	state, extra := tableWithChips(1000, 400)
+	require.NoError(t, beginHand(state, extra, 0))
+
+	seats := SeatsFor(state, "p0")
+
+	assert.Equal(t, []uint{1000, 400}, []uint{seats[0].ChipsAtDeal, seats[1].ChipsAtDeal})
+	assert.Equal(t, []uint{975, 350}, []uint{seats[0].Chips, seats[1].Chips}, "the blinds are already out")
 }

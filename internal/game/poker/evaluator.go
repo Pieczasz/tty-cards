@@ -22,6 +22,21 @@ const (
 	rankStraightFlush
 )
 
+var handRankNames = [...]string{
+	rankUnknown:       "",
+	rankHighCard:      "high card",
+	rankPair:          "pair",
+	rankTwoPair:       "two pair",
+	rankThreeOfAKind:  "three of a kind",
+	rankStraight:      "straight",
+	rankFlush:         "flush",
+	rankFullHouse:     "full house",
+	rankFourOfAKind:   "four of a kind",
+	rankStraightFlush: "straight flush",
+}
+
+func (r handRank) String() string { return handRankNames[r] }
+
 const (
 	handRankShift = 20
 	kickerShift0  = 16
@@ -30,14 +45,11 @@ const (
 	kickerShift3  = 4
 )
 
-// handValue is a classified poker hand with kickers for tiebreaking.
 type handValue struct {
 	Rank    handRank
-	Kickers [5]int // descending importance; unused slots are 0
+	Kickers [5]int
 }
 
-// score packs Rank and Kickers into a comparable integer.
-// Encoding: (handRank << 20) | (k0 << 16) | (k1 << 12) | (k2 << 8) | (k3 << 4) | k4.
 func (h handValue) score() int {
 	return (int(h.Rank) << handRankShift) |
 		(h.Kickers[0] << kickerShift0) |
@@ -58,26 +70,19 @@ type rankedCard struct {
 	suit deck.Suit
 }
 
-// evaluateHand evaluates up to 7 cards and returns a score that can be directly compared.
 func evaluateHand(cards []deck.Card) int {
 	return classifyHand(cards).score()
 }
 
-// handSize is the five cards a poker hand is made of, whatever it is picked from.
 const handSize = 5
 
-// handShape is what the counting passes found in a hand, which is everything classify
-// decides on besides the straight.
 type handShape struct {
 	quadRank, tripRank int
 	pairs              []int
-	// flushRanks is nil without a flush; straightFlushHigh is 0 without one.
-	flushRanks        []int
-	straightFlushHigh int
+	flushRanks         []int
+	straightFlushHigh  int
 }
 
-// classifyHand returns the best 5-card hand value from the given cards.
-// Hands with fewer than 5 cards yield a zero handValue (score 0).
 func classifyHand(cards []deck.Card) handValue {
 	if len(cards) < handSize {
 		return handValue{}
@@ -100,8 +105,6 @@ func normalizeCards(cards []deck.Card) []rankedCard {
 	return hand
 }
 
-// maxRankValue is the largest deck.RankValue a card can carry (the ace), so a rank
-// indexes an array rather than hashing into a map.
 const maxRankValue = 14
 
 func rankCounts(hand []rankedCard) (quadRank, tripRank int, pairs []int) {
@@ -109,8 +112,6 @@ func rankCounts(hand []rankedCard) (quadRank, tripRank int, pairs []int) {
 	for _, c := range hand {
 		counts[c.rank]++
 	}
-	// Ranks descend, so the first quad and the first trip found are the highest ones;
-	// a second trip is only ever worth a pair, and a second quad nothing at all.
 	for r := maxRankValue; r >= 2; r-- {
 		switch counts[r] {
 		case 4:
@@ -130,16 +131,6 @@ func rankCounts(hand []rankedCard) (quadRank, tripRank int, pairs []int) {
 	return quadRank, tripRank, pairs
 }
 
-// bestFlush returns the ranks (desc) of the strongest flush and the high card of the
-// strongest straight flush, or nil and 0 when there is none.
-//
-// Every flush suit is checked for a straight flush, not only the strongest flush: at
-// ten or more cards two suits can both reach five, and the weaker flush is the one
-// that may hold the straight.
-//
-// Suits are walked in a fixed order rather than taken from map iteration: on a hand
-// large enough for two suits to reach five, ranging the map would score identical
-// input differently between runs. NoSuit is absent because it marks a joker.
 func bestFlush(hand []rankedCard) (best []int, straightFlushHigh int) {
 	suits := make(map[deck.Suit][]int, 4)
 	for _, c := range hand {
@@ -167,16 +158,11 @@ func ranksOf(hand []rankedCard) []int {
 	return ranks
 }
 
-// wheelMask is A-5-4-3-2 as rank bits: the one straight whose ranks are not
-// consecutive, because the ace plays low in it.
-const wheelMask = 1<<14 | 1<<5 | 1<<4 | 1<<3 | 1<<2
+const (
+	wheelMask = 1<<14 | 1<<5 | 1<<4 | 1<<3 | 1<<2
+	wheelHigh = 5
+)
 
-// straightHigh returns the high card of the best straight in ranks, or 0.
-// Wheel (A-2-3-4-5) returns 5. ranks must be sorted descending; duplicates are fine.
-//
-// It walks the descending run in place rather than deduplicating first, so the hottest
-// check in the evaluator - every classify runs it at least once - allocates nothing.
-// The first run of five it reaches is the highest straight, since the ranks descend.
 func straightHigh(ranks []int) int {
 	if len(ranks) == 0 {
 		return 0
@@ -187,7 +173,7 @@ func straightHigh(ranks []int) int {
 	for i := 1; i < len(ranks); i++ {
 		seen |= 1 << ranks[i]
 		switch ranks[i] {
-		case ranks[i-1]: // a duplicate rank neither extends nor breaks the run
+		case ranks[i-1]:
 		case ranks[i-1] - 1:
 			run++
 			if run == handSize {
@@ -198,7 +184,7 @@ func straightHigh(ranks []int) int {
 		}
 	}
 	if seen&wheelMask == wheelMask {
-		return 5
+		return wheelHigh
 	}
 	return 0
 }

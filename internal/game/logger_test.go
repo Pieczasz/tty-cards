@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// lockedBuffer is a log sink the timer goroutine and the test can share.
 type lockedBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -24,7 +23,6 @@ func (b *lockedBuffer) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
-// records decodes every JSON line written so far.
 func (b *lockedBuffer) records(t *testing.T) []map[string]any {
 	t.Helper()
 	b.mu.Lock()
@@ -39,14 +37,11 @@ func (b *lockedBuffer) records(t *testing.T) []map[string]any {
 	return out
 }
 
-// "hand 7" matches every table on the server; the engine's own lines have to name
-// the one they are about, which is whatever the logger it was given carries.
 func TestEngine_LogsThroughItsTableLogger(t *testing.T) {
 	t.Parallel()
 	sink := &lockedBuffer{}
 	table := slog.New(slog.NewJSONHandler(sink, nil)).With("lobby", "ABCD1234", "game", "stub")
 
-	// No safe move, so the expiry takes the seat: a Warn and an Info from the clock.
 	engine := NewEngine(&timeoutRules{}, []*Player{{ID: "a"}, {ID: "b"}},
 		WithTurnTimeout(time.Hour), WithLogger(table))
 
@@ -67,7 +62,6 @@ func TestEngine_LogsThroughItsTableLogger(t *testing.T) {
 	assert.Same(t, table, seen, "the rules log through the same table logger")
 }
 
-// A State the rules build by hand, as their own tests do, must still log somewhere.
 func TestState_LoggerDefaultsToTheProcessLogger(t *testing.T) {
 	t.Parallel()
 	assert.Same(t, slog.Default(), (&State{}).Logger())

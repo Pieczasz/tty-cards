@@ -35,12 +35,6 @@ func TestRegistry_ModulesKeepDeclarationOrder(t *testing.T) {
 	assert.Equal(t, "poker", r.Modules()[0].Slug, "callers get a copy")
 }
 
-// A half-declared module is a wiring bug, and a registry that accepted one would fail
-// later as a missing route or a nil factory panic at the moment somebody starts a
-// table. catalog_test.go leans on this being loud. A name declared twice is the
-// same mistake: the menus list names, and two alike cannot be told apart.
-// A slug declared twice files two games' ratings under one identity, and seat bounds
-// no table could satisfy make a game nobody can start.
 func TestNewRegistry_RejectsAMisdeclaredGame(t *testing.T) {
 	t.Parallel()
 

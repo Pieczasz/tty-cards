@@ -9,7 +9,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game/shed"
 )
 
-// suite is uno described to the shared shedding-game suite.
 var suite = gametest.Shed{
 	Rules:     &Rules{},
 	Deck:      initialDeck,
