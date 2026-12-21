@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// No container needed: the host cannot resolve, so this is a pure error path and
-// belongs outside the integration build tag.
 func TestConnect_Failure(t *testing.T) {
 	t.Parallel()
 

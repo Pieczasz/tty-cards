@@ -1,11 +1,9 @@
-// Package rating is the ladder's policy: which seats a ranked result may move, and to
-// what. It decides and the repository stores - the locks, the reads and the writes stay
-// there - so every rule here is testable without a database.
 package rating
 
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"uuid"
 
@@ -13,84 +11,55 @@ import (
 )
 
 const (
-	// ProvisionalMatches is how many ranked results a ranking row needs before
-	// beating its owner pays anything. Identity here is a free SSH keypair, so a
-	// fresh 1500-rated account is free to mint and farming it must not be
-	// profitable until it has a track record of its own.
-	ProvisionalMatches = 5
-
-	// MaxSamePairingPerDay is how many ranked matches any two players at a table may
-	// already have shared inside a 24h window before the table stops moving rating.
-	// The same two accounts trading wins is either farming or a private rivalry;
-	// either way the ladder stops paying after three a day.
+	provisionalMatches   = 5
+	ProvisionalAge       = 72 * time.Hour
 	MaxSamePairingPerDay = 3
 )
 
-// Scope is which seats a ranked finalize writes. Elo is computed over every seat
-// either way; the scope only decides whose row moves.
-type Scope struct {
-	// lossOnly limits the write to leavers, and each of them to a loss. It is set even
-	// with no leavers: an interrupted match moves no seated rating whether or not anyone
-	// is left to charge.
-	lossOnly bool
-	leavers  map[uuid.UUID]bool
-}
+type Scope int
 
-// EverySeat is an ordinary ranked result: every seat is written.
-func EverySeat() Scope { return Scope{} }
+const (
+	EverySeat Scope = iota
+	LeaversOnly
+)
 
-// LeaversOnly is an interrupted match: only the leavers are written, and only down.
-func LeaversOnly(leavers []uuid.UUID) Scope {
-	scope := Scope{lossOnly: true, leavers: make(map[uuid.UUID]bool, len(leavers))}
-	for _, id := range leavers {
-		scope.leavers[id] = true
-	}
-	return scope
-}
-
-// LossOnly is whether this is an interrupted match's scope.
-func (s Scope) LossOnly() bool { return s.lossOnly }
-
-// Written is the seats whose ranking row this finalize writes, in seat order.
-func (s Scope) Written(seats []uuid.UUID) []uuid.UUID {
-	if !s.lossOnly {
+func (s Scope) Written(seats []Seat) []Seat {
+	if s == EverySeat {
 		return seats
 	}
-	return slices.DeleteFunc(slices.Clone(seats), func(id uuid.UUID) bool { return !s.leavers[id] })
+	return slices.DeleteFunc(slices.Clone(seats), func(seat Seat) bool { return !seat.Left })
 }
 
-// stored is the rating a written seat ends on. A loss-only write caps it at the old
-// one: a leaver ranked last can still come out ahead of a tied fellow leaver, and
-// quitting must never pay.
-func (s Scope) stored(newRating float64, old uint32) uint32 {
-	rating := elo.ToUint32(newRating)
-	if s.lossOnly {
-		return min(rating, old)
-	}
-	return rating
-}
-
-// Seat is one rated seat: who, and the place they finished in.
 type Seat struct {
-	UserID uuid.UUID
-	Place  int
+	UserID         uuid.UUID
+	Place          int
+	Left           bool
+	AccountCreated time.Time
 }
 
-// Seats pairs each standing with its place and drops the seats erased reports, their
-// places kept so ties still line up. An account erased while the match ran keeps its
-// history row, which is other players' history, and nothing else: rating it would put
-// it back on the leaderboard under its anonymised name.
-func Seats(userIDs []uuid.UUID, places []int, erased func(uuid.UUID) bool) []Seat {
-	seats := make([]Seat, 0, len(userIDs))
-	for i, id := range userIDs {
-		if !erased(id) {
-			seats = append(seats, Seat{UserID: id, Place: PlaceAt(places, i)})
+type Account struct {
+	Created time.Time
+	Erased  bool
+}
+
+type Finish struct {
+	UserIDs []uuid.UUID
+	Places  []int
+	Leavers []uuid.UUID
+}
+
+func (f Finish) UnerasedSeats(accounts map[uuid.UUID]Account) []Seat {
+	seats := make([]Seat, 0, len(f.UserIDs))
+	for i, id := range f.UserIDs {
+		if account := accounts[id]; !account.Erased {
+			seats = append(seats, Seat{
+				UserID: id, Place: PlaceAt(f.Places, i), Left: slices.Contains(f.Leavers, id), AccountCreated: account.Created,
+			})
 		}
 	}
 	return seats
 }
 
-// IDs is the seats' user ids, in seat order.
 func IDs(seats []Seat) []uuid.UUID {
 	ids := make([]uuid.UUID, len(seats))
 	for i, s := range seats {
@@ -99,8 +68,6 @@ func IDs(seats []Seat) []uuid.UUID {
 	return ids
 }
 
-// PlaceAt is the finishing place of the i-th standing. Callers that have no tie
-// information pass nil, which is the strict order the slice already carries.
 func PlaceAt(places []int, i int) int {
 	if i < len(places) && places[i] > 0 {
 		return places[i]
@@ -108,107 +75,119 @@ func PlaceAt(places []int, i int) int {
 	return i + 1
 }
 
-// Standing is a seat's ranking row as the finalize read it.
 type Standing struct {
 	Elo           uint32
 	MatchesPlayed uint64
 }
 
-// Table is everything the policy needs to rate one finished match.
-type Table struct {
-	// Seats are the unerased seats, first place to last.
-	Seats []Seat
-	// Current holds the ranking rows that exist. A seat missing here is a new player:
-	// it rates as elo.DefaultRating and provisional, and it must not be a written seat.
-	Current map[uuid.UUID]Standing
-	// RecentPairings is WorstPairCount over the last 24h of ranked matches.
-	RecentPairings int
-	Scope          Scope
+type Pair [2]uuid.UUID
+
+func pairOf(a, b uuid.UUID) Pair {
+	if a.Compare(b) > 0 {
+		return Pair{b, a}
+	}
+	return Pair{a, b}
 }
 
-// Write is one ranking row to store: its new rating and the delta history records.
+type PastSeat struct {
+	UserID uuid.UUID
+	Moved  bool
+}
+
+func PairCounts(pastTables [][]PastSeat) map[Pair]int {
+	counts := make(map[Pair]int)
+	for _, table := range pastTables {
+		for i, a := range table {
+			for _, b := range table[i+1:] {
+				if a.Moved || b.Moved {
+					counts[pairOf(a.UserID, b.UserID)]++
+				}
+			}
+		}
+	}
+	return counts
+}
+
+type Table struct {
+	Seats         []Seat
+	Current       map[uuid.UUID]Standing
+	RatedPairings map[Pair]int
+	Scope         Scope
+	Now           time.Time
+}
+
 type Write struct {
 	UserID uuid.UUID
 	Elo    uint32
 	Delta  int
 }
 
-// Result is the rating decision for one table.
 type Result struct {
-	// Writes are the written seats, in seat order. Each is a match played whether or
-	// not its rating moved: that is what lets a provisional account graduate.
-	Writes []Write
-	// Damped is a table that has met too often inside 24h: every write keeps its rating.
-	Damped bool
+	Writes       []Write
+	SettledPairs int
 }
 
-// Rated is whether any seat's row is written. A match that writes none is recorded as
-// casual, because ranked history is what the pairing cap counts.
-func (r Result) Rated() bool { return len(r.Writes) > 0 }
+func (r Result) Rated() bool  { return len(r.Writes) > 0 }
+func (r Result) Damped() bool { return r.SettledPairs > 0 }
 
-// Rate decides a finished table. Elo is computed over every seat - a leaver's loss is
-// measured against the table they left - but only the seats the scope writes get a
-// Write. Who gets paid against a provisional seat is elo.Calculate's decision, per
-// pair; here a damped table is the only reason a written rating stays put.
 func Rate(t Table) (Result, error) {
-	written := t.Scope.Written(IDs(t.Seats))
+	written := t.Scope.Written(t.Seats)
 	if len(written) == 0 {
 		return Result{}, nil
 	}
-
-	newRatings := elo.Calculate(players(t.Seats, t.Current))
-	damped := t.RecentPairings >= MaxSamePairingPerDay
+	newRatings := elo.Calculate(t.players(), t.settled)
 	writes := make([]Write, 0, len(written))
-	for _, id := range written {
-		current, ok := t.Current[id]
-		if !ok {
-			// A written seat was seeded before the read, so a miss is a row gone
-			// underneath the finalize, not a new player; storing the default would
-			// reset their rating.
-			return Result{}, fmt.Errorf("no ranking row for user %s", id)
+	for _, seat := range written {
+		current, seeded := t.Current[seat.UserID]
+		if !seeded {
+			return Result{}, fmt.Errorf("no ranking row for user %s", seat.UserID)
 		}
-		stored := current.Elo
-		if !damped {
-			stored = t.Scope.stored(newRatings[id.String()], current.Elo)
-		}
-		writes = append(writes, Write{UserID: id, Elo: stored, Delta: int(stored) - int(current.Elo)})
+		stored := elo.ToUint32(newRatings[seat.UserID.String()])
+		writes = append(writes, Write{UserID: seat.UserID, Elo: stored, Delta: int(stored) - int(current.Elo)})
 	}
-	return Result{Writes: writes, Damped: damped}, nil
+	return Result{Writes: writes, SettledPairs: t.settledPairs()}, nil
 }
 
-func players(seats []Seat, current map[uuid.UUID]Standing) []elo.Player {
-	out := make([]elo.Player, 0, len(seats))
-	for _, seat := range seats {
-		rating, provisional := elo.DefaultRating, true
-		if s, ok := current[seat.UserID]; ok {
-			rating = float64(s.Elo)
-			provisional = s.MatchesPlayed < ProvisionalMatches
-		}
-		out = append(out, elo.Player{
+func (t Table) players() []elo.Player {
+	players := make([]elo.Player, len(t.Seats))
+	for i, seat := range t.Seats {
+		players[i] = elo.Player{
 			ID:          seat.UserID.String(),
-			Rating:      rating,
+			Rating:      t.ratingOf(seat),
 			Place:       seat.Place,
-			Provisional: provisional,
-		})
+			Provisional: t.provisional(seat),
+			Left:        seat.Left,
+		}
 	}
-	return out
+	return players
 }
 
-// WorstPairCount is the highest co-occurrence count of any pair over tables, each the
-// seats of this table that sat in one recent match. Pairs, not seat sets: {A,B},
-// {A,B,C} and {A,B,D} are three sets but one pair meeting three times, so rotating an
-// alt through the table buys no fresh budget. It sorts each table in place.
-func WorstPairCount(tables [][]uuid.UUID) int {
-	counts := make(map[[2]uuid.UUID]int, len(tables))
-	worst := 0
-	for _, shared := range tables {
-		slices.SortFunc(shared, uuid.UUID.Compare)
-		for i, a := range shared {
-			for _, b := range shared[i+1:] {
-				counts[[2]uuid.UUID{a, b}]++
-				worst = max(worst, counts[[2]uuid.UUID{a, b}])
+func (t Table) ratingOf(seat Seat) float64 {
+	if standing, ranked := t.Current[seat.UserID]; ranked {
+		return float64(standing.Elo)
+	}
+	return elo.DefaultRating
+}
+
+func (t Table) provisional(seat Seat) bool {
+	standing, ranked := t.Current[seat.UserID]
+	fewResults := !ranked || standing.MatchesPlayed < provisionalMatches
+	youngAccount := t.Now.Sub(seat.AccountCreated) < ProvisionalAge
+	return fewResults || youngAccount
+}
+
+func (t Table) settled(i, j int) bool {
+	return t.RatedPairings[pairOf(t.Seats[i].UserID, t.Seats[j].UserID)] >= MaxSamePairingPerDay
+}
+
+func (t Table) settledPairs() int {
+	settled := 0
+	for i := range t.Seats {
+		for j := i + 1; j < len(t.Seats); j++ {
+			if t.settled(i, j) {
+				settled++
 			}
 		}
 	}
-	return worst
+	return settled
 }

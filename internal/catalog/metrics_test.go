@@ -19,10 +19,6 @@ type bogusAction struct{}
 
 func (bogusAction) Name() string { return "bogus" }
 
-// A dashboard that groups by game_type must see one series per game. The lobby and
-// the view record different metrics for the same table, and they used to spell the
-// game three ways between them. Both now label it with the catalog slug.
-//
 //nolint:paralleltest // reads the process-wide meter provider TestMain installed
 func TestGames_LobbyAndViewShareOneGameTypeLabel(t *testing.T) {
 	for _, entry := range Games {
@@ -62,7 +58,6 @@ func TestGames_LobbyAndViewShareOneGameTypeLabel(t *testing.T) {
 	require.Equal(t, want, gameTypes(rm, "ttycards.game.action.rejected"), "the view's label")
 }
 
-// gameTypes is the sorted set of game_type values recorded on the named counter.
 func gameTypes(rm metricdata.ResourceMetrics, name string) []string {
 	var out []string
 	for _, sm := range rm.ScopeMetrics {

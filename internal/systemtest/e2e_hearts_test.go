@@ -27,21 +27,13 @@ import (
 )
 
 const (
-	heartsSlug = "hearts"
-	heartsGame = "Hearts"
-	// heartsClockSteps is the auto-play budget. A quiet table reaches 100 in well
-	// under a thousand moves; the ceiling is the same one the rules contract uses.
+	heartsSlug       = "hearts"
+	heartsGame       = "Hearts"
 	heartsClockSteps = 5000
-	// heartsTarget is the published match length: someone has to reach it.
-	heartsTarget = 100
-	// heartsHandPoints is every penalty card in a hand. Moon shots pay it out
-	// three times, so a finished match total is a multiple of it, never a leftover.
+	heartsTarget     = 100
 	heartsHandPoints = 26
 )
 
-// heartsRepo records every match write. Ranked wins go through the shared recorder;
-// casual and interrupted matches have no method there, and calling the embedded nil
-// repository would panic the lobby watcher.
 type heartsRepo struct {
 	*rankedFinalizeRecorder
 
@@ -61,23 +53,25 @@ func newHeartsRepo() *heartsRepo {
 	return &heartsRepo{rankedFinalizeRecorder: newRankedFinalizeRecorder()}
 }
 
-func (r *heartsRepo) RecordCasualMatch(ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID) error {
+func (r *heartsRepo) RecordCasualMatch(
+	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int,
+) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	r.note("casual", ref, orderedUserIDs, nil, nil)
+	r.note("casual", ref, orderedUserIDs, places, nil)
 	r.fire()
 	return nil
 }
 
 func (r *heartsRepo) FinalizeRankedMatch(
-	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int,
+	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int, leavers []uuid.UUID,
 ) (map[uuid.UUID]uint32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r.note("ranked", ref, orderedUserIDs, places, nil)
-	return r.rankedFinalizeRecorder.FinalizeRankedMatch(ctx, ref, orderedUserIDs, places)
+	r.note("ranked", ref, orderedUserIDs, places, leavers)
+	return r.rankedFinalizeRecorder.FinalizeRankedMatch(ctx, ref, orderedUserIDs, places, leavers)
 }
 
 func (r *heartsRepo) FinalizeInterruptedMatch(
@@ -127,8 +121,6 @@ func heartsManager(t *testing.T, repo db.MatchRepository) *lobby.Manager {
 	return lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
 }
 
-// keepLobby closes the table when the test ends, including on failure, so a clock
-// still armed for a pass cannot fire into the next test.
 func keepLobby(t *testing.T, manager *lobby.Manager, l *lobby.Lobby) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -254,8 +246,6 @@ func TestHearts_ForeignActionAndWrongSeatSpam(t *testing.T) {
 		err := engine.SubmitAction(current, act)
 		require.ErrorIs(t, err, game.ErrUnknownAction, act.Name())
 	}
-	// A hearts move from the wrong part of the hand is a refusal, not a rules error
-	// that ends the table.
 	err := engine.SubmitAction(current, hearts.ActionPlayCard{})
 	require.Error(t, err)
 	require.NotErrorIs(t, err, game.ErrUnknownAction)
@@ -315,7 +305,6 @@ func TestHearts_CreateLobbyRequiresFourPlayers(t *testing.T) {
 	require.Equal(t, 4, l.Snapshot().Players())
 	require.False(t, l.HasPlayer(extra))
 
-	// Zero is "no preference", which the lobby clamps to the only legal size.
 	other := newPlayer(testutil.UID(6), "blair")
 	byDefault, err := manager.CreateLobby(other, lobby.WithCardGame(heartsSlug))
 	require.NoError(t, err)
@@ -391,7 +380,6 @@ func leaveHeartsDuring(
 		}
 		prevScore, prevPlace = sc, s.Place
 	}
-	// The quit does not buy a better score: same total still ranks last.
 	require.Greater(t, standings[3].Place, standings[2].Place)
 
 	repo.awaitFinalize(t)
@@ -536,14 +524,6 @@ func assertFourSeatTable(t *testing.T, l *lobby.Lobby) {
 	require.Equal(t, 4, snap.MinPlayers)
 	require.Equal(t, 4, snap.MaxPlayers)
 	require.Equal(t, heartsSlug, snap.Slug)
-}
-
-func subscribeLobby(t *testing.T, l *lobby.Lobby, playerID string) <-chan lobby.Event {
-	t.Helper()
-	events, err := l.Subscribe(playerID)
-	require.NoError(t, err)
-	t.Cleanup(func() { l.Unsubscribe(playerID, events) })
-	return events
 }
 
 func spamWrongSeats(t *testing.T, engine *game.Engine, players []*game.Player, current string) {

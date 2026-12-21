@@ -18,9 +18,6 @@ import (
 	"uuid"
 )
 
-// pokerRepo is the ranked recorder plus the casual and interrupted writes a finished
-// table always makes. The recorder leaves those on a nil interface, which panics the
-// watcher.
 type pokerRepo struct {
 	*rankedFinalizeRecorder
 }
@@ -29,7 +26,7 @@ func newPokerRepo() *pokerRepo {
 	return &pokerRepo{rankedFinalizeRecorder: newRankedFinalizeRecorder()}
 }
 
-func (pokerRepo) RecordCasualMatch(context.Context, db.GameRef, []uuid.UUID) error {
+func (pokerRepo) RecordCasualMatch(context.Context, db.GameRef, []uuid.UUID, []int) error {
 	return nil
 }
 
@@ -90,8 +87,6 @@ func leaveSeat(t *testing.T, manager *lobby.Manager, table *lobby.Lobby, players
 	require.False(t, table.HasPlayer(p), "leaving must drop %s from the roster", id)
 }
 
-// requireSettled is the chip invariant for a match that reached a real end: nothing
-// created or destroyed, and nothing left sitting in the pot.
 func requireSettled(t *testing.T, engine *game.Engine, before uint, players []*game.Player) {
 	t.Helper()
 	require.Equal(t, before, chipsInPlay(t, engine), "chips must be conserved")
@@ -238,9 +233,6 @@ func TestPokerE2E_LastSeatedLeaveWhileAllInLeaversContest(t *testing.T) {
 	})
 }
 
-// leaveLastAgainstAllIn shoves until one seat still has a decision, drops every
-// all-in seat, then drops the last player still on the roster. The pot has to be
-// paid to the all-in leavers: an empty table used to abandon with it still in Pool.
 func leaveLastAgainstAllIn(t *testing.T, seats int) {
 	t.Helper()
 	require.GreaterOrEqual(t, seats, 2)
@@ -256,7 +248,6 @@ func leaveLastAgainstAllIn(t *testing.T, seats int) {
 		require.True(t, readTable(t, engine).seats[id].allIn, "%s must be all-in", id)
 		allIn = append(allIn, id)
 		if seats > 2 && len(allIn) < seats-1 {
-			// The next live seat calls the shove and, on equal stacks, is all-in too.
 			caller := engine.CurrentPlayerID()
 			require.NoError(t, engine.SubmitAction(caller, poker.ActionCall{}))
 			require.True(t, readTable(t, engine).seats[caller].allIn, "%s must be all-in", caller)

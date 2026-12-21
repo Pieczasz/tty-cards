@@ -19,10 +19,6 @@ import (
 
 type moveFunc = func(t *rapid.T, s *game.State) []game.Action
 
-// moves is each game's candidate moves for the shared Rules contract, by slug. They
-// live here rather than beside each game's rules because a package's own tests cannot
-// be imported, and the catalog already imports every rules package: so registering a
-// game without them fails the contract below instead of skipping it.
 var moves = map[string]moveFunc{
 	"crazy_eights": shedMoves(
 		func(c deck.Card, suit deck.Suit) game.Action {
@@ -72,8 +68,6 @@ func TestGames_TimeoutActionIsLegalAmongRandomMoves(t *testing.T) {
 	}
 }
 
-// shedMoves is every card played once, naming a suit only where the plain play is
-// refused - the Eight's or the Wild's choice - and a draw.
 func shedMoves(play func(deck.Card, deck.Suit) game.Action, draw game.Action) moveFunc {
 	suits := []deck.Suit{deck.Spades, deck.Hearts, deck.Diamonds, deck.Clubs}
 	return func(_ *rapid.T, s *game.State) []game.Action {
@@ -91,8 +85,6 @@ func shedMoves(play func(deck.Card, deck.Suit) game.Action, draw game.Action) mo
 	}
 }
 
-// pokerMoves bets both ends of the raise band, so short all-ins and raises that do
-// not reopen the betting come up.
 func pokerMoves(_ *rapid.T, s *game.State) []game.Action {
 	lo, hi, _ := pokerrules.RaiseBounds(s, s.Players[s.CurrentTurn].ID)
 	return []game.Action{
@@ -106,8 +98,6 @@ func pokerMoves(_ *rapid.T, s *game.State) []game.Action {
 	}
 }
 
-// heartsMoves passes three random cards, the pass a real player makes rather than the
-// clock's three most dangerous, and plays every card.
 func heartsMoves(t *rapid.T, s *game.State) []game.Action {
 	hand := s.Players[s.CurrentTurn].Cards
 	out := []game.Action{heartsrules.ActionNextHand{}}
@@ -121,9 +111,6 @@ func heartsMoves(t *rapid.T, s *game.State) []game.Action {
 	return out
 }
 
-// ginRummyMoves draws from both piles, so the taken upcard autoDiscard must not lay
-// straight back comes up, discards every card, and knocks on one: each knock costs a
-// meld search, and one is enough to end hands early now and then.
 func ginRummyMoves(t *rapid.T, s *game.State) []game.Action {
 	hand := s.Players[s.CurrentTurn].Cards
 	out := []game.Action{ginrummyrules.ActionDrawStock{}, ginrummyrules.ActionDrawDiscard{}}

@@ -1,87 +1,119 @@
-// Package elo is the pure rating maths: Simple Multiplayer Elo over a finish order,
-// with the provisional-account rule applied per pair. It knows nothing about storage.
 package elo
 
 import (
 	"cmp"
-	"log/slog"
 	"math"
 	"slices"
 )
 
-// The rating scale. An unrated player starts at DefaultRating, and Calculate keeps
-// every result inside [MinRating, MaxRating].
 const (
 	DefaultRating float64 = 1500.0
 	MinRating     float64 = 100.0
-	MaxRating     float64 = 4000.0
+	maxRating     float64 = 4000.0
 
-	// kFactor determines how much ratings can change in a single match. 32 is the
-	// standard chess default; a tiered K (higher for new accounts, lower once
-	// established) is the upgrade path if rating volatility becomes a problem.
 	kFactor float64 = 32.0
 )
 
-// Player is one seat in a Calculate: who, at what rating, finishing where.
 type Player struct {
 	ID          string
 	Rating      float64
 	Place       int
 	Provisional bool
+	Left        bool
 }
 
-// ToUint32 is a rating as it is stored: clamped to the scale and rounded.
+type SettledPairs func(earlierIndex, laterIndex int) bool
+
+func (settled SettledPairs) holds(a, b seat) bool {
+	return settled != nil && settled(min(a.index, b.index), max(a.index, b.index))
+}
+
+type seat struct {
+	Player
+
+	index int
+	delta float64
+}
+
+func (s seat) current() float64 { return s.Rating + s.delta }
+
 func ToUint32(rating float64) uint32 {
 	return uint32(math.Round(clampRating(rating)))
 }
 
-// Calculate applies the Simple Multiplayer Elo (SME) algorithm.
-// https://www.tckerrigan.com/Misc/Multiplayer_Elo/
-// The player slice MUST be sorted by performance, from 1st place (index 0) to last place (index n-1).
-func Calculate(players []Player) map[string]float64 {
-	n := len(players)
-	newRatings := make(map[string]float64, n)
-
-	if n == 0 {
-		return newRatings
-	}
-	if n == 1 {
-		newRatings[players[0].ID] = clampRating(players[0].Rating)
-		return newRatings
-	}
-
-	ordered := slices.Clone(players)
-	normalizeTies(ordered)
-
-	deltas := make([]float64, n)
-	for i := range n - 1 {
-		moved := capTransfer(
-			rawTransfer(ordered[i], ordered[i+1]),
-			ordered[i].Rating+deltas[i],
-			ordered[i+1].Rating+deltas[i+1],
-		)
-		up, down := unpaidAgainstProvisional(ordered[i], ordered[i+1], moved, -moved)
-		deltas[i] += up
-		deltas[i+1] += down
-	}
-
-	for i, player := range ordered {
-		if _, duplicate := newRatings[player.ID]; duplicate {
-			slog.Error("duplicate player id in an elo calculation; one rating change is discarded",
-				"player_id", player.ID, "players", len(ordered))
+func Calculate(playersInFinishOrder []Player, settled SettledPairs) map[string]float64 {
+	seats := seatsInFinishOrder(playersInFinishOrder)
+	stake := stakePerPair(len(seats))
+	for upper := range seats {
+		for lower := upper + 1; lower < len(seats); lower++ {
+			if !movesNothing(seats[upper], seats[lower], settled) {
+				transfer(&seats[upper], &seats[lower], stake)
+			}
 		}
-		newRatings[player.ID] = clampRating(player.Rating + deltas[i])
 	}
-
-	return newRatings
+	return ratingsByID(seats)
 }
 
-func clampRating(rating float64) float64 {
-	if math.IsNaN(rating) {
-		slog.Error("NaN rating clamped to the default", "default", DefaultRating)
-		return DefaultRating
+func seatsInFinishOrder(players []Player) []seat {
+	seats := make([]seat, len(players))
+	for i, player := range players {
+		player.Rating = clampRating(player.Rating)
+		seats[i] = seat{Player: player, index: i}
 	}
-	return min(max(rating, MinRating), MaxRating)
+	orderTiedSeatsDeterministically(seats)
+	return seats
+}
+
+func orderTiedSeatsDeterministically(seats []seat) {
+	for start := 0; start < len(seats); {
+		end := start + 1
+		for end < len(seats) && drew(seats[start].Player, seats[end].Player) {
+			end++
+		}
+		slices.SortFunc(seats[start:end], func(a, b seat) int {
+			return cmp.Or(cmp.Compare(b.Rating, a.Rating), cmp.Compare(a.ID, b.ID))
+		})
+		start = end
+	}
+}
+
+func stakePerPair(seats int) float64 {
+	return kFactor / float64(max(seats-1, 1))
+}
+
+func movesNothing(a, b seat, settled SettledPairs) bool {
+	bothLeft := a.Left && b.Left
+	return bothLeft || settled.holds(a, b)
+}
+
+func transfer(upper, lower *seat, stake float64) {
+	moved := capTransfer(rawTransfer(upper.Player, lower.Player, stake), upper.current(), lower.current())
+	up, down := unpaidAgainstProvisional(upper.Player, lower.Player, moved, -moved)
+	upper.delta += unpaidToLeaver(upper.Player, up)
+	lower.delta += unpaidToLeaver(lower.Player, down)
+}
+
+func rawTransfer(upper, lower Player, stake float64) float64 {
+	score := 1.0
+	if drew(upper, lower) {
+		score = 0.5
+	}
+	return stake * (score - expectedScore(upper.Rating, lower.Rating))
+}
+
+func drew(a, b Player) bool {
+	return a.Place != 0 && a.Place == b.Place
+}
+
+func expectedScore(ratingA, ratingB float64) float64 {
+	return 1.0 / (1.0 + math.Pow(10.0, (ratingB-ratingA)/400.0))
+}
+
+func capTransfer(moved, gainsRating, losesRating float64) float64 {
+	if moved < 0 {
+		return -min(-moved, max(maxRating-losesRating, 0), max(gainsRating-MinRating, 0))
+	}
+	return min(moved, max(maxRating-gainsRating, 0), max(losesRating-MinRating, 0))
 }
 
 func unpaidAgainstProvisional(upper, lower Player, up, down float64) (float64, float64) {
@@ -97,40 +129,24 @@ func unpaidAgainstProvisional(upper, lower Player, up, down float64) (float64, f
 	return up, down
 }
 
-func normalizeTies(players []Player) {
-	for start := 0; start < len(players); {
-		end := start + 1
-		for end < len(players) && players[end].Place != 0 && players[end].Place == players[start].Place {
-			end++
-		}
-		if end-start > 1 {
-			slices.SortFunc(players[start:end], func(a, b Player) int {
-				return cmp.Or(cmp.Compare(b.Rating, a.Rating), cmp.Compare(a.ID, b.ID))
-			})
-		}
-		start = end
+func unpaidToLeaver(player Player, delta float64) float64 {
+	if player.Left {
+		return min(delta, 0)
 	}
+	return delta
 }
 
-func rawTransfer(upper, lower Player) float64 {
-	score := 1.0
-	if drew(upper, lower) {
-		score = 0.5
+func ratingsByID(seats []seat) map[string]float64 {
+	ratings := make(map[string]float64, len(seats))
+	for _, s := range seats {
+		ratings[s.ID] = clampRating(s.current())
 	}
-	return kFactor * (score - expectedScore(upper.Rating, lower.Rating))
+	return ratings
 }
 
-func expectedScore(ratingA, ratingB float64) float64 {
-	return 1.0 / (1.0 + math.Pow(10.0, (ratingB-ratingA)/400.0))
-}
-
-func capTransfer(moved, gainsRating, losesRating float64) float64 {
-	if moved < 0 {
-		return -min(-moved, max(MaxRating-losesRating, 0), max(gainsRating-MinRating, 0))
+func clampRating(rating float64) float64 {
+	if math.IsNaN(rating) {
+		return DefaultRating
 	}
-	return min(moved, max(MaxRating-gainsRating, 0), max(losesRating-MinRating, 0))
-}
-
-func drew(a, b Player) bool {
-	return a.Place != 0 && a.Place == b.Place
+	return min(max(rating, MinRating), maxRating)
 }

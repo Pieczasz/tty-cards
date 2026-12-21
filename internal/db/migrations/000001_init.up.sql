@@ -22,7 +22,7 @@ CREATE TABLE users (
     )
 );
 CREATE INDEX idx_users_deleted_at ON users(deleted_at);
--- Case-insensitive uniqueness (decision D-4): display case is kept; comparison folds.
+-- Case-insensitive uniqueness (decision 11): display case is kept; comparison folds.
 CREATE UNIQUE INDEX idx_users_username_lower ON users (lower(username));
 
 CREATE TABLE public_keys (

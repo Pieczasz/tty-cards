@@ -1,5 +1,4 @@
-// Package catalog is the single registration point for all playable games. Rules and
-// TUI view are declared in the same entry.
+// Package catalog is the single registration point for every playable game: its rules and its TUI view.
 package catalog
 
 import (
@@ -20,20 +19,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// Entry pairs a game's Module with the view that renders it, so neither can be
-// declared without the other. View is handed the session's own seat, never the engine:
-// a view can act only as the player it renders for.
 type Entry struct {
 	game.Module
 	View func(global router.GlobalContext, table *game.BoundEngine, slug string) tea.Model
 }
 
-// NewRegistry is the registry of every game in Games, in catalog order.
 func NewRegistry() *game.Registry {
 	return game.NewRegistry(Modules(Games)...)
 }
 
-// Modules is each entry's Module, in the entries' order.
 func Modules(entries []Entry) []game.Module {
 	mods := make([]game.Module, len(entries))
 	for i, entry := range entries {
@@ -42,8 +36,6 @@ func Modules(entries []Entry) []game.Module {
 	return mods
 }
 
-// Games is the single point of game registration: every entry carries both the
-// rules factory and the TUI view constructor.
 var Games = []Entry{
 	{
 		Name:       "Crazy Eights",

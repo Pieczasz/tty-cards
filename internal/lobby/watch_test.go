@@ -19,8 +19,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
-// gamesFinished is the ttycards.games.finished total recorded for gameType so far.
-// Each test uses its own game, so parallel tests do not count each other's tables.
 func gamesFinished(t *testing.T, gameType string) int64 {
 	t.Helper()
 	var rm metricdata.ResourceMetrics
@@ -42,8 +40,6 @@ func gamesFinished(t *testing.T, gameType string) int64 {
 	return n
 }
 
-// playFinishedTable seats two players at a table of slug's game and plays the hand out,
-// returning once the table has reopened: by then the watcher has handed the match on.
 func playFinishedTable(t *testing.T, m *Manager, slug string) {
 	t.Helper()
 	leader, guest := mockPlayer("leader", testutil.UID(1)), mockPlayer("guest", testutil.UID(2))
@@ -57,9 +53,6 @@ func playFinishedTable(t *testing.T, m *Manager, slug string) {
 	require.Eventually(t, func() bool { return isWaiting(l) }, 2*time.Second, time.Millisecond)
 }
 
-// games started minus games finished is how a dashboard shows tables in play. Only
-// the persisted path used to count a finish, so every table a deploy drained, and
-// every table on a server with no match repository, stayed "in play" forever.
 func TestFinalize_EveryFinishedGameIsCounted(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -78,9 +71,8 @@ func TestFinalize_EveryFinishedGameIsCounted(t *testing.T) {
 			setup: func(t *testing.T, games *game.Registry) *Manager {
 				t.Helper()
 				repo := new(MockMatchRepo)
-				// Rated or not depends on whether the drain below began before the write.
-				repo.On("FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
-				repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+				repo.On("FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+				repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 				return newManagerFor(t, repo, games)
 			},
 		},
@@ -91,7 +83,6 @@ func TestFinalize_EveryFinishedGameIsCounted(t *testing.T) {
 			name := "Finished " + tt.name
 			slug := strings.ToLower(name)
 			m := tt.setup(t, gameRegistry(name, stubRules{}))
-			// The counter is process-wide and cumulative, so -count=N sees earlier runs.
 			before := gamesFinished(t, slug)
 
 			playFinishedTable(t, m, slug)
@@ -102,16 +93,12 @@ func TestFinalize_EveryFinishedGameIsCounted(t *testing.T) {
 	}
 }
 
-// The feed can end with no EventGameEnded on it: RemoveLobby closes the engine, and a
-// leave already on its way can still end the game on the closed engine, whose
-// broadcast is then a no-op. The engine still knows why it ended, so a forfeit is
-// rated like one rather than guessed at.
 func TestFeedEnd_UnobservedEndIsFinalizedWithTheEnginesReason(t *testing.T) {
 	t.Parallel()
 	seats := []*game.Player{mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2))}
 	repo := new(MockMatchRepo)
 	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"),
-		[]uuid.UUID{testutil.UID(2), testutil.UID(1)}, []int{1, 2}).Return(nil).Once()
+		[]uuid.UUID{testutil.UID(2), testutil.UID(1)}, []int{1, 2}, mock.Anything).Return(nil).Once()
 	m := newTestManager(t, repo)
 	l, err := m.CreateLobby(seats[0], WithCardGame("mock"), WithRanked(true))
 	require.NoError(t, err)
@@ -130,12 +117,9 @@ func TestFeedEnd_UnobservedEndIsFinalizedWithTheEnginesReason(t *testing.T) {
 
 	require.True(t, m.WaitForFinalizers(2*time.Second))
 	repo.AssertExpectations(t)
-	repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-// An engine line that says "hand 7" matches every table on the server unless it names
-// its lobby and game; the lobby hands the engine a logger that does.
-//
 //nolint:paralleltest // slog.SetDefault is process-wide, so this cannot share the process
 func TestLobby_EngineLogsNameTheTable(t *testing.T) {
 	var logged syncBuffer

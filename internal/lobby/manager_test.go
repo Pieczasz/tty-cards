@@ -117,8 +117,6 @@ func TestManager_GenerateLobbyCode(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
 
-	// Exhausting a 32^8 code space to force a collision is not practical, so this only
-	// pins the shape of what generateLobbyCodeLocked hands out.
 	m.mu.Lock()
 	code, err := m.generateLobbyCodeLocked()
 	m.mu.Unlock()
@@ -205,9 +203,7 @@ func TestManager_JoinLobbyByCode_RateLimit(t *testing.T) {
 	_, err = m.CreateLobby(other, WithMaxPlayers(4), WithCardGame("testgame2"))
 	require.NoError(t, err)
 
-	// Second attempt still under limit.
 	require.ErrorIs(t, joinErr(m.JoinLobbyByCode(t.Context(), "ZZZZZZZZ", joiner)), errLobbyNotFound)
-	// Third attempt exceeds limit.
 	err = joinErr(m.JoinLobbyByCode(t.Context(), "ZZZZZZZZ", joiner))
 	require.ErrorIs(t, err, errJoinRateLimited)
 }
@@ -224,10 +220,10 @@ func TestManager_BrowseLobbies_ClosestRatingFirst(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
 
-	p1 := mockPlayer("p1", testutil.UID(1)) // average Elo = 1000
+	p1 := mockPlayer("p1", testutil.UID(1))
 	p1.Ratings = map[string]uint32{"game": 1000}
 
-	p2 := mockPlayer("p2", testutil.UID(2)) // average Elo = 2000
+	p2 := mockPlayer("p2", testutil.UID(2))
 	p2.Ratings = map[string]uint32{"game": 2000}
 
 	p3 := mockPlayer("p3", testutil.UID(3))
@@ -236,8 +232,6 @@ func TestManager_BrowseLobbies_ClosestRatingFirst(t *testing.T) {
 	l1, _ := m.CreateLobby(p1, WithPrivate(false), WithCardGame("game"))
 	l2, _ := m.CreateLobby(p2, WithPrivate(false), WithCardGame("game"))
 
-	// p3 has 3000, l2 has 2000 (diff 1000), l1 has 1000 (diff 2000)
-	// So l2 should be first.
 	public := m.BrowseLobbies(p3, BrowseFilter{})
 	assert.Len(t, public, 2)
 	assert.Equal(t, l2.Code(), public[0].Code)
@@ -252,8 +246,6 @@ func TestManager_WaitForFinalizers(t *testing.T) {
 
 	m = newTestManager(t, nil)
 	release := enterGame(t, m)
-	// Guarded: a timeout that is not honored blocks here forever, and a suite that
-	// hangs says far less than one that fails.
 	runWithTimeout(t, 5*time.Second, func() {
 		assert.False(t, m.WaitForFinalizers(50*time.Millisecond), "a game in play blocks the drain")
 	})
@@ -272,8 +264,6 @@ func TestManager_WaitForFinalizers_StopsNewGames(t *testing.T) {
 		drained <- m.WaitForFinalizers(time.Second)
 	}()
 
-	// The gate closes before shuttingDown is set, so once the flag is visible no
-	// game can be admitted.
 	require.Eventually(t, m.shuttingDown.Load, time.Second, time.Millisecond,
 		"the drain began without marking shutdown")
 	late, ok := m.watchers.Enter()
@@ -284,9 +274,6 @@ func TestManager_WaitForFinalizers_StopsNewGames(t *testing.T) {
 	assert.True(t, <-drained, "the drain waits for the game already in play")
 }
 
-// ToggleReady asks only the gate, so the gate must be closed before shuttingDown is
-// visible, or a game starts while the manager already reports shutdown. The window
-// is a few instructions wide, so each case retries it and spins rather than sleeps.
 func TestManager_Shutdown_ClosesGateBeforeFlag(t *testing.T) {
 	t.Parallel()
 	for name, begin := range map[string]func(*Manager){
@@ -314,7 +301,6 @@ func TestManager_Shutdown_ClosesGateBeforeFlag(t *testing.T) {
 	}
 }
 
-// enterGame counts a game's watcher the way ToggleReady does and returns its release.
 func enterGame(t *testing.T, m *Manager) func() {
 	t.Helper()
 	release, ok := m.watchers.Enter()
@@ -322,15 +308,12 @@ func enterGame(t *testing.T, m *Manager) func() {
 	return release
 }
 
-// Shutdown may run before a manager was ever built.
 func TestManager_WaitForFinalizers_NilReceiver(t *testing.T) {
 	t.Parallel()
 	var m *Manager
 	assert.True(t, m.WaitForFinalizers(time.Second))
 }
 
-// FuzzJoinLobbyByCode covers a trust boundary: the code is typed by a remote SSH client, so
-// arbitrary bytes reach the lookup.
 func FuzzJoinLobbyByCode(f *testing.F) {
 	f.Add("")
 	f.Add("ABCD1234")
@@ -359,8 +342,6 @@ func FuzzJoinLobbyByCode(f *testing.F) {
 	})
 }
 
-// A manager with no games could open no table, and every create would fail at the
-// player rather than the boot.
 func TestNewManager_ANilRegistryIsAWiringBug(t *testing.T) {
 	t.Parallel()
 	assert.PanicsWithValue(t, "lobby.NewManager: nil game registry", func() {
@@ -368,8 +349,6 @@ func TestNewManager_ANilRegistryIsAWiringBug(t *testing.T) {
 	})
 }
 
-// A finished-match write must outlive the app context: the drain exists to let it
-// land, so a context cancelled at shutdown must not reach the repository.
 func TestFinalize_WriteOutlivesACancelledAppContext(t *testing.T) {
 	t.Parallel()
 	seats := []*game.Player{mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2))}
@@ -377,7 +356,7 @@ func TestFinalize_WriteOutlivesACancelledAppContext(t *testing.T) {
 	repo.On("RecordCasualMatch", mock.MatchedBy(func(ctx context.Context) bool {
 		_, hasDeadline := ctx.Deadline()
 		return ctx.Err() == nil && hasDeadline
-	}), gameRef("Mock"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}).Return(nil).Once()
+	}), gameRef("Mock"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).Return(nil).Once()
 
 	ctx, cancel := context.WithCancel(t.Context())
 	m := NewManager(ctx, repo, testGames)
@@ -392,9 +371,6 @@ func TestFinalize_WriteOutlivesACancelledAppContext(t *testing.T) {
 	repo.AssertExpectations(t)
 }
 
-// A non-positive timeout means "wait as long as it takes", so the only thing worth
-// asserting is the ordering: the drain must still be blocked while the write is in
-// flight, and must return once it finishes. The return value is true either way.
 func TestManager_WaitForFinalizers_ZeroTimeoutWaitsIndefinitely(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -420,8 +396,6 @@ func TestManager_WaitForFinalizers_ZeroTimeoutWaitsIndefinitely(t *testing.T) {
 	}
 }
 
-// The cache exists to absorb repeated browses - every player sitting on the browse screen
-// re-reads on a timer - not to hide changes.
 func TestManager_BrowseLobbiesReuseTheScanUntilSomethingChanges(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -431,18 +405,15 @@ func TestManager_BrowseLobbiesReuseTheScanUntilSomethingChanges(t *testing.T) {
 	require.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1)
 
 	m.mu.RLock()
-	scannedAt := m.cacheLastUpdated
+	scannedAt := m.browse.scannedAt
 	m.mu.RUnlock()
 
 	require.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1)
 	m.mu.RLock()
-	assert.Equal(t, scannedAt, m.cacheLastUpdated, "a second browse with nothing changed reuses the scan")
+	assert.Equal(t, scannedAt, m.browse.scannedAt, "a second browse with nothing changed reuses the scan")
 	m.mu.RUnlock()
 }
 
-// The cache holds only which tables are on offer; seat counts, the ranked flag and
-// the limit are read live. A change that leaves the offered set as it was - a
-// private table starting, a public table's settings - must not cost a rescan.
 func TestManager_BrowseLobbiesKeepTheScanWhenTheOfferedSetIsUnchanged(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -452,7 +423,7 @@ func TestManager_BrowseLobbiesKeepTheScanWhenTheOfferedSetIsUnchanged(t *testing
 	priv, err := m.CreateLobby(leader, WithCardGame("mockgame"))
 	require.NoError(t, err)
 	require.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1)
-	before := m.browseEpoch.Load()
+	before := m.browse.epoch.Load()
 
 	require.NoError(t, m.ToggleReady(leader))
 	require.NotNil(t, priv.ActiveGame())
@@ -463,10 +434,9 @@ func TestManager_BrowseLobbiesKeepTheScanWhenTheOfferedSetIsUnchanged(t *testing
 	require.Len(t, entries, 1)
 	assert.True(t, entries[0].Ranked, "settings are read live")
 	assert.Equal(t, 3, entries[0].MaxPlayers)
-	assert.Equal(t, before, m.browseEpoch.Load(), "an unchanged offered set rescanned")
+	assert.Equal(t, before, m.browse.epoch.Load(), "an unchanged offered set rescanned")
 }
 
-// A table appearing or closing has to show up on the next browse.
 func TestManager_BrowseLobbiesSeeChangesImmediately(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -483,8 +453,6 @@ func TestManager_BrowseLobbiesSeeChangesImmediately(t *testing.T) {
 	assert.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1, "and a closed one stops being offered")
 }
 
-// A table that starts playing is no longer joinable, so it has to leave the browse list
-// even though nothing went through the manager to remove it.
 func TestManager_BrowseLobbiesDropTablesThatStartPlaying(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -503,7 +471,6 @@ func TestManager_BrowseLobbiesDropTablesThatStartPlaying(t *testing.T) {
 	assert.Empty(t, m.BrowseLobbies(nil, BrowseFilter{}), "a table in play is not on offer")
 }
 
-// RemoveLobby is the only place a lobby's broadcaster is torn down.
 func TestManager_RemoveLobbyClosesSubscribers(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -532,8 +499,6 @@ func TestManager_RemoveLobbyClosesSubscribers(t *testing.T) {
 	assert.Empty(t, m.playerLobby, "both the leader and the guest are released")
 }
 
-// A ranking row with no game name matches nothing, so it must not become the target rating
-// for every lobby: the browse list would then be sorted around a rating the player does not have.
 func TestManager_BrowseLobbies_IgnoresUnnamedRankings(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -555,8 +520,6 @@ func TestManager_BrowseLobbies_IgnoresUnnamedRankings(t *testing.T) {
 	assert.Equal(t, weak.Code(), public[1].Code)
 }
 
-// Stats feeds the public /v1/stats counters, so a table in a hand must not be counted
-// as one still waiting for players.
 func TestManager_Stats(t *testing.T) {
 	t.Parallel()
 
@@ -580,7 +543,6 @@ func TestManager_Stats(t *testing.T) {
 	assert.Zero(t, open)
 }
 
-// IsLeader is what the lobby view gates every settings control on.
 func TestLobby_IsLeader(t *testing.T) {
 	t.Parallel()
 	m, l := newTestLobby(t, 3)
@@ -591,13 +553,10 @@ func TestLobby_IsLeader(t *testing.T) {
 	assert.True(t, l.Snapshot().IsLeader(leader))
 	assert.False(t, l.Snapshot().IsLeader(guest))
 
-	// The inherited leader is the one the controls follow.
 	m.LeaveLobby(leader)
 	assert.True(t, l.Snapshot().IsLeader(guest))
 }
 
-// A session that never resolved to a user hands the manager a nil player. Every
-// entry point a teardown reaches has to shrug it off rather than panic the session.
 func TestManager_NilPlayerIsANoOp(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -611,9 +570,6 @@ func TestManager_NilPlayerIsANoOp(t *testing.T) {
 	assert.NotPanics(t, none.BeginShutdown, "the server can shut down before it built a manager")
 }
 
-// A table is held to its game from the start: a seat count the game cannot deal, or a
-// game the server does not offer, used to be accepted here and fail only once every
-// seat was ready.
 func TestManager_CreateLobby_HoldsTheTableToItsGame(t *testing.T) {
 	t.Parallel()
 	games := game.NewRegistry(
@@ -673,8 +629,6 @@ func TestManager_FindLobbyByCode_RefusesAMalformedCode(t *testing.T) {
 	require.ErrorIs(t, err, errInvalidCode)
 }
 
-// RemoveLobby runs after LeaveLobby has dropped every lock, so the code may already
-// be gone; that must not touch any other table.
 func TestManager_RemoveLobby_UnknownCodeIsANoOp(t *testing.T) {
 	t.Parallel()
 	m, l := newTestLobby(t, 2)
@@ -687,8 +641,6 @@ func TestManager_RemoveLobby_UnknownCodeIsANoOp(t *testing.T) {
 	assert.Equal(t, l, m.FindLobbyByPlayer(l.Snapshot().Leader.Player))
 }
 
-// A player whose index entry outlived their seat is leaving all the same: the entry
-// goes, and the table they are no longer at is left alone.
 func TestManager_LeaveLobby_DropsAStaleIndexEntry(t *testing.T) {
 	t.Parallel()
 	m, l := newTestLobby(t, 2)
