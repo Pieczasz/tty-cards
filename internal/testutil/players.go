@@ -6,8 +6,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 )
 
-// Players is n seats as lobby.NewPlayer would seat accounts UID(1) through UID(n),
-// named p1 through pn.
 func Players(n int) []*game.Player {
 	names := make([]string, n)
 	for i := range names {
@@ -16,7 +14,6 @@ func Players(n int) []*game.Player {
 	return NamedPlayers(names...)
 }
 
-// NamedPlayers is Players with the given display names, in seat order.
 func NamedPlayers(names ...string) []*game.Player {
 	players := make([]*game.Player, len(names))
 	for i, name := range names {

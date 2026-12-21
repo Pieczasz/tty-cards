@@ -79,9 +79,6 @@ func FuzzNetKey(f *testing.F) {
 	})
 }
 
-// A /48 is what a free tunnel broker hands out: 65,536 /64s, each a fresh NetKey
-// budget. WideKey folds them back into one. IPv4 stays per address - behind CGNAT one
-// address is already a crowd, and a wider v4 bucket would lock out a whole carrier.
 func TestWideKey(t *testing.T) {
 	t.Parallel()
 
