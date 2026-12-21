@@ -9,7 +9,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game/shed"
 )
 
-// suite is crazy eights described to the shared shedding-game suite.
 var suite = gametest.Shed{
 	Rules:     &Rules{},
 	Deck:      deck.Standard,

@@ -9,9 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A shuffle has to be a permutation and it has to be uniform. Contains-based checks
-// see neither: a shuffle that duplicated a card or only ever rotated the pile would
-// pass them.
 func TestPile_Shuffle_IsAPermutation(t *testing.T) {
 	t.Parallel()
 	cards := Standard()
@@ -34,9 +31,6 @@ func TestPile_Shuffle_IsAPermutation(t *testing.T) {
 	assert.Equal(t, sort(cards), sort(got), "the same cards, each exactly once")
 }
 
-// Three cards have six orderings, and a biased shuffle shows up as one of them being
-// rare. A Fisher-Yates that drew its index from the wrong range is the usual way to
-// get this wrong, and it still returns a permutation every time.
 func TestPile_Shuffle_HitsEveryPermutation(t *testing.T) {
 	t.Parallel()
 	const rounds = 30000
@@ -122,8 +116,6 @@ func TestPile_Add(t *testing.T) {
 		"cards go on top in the order they were added, duplicates and all")
 }
 
-// Size and IsEmpty are what the shedding rules read to decide whether to reshuffle the
-// discard back in, so an empty pile has to agree with itself both ways.
 func TestPile_IsEmptyTracksSize(t *testing.T) {
 	t.Parallel()
 
@@ -139,8 +131,6 @@ func TestPile_IsEmptyTracksSize(t *testing.T) {
 	assert.True(t, p.IsEmpty(), "drawing the last card empties the pile")
 }
 
-// New and Cards are the seams the engine hands piles across; both must copy, or a
-// rules set shuffling the deck would reorder the slice its caller still holds.
 func TestPile_DoesNotAliasTheCallersSlice(t *testing.T) {
 	t.Parallel()
 	ace := Card{Rank: Ace, Suit: Spades}
@@ -168,8 +158,6 @@ func FuzzPile_DrawN(f *testing.F) {
 		if size < 0 || size > 512 {
 			t.Skip()
 		}
-		// Real ranks only: the zero Rank is deliberately nobody's card, so dealing
-		// it would test a pile of cards no deck can hold.
 		cards := make([]Card, 0, size)
 		for i := range size {
 			cards = append(cards, Card{Rank: AllRanks[i%len(AllRanks)], Suit: Suit(i%4) + Spades})
@@ -187,9 +175,6 @@ func FuzzPile_DrawN(f *testing.F) {
 	})
 }
 
-// DrawN copies rather than reslicing, and the truncated pile keeps its capacity -
-// so an aliased hand would be rewritten by the next Add. Both shedding games add
-// the set-aside cards back after dealing, which is that exact sequence.
 func TestPile_DrawN_DoesNotAliasThePile(t *testing.T) {
 	t.Parallel()
 	p := New(Standard())

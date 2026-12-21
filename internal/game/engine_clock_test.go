@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// twoStepRules is gin rummy's shape: a turn is a draw that keeps the seat, then a
-// discard that passes it on. Its fields are only touched under the engine lock.
 type twoStepRules struct {
 	*timeoutRules
 	drawn bool
@@ -32,8 +30,6 @@ func (r *twoStepRules) TimeoutAction(*State) Action {
 	return namedAction{name: "draw"}
 }
 
-// stretchOnDrawRules asks for a longer clock once the seat has drawn: a change in the
-// turn's length is a new turn, the way hearts' pass phase and hand-over prompt are.
 type stretchOnDrawRules struct{ *twoStepRules }
 
 func (r stretchOnDrawRules) TurnDuration(*State) time.Duration {
@@ -108,14 +104,11 @@ func TestEngine_TurnClock_SomeoneElseLeavingKeepsTheClock(t *testing.T) {
 		"a leave elsewhere at the table must not hand the seat on turn a fresh clock")
 }
 
-// Draw-then-discard is one turn. Counting a miss per expiry charged an absent gin
-// player two misses a turn, so they lost the seat after a turn and a half.
 func TestEngine_TurnClock_OneMissPerSeatTurn(t *testing.T) {
 	t.Parallel()
 	engine := newTimeoutEngine(t, newTwoStep(), "a", "b")
 	first := engine.CurrentPlayerID()
 
-	// Two full turns each, at two expiries a turn.
 	for range 2 * 2 * 2 {
 		fireTurnTimeout(t, engine)
 	}
@@ -131,9 +124,6 @@ func TestEngine_TurnClock_OneMissPerSeatTurn(t *testing.T) {
 	assert.Zero(t, engine.missedTurns(first), "reaped with the seat")
 }
 
-// sameSeatRules hands the turn straight back to the seat that acted, as a hearts trick
-// winner leading, heads-up poker's big blind opening the flop and heads-up uno's Skip
-// do: a new turn for that seat, not the old one carrying on.
 type sameSeatRules struct{ *timeoutRules }
 
 func (r sameSeatRules) ApplyAction(state *State, action Action) error {
@@ -153,9 +143,6 @@ func TestEngine_TurnClock_ANewTurnForTheSameSeatIsFresh(t *testing.T) {
 		"only State.ContinueTurn carries the old deadline over")
 }
 
-// An absent seat that keeps getting the turn back must still lose it after
-// MaxMissedTurns of its turns, or a hearts seat whose auto-played cards keep winning
-// tricks is never reaped.
 func TestEngine_TurnClock_AnIdleSeatHandedTheTurnBackIsChargedEachTurn(t *testing.T) {
 	t.Parallel()
 	engine := newTimeoutEngine(t, sameSeatRules{&timeoutRules{safe: namedAction{name: "safe"}}}, "a", "b")
@@ -169,9 +156,6 @@ func TestEngine_TurnClock_AnIdleSeatHandedTheTurnBackIsChargedEachTurn(t *testin
 	assert.NotEqual(t, idle, engine.Snapshot().Players[0].ID)
 }
 
-// A lobby hands the same *Player values to every engine it starts. Shared, the next
-// engine deals into the seats a finished engine's viewers are still reading, under a
-// different lock: a data race the -race run catches.
 func TestNewEngine_EnginesNeverShareSeats(t *testing.T) {
 	t.Parallel()
 	players := []*Player{{ID: "a"}, {ID: "b"}}

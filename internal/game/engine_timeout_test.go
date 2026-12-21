@@ -50,14 +50,12 @@ func (r *timeoutRules) appliedActions() []string {
 	return append([]string(nil), r.applied...)
 }
 
-// turnDeadline is for tests; views read the remaining time from Frame.
 func (e *Engine) turnDeadline() time.Time {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.clock.deadline
 }
 
-// missedTurns is for tests: the idle count is the engine's own business.
 func (e *Engine) missedTurns(playerID string) int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -124,7 +122,6 @@ func TestEngine_TurnTimeout_TakesTheSeatAfterMaxMissesInARow(t *testing.T) {
 	require.NoError(t, err)
 
 	firstToAct := engine.CurrentPlayerID()
-	// Two seats alternating, so the first to act is also the first to reach the limit.
 	for range MaxMissedTurns * 2 {
 		if engine.IsFinished() {
 			break
@@ -158,8 +155,6 @@ func TestEngine_TurnTimeout_StaleTimerIsIgnored(t *testing.T) {
 	rules := &timeoutRules{safe: namedAction{name: "safe"}}
 	engine := newTimeoutEngine(t, rules, "a", "b")
 
-	// Capture the sequence the armed timer holds, then act: this is the player who
-	// moved in the instant before their own clock ran out.
 	engine.mu.Lock()
 	stale := engine.clock.generation
 	engine.mu.Unlock()
@@ -200,8 +195,6 @@ func TestEngine_TurnTimeout_RefusedSafeMoveRearmsRatherThanStalling(t *testing.T
 		"a fresh clock must be running, or this seat stalls the table forever")
 }
 
-// Real timers under a fake clock: synctest runs every expiry the wait covers, so the
-// check neither sleeps nor flakes under load.
 func TestEngine_TurnTimeout_RefusedSafeMoveStillLosesTheSeat(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -279,9 +272,6 @@ func TestEngine_TurnTimeout_TimerActuallyFires(t *testing.T) {
 	})
 }
 
-// Spamming moves the rules refuse must not read as presence. A rejected action
-// clears nothing and settles no cursor, so clock.generation is unchanged and the seat still
-// goes - otherwise a client could sit out forever by sending garbage once per expiry.
 func TestEngine_TurnTimeout_RefusedMoveBeforeTheExpiryStillLosesTheSeat(t *testing.T) {
 	t.Parallel()
 
@@ -294,7 +284,6 @@ func TestEngine_TurnTimeout_RefusedMoveBeforeTheExpiryStillLosesTheSeat(t *testi
 	seq := engine.clock.generation
 	engine.mu.Unlock()
 
-	// The refusal lands before the expiry takes the lock.
 	rules.reject = true
 	require.Error(t, engine.SubmitAction(victim, namedAction{name: "refused"}))
 	require.Equal(t, MaxMissedTurns-1, engine.missedTurns(victim),
@@ -314,14 +303,11 @@ func TestEngine_TurnTimeout_RefusedMoveBeforeTheExpiryStillLosesTheSeat(t *testi
 	})
 }
 
-// A charged miss is announced before the move played for it, so a view can say why
-// the turn moved on.
 func TestEngine_TurnTimeout_EventShipsWithTheMiss(t *testing.T) {
 	t.Parallel()
 
 	rules := &timeoutRules{safe: namedAction{name: "safe"}}
 	engine := newTimeoutEngine(t, rules, "a", "b")
-	// Subscribed after Start, so the feed holds nothing yet.
 	events, err := engine.Subscribe()
 	require.NoError(t, err)
 
@@ -341,9 +327,6 @@ func TestEngine_TurnTimeout_EventShipsWithTheMiss(t *testing.T) {
 	}
 }
 
-// A seat that is taken for idling must not also be announced as merely slow: the view
-// treats EventPlayerIdle as the end of the session, and a stray timed-out event before
-// it would be rendered as a turn that is still in play.
 func TestEngine_TurnTimeout_TakingTheSeatSkipsTheTimedOutEvent(t *testing.T) {
 	t.Parallel()
 
@@ -379,8 +362,6 @@ func TestEngine_TurnTimeout_TakingTheSeatSkipsTheTimedOutEvent(t *testing.T) {
 	})
 }
 
-// stretchedRules gives one phase of the game a longer clock, the way hearts does for
-// its pass phase and poker for the between-hands deal.
 type stretchedRules struct {
 	*timeoutRules
 	override time.Duration
@@ -421,8 +402,6 @@ func TestEngine_TurnTimeout_RulesCanStretchATurn(t *testing.T) {
 	}
 }
 
-// A rules set can stretch a turn but cannot conjure a clock the engine was built
-// without: WithTurnTimeout(0) is the operator's off switch.
 func TestEngine_TurnTimeout_StretchCannotResurrectADisabledClock(t *testing.T) {
 	t.Parallel()
 
@@ -439,15 +418,10 @@ func TestEngine_TurnTimeout_StretchCannotResurrectADisabledClock(t *testing.T) {
 	assert.True(t, engine.turnDeadline().IsZero())
 }
 
-// panickingRules is a rules bug in the one hook that runs on a timer goroutine.
 type panickingRules struct{ *timeoutRules }
 
 func (*panickingRules) TimeoutAction(*State) Action { panic("rules bug in auto-play") }
 
-// A panic inside TimeoutAction unwinds a time.AfterFunc goroutine, and an unrecovered
-// panic there kills the process: every table on the server, for one game's bug. The
-// engine has to catch it and end just this table, the way it ends one on a rules
-// error from SubmitAction.
 func TestEngine_TurnTimeout_RulesPanicEndsOnlyThisTable(t *testing.T) {
 	t.Parallel()
 
@@ -479,9 +453,6 @@ func TestEngine_TurnTimeout_RulesPanicEndsOnlyThisTable(t *testing.T) {
 	assert.Equal(t, EndReasonRulesError, ended.Reason, "a panic is a rules error: the match is not rated")
 }
 
-// The idle signal is what keeps the lobby's roster in step with the engine, so it is
-// lossless and arrives once per taken seat. It runs after the engine lock is released,
-// because the lobby's locks order before it.
 func TestEngine_TurnTimeout_OnIdleRemovedNamesEachTakenSeat(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -492,7 +463,6 @@ func TestEngine_TurnTimeout_OnIdleRemovedNamesEachTakenSeat(t *testing.T) {
 		var engine *Engine
 		engine = NewEngine(&timeoutRules{safe: nil}, []*Player{{ID: "a"}, {ID: "b"}, {ID: "c"}},
 			WithTurnTimeout(20*time.Millisecond), WithOnIdleRemoved(func(id string) {
-
 				unlocked := engine.mu.TryLock()
 				assert.True(t, unlocked, "the hook ran under the engine lock")
 				if unlocked {
@@ -517,8 +487,6 @@ func TestEngine_TurnTimeout_OnIdleRemovedNamesEachTakenSeat(t *testing.T) {
 	})
 }
 
-// RemovePlayer's callers (the lobby, a disconnect grace timer) may hold the lobby's
-// locks, so a leave never reaches the idle hook.
 func TestEngine_RemovePlayer_DoesNotCallOnIdleRemoved(t *testing.T) {
 	t.Parallel()
 	called := false

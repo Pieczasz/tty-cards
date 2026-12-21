@@ -68,7 +68,7 @@ func TestRules_ValidateAction_PlayCard(t *testing.T) {
 		state := createTestState()
 		err := rules.ValidateAction(state, ActionPlayCard{
 			Card:       deck.Card{Rank: Wild, Suit: ColorWild},
-			ChosenSuit: ColorWild, // NoSuit sentinel, same as crazy eights
+			ChosenSuit: ColorWild,
 		})
 		require.ErrorContains(t, err, "must choose a valid color")
 	})
@@ -88,10 +88,6 @@ func TestRules_ValidateAction_PlayCard(t *testing.T) {
 	})
 }
 
-// A Wild Draw Four is the one card whose legality depends on the rest of the hand:
-// it may only be played by someone with nothing of the current colour to play. Left
-// unchecked it is simply the strongest card in the deck and there is no reason ever
-// to play anything else.
 func TestRules_ValidateAction_WildDrawFourNeedsNoCurrentColor(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -119,7 +115,6 @@ func TestRules_ValidateAction_WildDrawFourNeedsNoCurrentColor(t *testing.T) {
 	t.Run("a matching number or symbol does not block it", func(t *testing.T) {
 		t.Parallel()
 		state := createTestState()
-		// Playable on rank alone, but the gate is on colour, not on playability.
 		state.Discard = deck.New([]deck.Card{{Rank: deck.Two, Suit: ColorRed}})
 		state.Players[0].Cards = []deck.Card{wd4, {Rank: deck.Two, Suit: ColorGreen}}
 		gametest.Extra[*State](t, state).CurrentColor = ColorRed
@@ -149,13 +144,9 @@ func TestRules_ValidateAction_WildDrawFourNeedsNoCurrentColor(t *testing.T) {
 	})
 }
 
-// The card that starts the discard pile is played by the deck, and its action still
-// happens: it lands on the seat the engine put on turn. Ignoring it lets the first
-// player play on a Skip or a Draw Two as though it were a plain number.
 func TestRules_OnGameStart_OpeningCardActsOnTheFirstPlayer(t *testing.T) {
 	t.Parallel()
 
-	// Draw takes from the end, so the last card is the one that opens the pile.
 	openOn := func(t *testing.T, seats int, card deck.Card) (*game.State, *State) {
 		t.Helper()
 		players := make([]*game.Player, seats)
@@ -231,7 +222,7 @@ func TestRules_ApplyAction_NumberCard(t *testing.T) {
 	assert.Equal(t, ColorRed, extra.CurrentColor)
 	assert.Len(t, state.Players[0].Cards, 3)
 	require.NotNil(t, state.OverrideNextTurn)
-	assert.Equal(t, 0, *state.OverrideNextTurn) // single player: advance wraps
+	assert.Equal(t, 0, *state.OverrideNextTurn)
 	top, _ := state.Discard.Peek()
 	assert.Equal(t, card, top)
 }
@@ -361,22 +352,19 @@ func TestRules_DrawCard_Reshuffle(t *testing.T) {
 	})
 }
 
-// Official Uno never starts on a Wild, so OnGameStart keeps flipping until a coloured
-// card surfaces and shuffles the skipped wilds back into the stock.
 func TestRules_OnGameStart_NeverOpensOnAWild(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
 	players := []*game.Player{{ID: "p1"}, {ID: "p2"}}
 
-	// Draw takes from the end, so these are flipped right-to-left: two wilds first.
-	stacked := []deck.Card{
+	stockBottomToTop := []deck.Card{
 		{Rank: deck.Seven, Suit: ColorGreen},
 		{Rank: deck.Four, Suit: ColorBlue},
 		{Rank: WildDrawFour, Suit: ColorWild},
 		{Rank: Wild, Suit: ColorWild},
 	}
 	state := game.NewState(rules, players, nil)
-	state.Deck = deck.New(stacked)
+	state.Deck = deck.New(stockBottomToTop)
 
 	require.NoError(t, openTable(state))
 
@@ -384,12 +372,10 @@ func TestRules_OnGameStart_NeverOpensOnAWild(t *testing.T) {
 	require.True(t, ok)
 	assert.False(t, IsWild(top), "opened on %v", top)
 	assert.Equal(t, top.Suit, gametest.Extra[*State](t, state).CurrentColor)
-	assert.Equal(t, len(stacked), state.Deck.Size()+state.Discard.Size(),
+	assert.Equal(t, len(stockBottomToTop), state.Deck.Size()+state.Discard.Size(),
 		"the skipped wilds go back into the stock")
 }
 
-// Passes counts consecutive fruitless turns and ends a deadlocked hand. A draw that
-// actually yielded a card has to clear it, or a live hand can still time itself out.
 func TestRules_DrawCard_SuccessfulDrawClearsThePassCount(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -416,7 +402,6 @@ func TestRules_Init(t *testing.T) {
 		state := game.NewState(rules, []*game.Player{{ID: "a"}, {ID: "b"}}, nil)
 		require.NoError(t, rules.OnGameStart(state))
 
-		// The first seat also takes two when a Draw Two opens the pile.
 		assert.Contains(t, []int{7, 9}, len(state.Players[0].Cards))
 		assert.Len(t, state.Players[1].Cards, 7)
 		assert.Equal(t, 108, gametest.CardsInPlay(state))
@@ -425,13 +410,14 @@ func TestRules_Init(t *testing.T) {
 	t.Run("opening wild redrawn", func(t *testing.T) {
 		t.Parallel()
 		players := []*game.Player{{ID: "a"}, {ID: "b"}}
-		// Stock top is a wild, then a colored card.
 		stock := []deck.Card{
-			{Rank: Wild, Suit: ColorWild},
 			{Rank: deck.Five, Suit: ColorGreen},
 			{Rank: deck.Two, Suit: ColorRed},
+			{Rank: Wild, Suit: ColorWild},
 		}
 		state := game.NewState(rules, players, stock)
+		topOfStock, _ := state.Deck.Peek()
+		require.True(t, IsWild(topOfStock))
 		require.NoError(t, openTable(state))
 
 		extra := gametest.Extra[*State](t, state)
@@ -489,9 +475,6 @@ func TestSmoke_FullHandConservesTheDeck(t *testing.T) {
 	assert.Equal(t, wantCards, countCards())
 }
 
-// The engine's own fix-up hands the turn to the seat that followed the leaver
-// clockwise. On a reversed table that is the wrong neighbour: the seat the turn
-// actually owed gets skipped, and it is the leaver's own turn that exposes it.
 func TestRules_AfterPlayerRemoved_HonorsDirection(t *testing.T) {
 	t.Parallel()
 
@@ -533,9 +516,6 @@ func TestRules_AfterPlayerRemoved_HonorsDirection(t *testing.T) {
 	}
 }
 
-// Cards are conserved through any legal sequence of play, including a seat leaving
-// mid-hand: every card is in exactly one of the stock, the discard, a hand, or the
-// hand of somebody who walked out.
 func TestRules_CardConservation(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -607,9 +587,6 @@ func TestRules_TableSize(t *testing.T) {
 	assert.Equal(t, "uno.DrawCard", ActionDrawCard{}.Name())
 }
 
-// Direction is an int8 whose zero value is neither clockwise nor counterclockwise:
-// advance would multiply every step by zero and hand the same seat the turn forever.
-// OnGameStart is the only thing standing between the table and that, so it is pinned.
 func TestRules_OnGameStart_StartsClockwise(t *testing.T) {
 	t.Parallel()
 	players := []*game.Player{{ID: "a"}, {ID: "b"}, {ID: "c"}}
@@ -619,14 +596,10 @@ func TestRules_OnGameStart_StartsClockwise(t *testing.T) {
 	require.NoError(t, (&Rules{}).OnGameStart(state))
 
 	extra := gametest.Extra[*State](t, state)
-	// An opening Reverse legitimately turns the table the other way, so only the zero
-	// value is wrong - it would multiply every step by nothing.
 	assert.Contains(t, []int8{1, -1}, extra.Direction, "a zero direction never leaves the first seat")
 	assert.NotEqual(t, deck.NoSuit, extra.CurrentColor, "the opening card names a colour")
 }
 
-// Heads-up the victim of a forced draw is also the next seat the skip lands on, so the
-// player who laid the card takes the turn straight back.
 func TestRules_ApplyAction_ForcedDrawHeadsUp(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -659,8 +632,6 @@ func TestRules_ApplyAction_ForcedDrawHeadsUp(t *testing.T) {
 	}
 }
 
-// Two seats left and the one on turn walks out: the survivor has nobody to pass to,
-// and the leave is settled, so the engine hands them the forfeit win.
 func TestRules_AfterPlayerRemoved_TwoSeatsCollapseToOne(t *testing.T) {
 	t.Parallel()
 	for _, dir := range []int8{1, -1} {
@@ -671,7 +642,7 @@ func TestRules_AfterPlayerRemoved_TwoSeatsCollapseToOne(t *testing.T) {
 			extra.Direction = dir
 			state.CurrentTurn = 0
 			extra.leaverWasOnTurn = true
-			state.Players = state.Players[1:] // the engine removes the seat first
+			state.Players = state.Players[1:]
 
 			assert.Equal(t, game.LeaveSettled, (&Rules{}).AfterPlayerRemoved(state, 0))
 
@@ -681,9 +652,6 @@ func TestRules_AfterPlayerRemoved_TwoSeatsCollapseToOne(t *testing.T) {
 	}
 }
 
-// A Wild cannot open the pile, so a stock of nothing but Wilds has no opening card.
-// The deck has to come back whole: a lost stock would be a silently short deck on the
-// next attempt.
 func TestRules_OnGameStart_AllWildsCannotOpen(t *testing.T) {
 	t.Parallel()
 	state := game.NewState(&Rules{}, []*game.Player{{ID: "a"}, {ID: "b"}}, []deck.Card{

@@ -28,8 +28,6 @@ func TestAllRanks_ListsEveryRankOnceInOrder(t *testing.T) {
 	assert.Len(t, AllRanks, int(Joker-Ace+1)+int(WildDrawFour-Zero+1))
 }
 
-// A zero Card must not be mistakable for a real one: the standard ranks start at 1
-// precisely so that Card{} is detectably empty rather than the ace of spades.
 func TestZeroRankIsNotACard(t *testing.T) {
 	t.Parallel()
 	var empty Card
@@ -40,8 +38,6 @@ func TestZeroRankIsNotACard(t *testing.T) {
 	assert.NotContains(t, Standard(), empty)
 }
 
-// The zero Suit must be NoSuit for the same reason: a Card built without one is
-// suitless, not a spade.
 func TestZeroSuitIsUnset(t *testing.T) {
 	t.Parallel()
 	var empty Card
@@ -76,9 +72,6 @@ func TestRankValue(t *testing.T) {
 	}
 }
 
-// The three rank scales exist because they answer different questions, and the one
-// thing they must agree on is which ranks they have no answer for: a rank no scale
-// places is a card no game deals.
 func TestRankScalesAgreeOnWhatIsNotAStandardCard(t *testing.T) {
 	t.Parallel()
 

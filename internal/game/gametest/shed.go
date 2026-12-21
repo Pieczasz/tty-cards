@@ -1,7 +1,4 @@
-// Package gametest holds the rules tests more than one game has to pass, so a game
-// proves the shared contract once rather than carrying its own copy of every case:
-// RunRules and SoakAmongRandomMoves for every game, RunShed for the shedding ones. It
-// is imported only by _test files.
+// Package gametest holds the rules tests more than one game has to pass.
 //
 //nolint:thelper // the case functions are subtest bodies, not helpers: a failure belongs on their own line
 package gametest
@@ -18,63 +15,45 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ShedRules is what a shedding game's rules have to offer for the shared suite.
 type ShedRules interface {
 	game.Rules
 	game.PlayerLeaveHandler
 }
 
-// Shed describes one shedding game to the shared suite.
 type Shed struct {
-	Rules ShedRules
-	// Deck is the game's full deck, which Table deals from.
-	Deck func() []deck.Card
-	// NewExtra is the rules' Extra for a table whose card in play is top.
-	NewExtra func(top deck.Card) any
-	// ShedState reaches the deadlock counter inside an Extra NewExtra built.
+	Rules     ShedRules
+	Deck      func() []deck.Card
+	NewExtra  func(top deck.Card) any
 	ShedState func(extra any) *shed.State
-	// Opens reports whether a card may start the discard pile.
-	Opens func(deck.Card) bool
-	// Play is the game's action for playing card, naming suit as the one play
-	// continues in: the Eight's or the Wild's choice, ignored for any other card.
-	Play func(card deck.Card, suit deck.Suit) game.Action
-	// Draw is the game's draw action, the one TimeoutAction has to play.
-	Draw game.Action
+	Opens     func(deck.Card) bool
+	Play      func(card deck.Card, suit deck.Suit) game.Action
+	Draw      game.Action
 }
 
-// Table deals hands[i] cards to seat p<i+1> from a shuffled deck and opens the discard
-// on a card the game may start on, bypassing OnGameStart: every multi-seat case needs
-// a table whose hand sizes it chose.
 func (s Shed) Table(t testing.TB, hands ...int) *game.State {
 	t.Helper()
 	stock := deck.New(s.Deck())
 	stock.Shuffle()
 
+	state := game.NewState(s.Rules, dealHands(t, stock, hands), nil)
+	state.Deck = stock
+	top, err := shed.OpenDiscard(state, s.Opens)
+	require.NoError(t, err, "fixture deck ran out before a card could open the discard")
+	state.Extra = s.NewExtra(top)
+	return state
+}
+
+func dealHands(t testing.TB, stock *deck.Pile, hands []int) []*game.Player {
+	t.Helper()
 	players := make([]*game.Player, 0, len(hands))
 	for i, n := range hands {
 		cards, ok := stock.DrawN(n)
 		require.True(t, ok, "fixture deck must hold %d cards", n)
 		players = append(players, &game.Player{ID: fmt.Sprintf("p%d", i+1), Cards: cards})
 	}
-
-	var skipped []deck.Card
-	top, ok := stock.Draw()
-	for ok && !s.Opens(top) {
-		skipped = append(skipped, top)
-		top, ok = stock.Draw()
-	}
-	require.True(t, ok, "fixture deck ran out before a card could open the discard")
-	stock.Add(skipped...)
-
-	state := game.NewState(s.Rules, players, nil)
-	state.Deck = stock
-	state.Discard = deck.New([]deck.Card{top})
-	state.Extra = s.NewExtra(top)
-	return state
+	return players
 }
 
-// CardsInPlay is the shedding-game conservation invariant: every card is in exactly one
-// of the seated hands, the stock or the discard.
 func CardsInPlay(state *game.State) int {
 	total := state.Deck.Size() + state.Discard.Size()
 	for _, p := range state.Players {
@@ -83,7 +62,6 @@ func CardsInPlay(state *game.State) int {
 	return total
 }
 
-// Places is each standing's finishing place, in standings order.
 func Places(standings []game.Standing) []int {
 	out := make([]int, len(standings))
 	for i, s := range standings {
@@ -92,7 +70,6 @@ func Places(standings []game.Standing) []int {
 	return out
 }
 
-// RunShed runs every case the shedding games share, each as its own parallel subtest.
 func RunShed(t *testing.T, s Shed) {
 	t.Helper()
 	cases := []struct {
@@ -129,8 +106,6 @@ func standingsRankByFewestCards(t *testing.T, s Shed) {
 	assert.Equal(t, []int{1, 2, 3}, Places(standings))
 }
 
-// Ties keep a stable order, so two players on the same count do not swap places
-// between renders.
 func standingsTiesAreStable(t *testing.T, s Shed) {
 	state := s.Table(t, 2, 2, 2)
 
@@ -142,8 +117,6 @@ func standingsTiesAreStable(t *testing.T, s Shed) {
 	}
 }
 
-// A genuine draw shares a place, or the seat that sorted first takes rating off the
-// seat that did not.
 func tiedSeatsShareAPlace(t *testing.T, s Shed) {
 	players := []*game.Player{{ID: "p1"}, {ID: "p2"}, {ID: "p3"}}
 	engine := game.NewEngine(s.Rules, players)
@@ -162,8 +135,6 @@ func tiedSeatsShareAPlace(t *testing.T, s Shed) {
 	assert.Equal(t, []int{1, 2, 2}, Places(standings), "equal card counts are one place, not two")
 }
 
-// Deliberately uneven hands: with equal ones, returning the wrong player's cards still
-// balances the deck and the leak goes unnoticed.
 func leaverCardsGoBack(t *testing.T, s Shed) {
 	state := s.Table(t, 3, 6)
 	before, stockBefore := CardsInPlay(state), state.Deck.Size()
@@ -186,22 +157,18 @@ func unknownLeaverChangesNothing(t *testing.T, s Shed) {
 	assert.Equal(t, stockBefore, state.Deck.Size())
 }
 
-// Passes is counted against the number of seats, so a leaver who arrives with the
-// count part-way up leaves a table that reads as deadlocked without a single seat
-// having passed. Their returned cards also refill the stock the count was measuring.
 func leaveClearsStalePasses(t *testing.T, s Shed) {
 	state := s.Table(t, 3, 3, 3)
 	counter := s.ShedState(state.Extra)
 
 	counter.Passes = 2
 	s.Rules.OnPlayerLeave(state, "p3")
-	state.Players = state.Players[:2] // the engine drops the seat after the hook
+	state.Players = state.Players[:2]
 
 	assert.Zero(t, counter.Passes, "the count measured a table that no longer exists")
 	assert.False(t, s.Rules.CheckWinCondition(state), "nobody passed, so nothing is deadlocked")
 }
 
-// With three seats the hand only ends once all three have passed in succession.
 func deadlockNeedsEverySeat(t *testing.T, s Shed) {
 	state := s.Table(t, 3, 5, 1)
 	counter := s.ShedState(state.Extra)
@@ -220,8 +187,6 @@ func emptyHandWins(t *testing.T, s Shed) {
 	assert.True(t, s.Rules.CheckWinCondition(s.Table(t, 0, 3, 3)))
 }
 
-// With nobody seated there is no hand to end, and treating it as won would finish a
-// game that never started.
 func emptyTableIsNotADeadlock(t *testing.T, s Shed) {
 	state := s.Table(t)
 	s.ShedState(state.Extra).Passes = 3
@@ -229,9 +194,6 @@ func emptyTableIsNotADeadlock(t *testing.T, s Shed) {
 	assert.False(t, s.Rules.CheckWinCondition(state), "no seats means no hand to deadlock")
 }
 
-// A draw is unconditionally legal, and TimeoutAction plays one. Reading the top of the
-// discard before the switch made the validator reject it on a pile that came up empty,
-// which is the shape that turns a quiet seat into a kicked one.
 func drawNeedsNoDiscard(t *testing.T, s Shed) {
 	state := s.Table(t, 3, 3)
 	state.Discard = deck.New(nil)
@@ -241,8 +203,6 @@ func drawNeedsNoDiscard(t *testing.T, s Shed) {
 		"a card still needs something to match against")
 }
 
-// Drawing is the only move ValidateAction accepts unconditionally, and on a dead board
-// it degrades into the forced pass the turn loop already handles.
 func timeoutDraws(t *testing.T, s Shed) {
 	state := s.Table(t, 3, 3)
 	assert.Equal(t, s.Draw, s.Rules.TimeoutAction(state))

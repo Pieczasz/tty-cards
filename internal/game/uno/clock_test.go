@@ -12,8 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Heads-up, a Skip hands the turn straight back: that is a new turn and gets the
-// whole clock, not what was left of the one the Skip was played on.
 func TestClock_HeadsUpSkipIsAFreshTurn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -27,7 +25,7 @@ func TestClock_HeadsUpSkipIsAFreshTurn(t *testing.T) {
 		engine.WithState(func(s *game.State) {
 			p := s.Players[s.CurrentTurn]
 			onTurn = p.ID
-			skip = deck.Card{Rank: Skip, Suit: extraOf(s).CurrentColor}
+			skip = deck.Card{Rank: Skip, Suit: game.ExtraOf[State](s).CurrentColor}
 			p.Cards = append(p.Cards, skip)
 		})
 

@@ -20,7 +20,6 @@ func (bindRules) TimeoutAction(*State) Action         { return noopAction{} }
 func (bindRules) CheckWinCondition(*State) bool       { return false }
 func (bindRules) Standings(s *State) []Standing       { return inOrder(s.Players) }
 
-// boundHand is the hand slice of a Frame read, which is the one read path views use.
 func boundHand(b *BoundEngine) []deck.Card {
 	_, hand, _ := b.Frame(nil)
 	return hand
@@ -48,8 +47,6 @@ func TestBoundEngine_HandIsClonedAndScoped(t *testing.T) {
 	assert.Len(t, other, len(hand))
 }
 
-// The Frame hand is the redaction boundary: it is the only place a player's own
-// cards are readable, so it has to match the bound seat and no other.
 func TestBoundEngine_HandBelongsToTheBoundPlayerOnly(t *testing.T) {
 	t.Parallel()
 
@@ -94,8 +91,6 @@ func TestBoundEngine_SubmitRequiresBoundPlayer(t *testing.T) {
 	assert.ErrorContains(t, err, "wait for your turn")
 }
 
-// A view gets a channel, not the broadcaster: it must be able to join and leave the
-// feed without being able to end it for the rest of the table.
 func TestBoundEngine_SubscribeAndUnsubscribe(t *testing.T) {
 	t.Parallel()
 
@@ -120,9 +115,6 @@ func TestBoundEngine_SubscribeAndUnsubscribe(t *testing.T) {
 	assert.NotPanics(t, func() { unbound.Unsubscribe(nil) })
 }
 
-// A view can hold a nil BoundEngine: Bind refuses a nil engine, and the session
-// keeps whatever it got. Every method has to answer rather than panic, because the
-// view calls them from its render loop before it knows it has no game.
 func TestBoundEngine_NilIsInert(t *testing.T) {
 	t.Parallel()
 
@@ -138,7 +130,6 @@ func TestBoundEngine_NilIsInert(t *testing.T) {
 	assert.Zero(t, remaining)
 }
 
-// The bound ID is what scopes everything else a view does.
 func TestBoundEngine_ExposesItsSeat(t *testing.T) {
 	t.Parallel()
 
@@ -148,8 +139,6 @@ func TestBoundEngine_ExposesItsSeat(t *testing.T) {
 	assert.Equal(t, "1", Bind(engine, "1").PlayerID())
 }
 
-// Frame is one lock hold: the callback sees the same state the snapshot and hand were
-// taken from, or a view can render a hand against a table that has already moved on.
 func TestBoundEngine_FrameCallbackSeesTheSnapshottedState(t *testing.T) {
 	t.Parallel()
 
@@ -169,8 +158,6 @@ func TestBoundEngine_FrameCallbackSeesTheSnapshottedState(t *testing.T) {
 	assert.Len(t, hand, seenHand)
 }
 
-// A subscriber slot is finite, so a view that fails to get one has to be told why
-// rather than handed a channel that never delivers.
 func TestBoundEngine_SubscribeReportsCapacity(t *testing.T) {
 	t.Parallel()
 
@@ -186,4 +173,18 @@ func TestBoundEngine_SubscribeReportsCapacity(t *testing.T) {
 	_, err := bound.Subscribe()
 	require.ErrorIs(t, err, broadcaster.ErrAtCapacity)
 	assert.ErrorContains(t, err, "subscribe to game events", "the view shows this line verbatim")
+}
+
+func TestBoundEngine_StandingsAreTheEnginesStandings(t *testing.T) {
+	t.Parallel()
+
+	engine := NewEngine(bindRules{}, []*Player{{ID: "1", Name: "ann"}, {ID: "2", Name: "bob"}})
+	t.Cleanup(engine.Close)
+	require.NoError(t, engine.Start())
+
+	assert.Equal(t, engine.Standings(), Bind(engine, "2").Standings())
+	assert.Len(t, Bind(engine, "2").Standings(), 2)
+
+	var unbound *BoundEngine
+	assert.Nil(t, unbound.Standings(), "a view with no engine has nobody to rank")
 }

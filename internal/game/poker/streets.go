@@ -8,54 +8,60 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 )
 
-// owesAction is a seat that can act and has not yet acted on, or not yet matched, the
-// current bet.
 func (s *State) owesAction(seat *Seat) bool {
 	return seat.canAct() && (!seat.Acted || seat.Bet < s.CurrentBet)
 }
 
 func bettingRoundComplete(state *game.State, extra *State) bool {
-	return !slices.ContainsFunc(state.Players, func(p *game.Player) bool {
-		return extra.owesAction(extra.Seats[p.ID])
+	if soleActorIsCovered(state, extra) {
+		return true
+	}
+	return len(seatedWhere(state, extra, extra.owesAction)) == 0
+}
+
+func soleActorIsCovered(state *game.State, extra *State) bool {
+	actors := playersAbleToAct(state, extra)
+	if len(actors) != 1 {
+		return false
+	}
+	sole := actors[0].ID
+	return largestCallableBet(state, extra, sole) <= extra.Seats[sole].Bet
+}
+
+func playersAbleToAct(state *game.State, extra *State) []*game.Player {
+	return seatedWhere(state, extra, (*Seat).canAct)
+}
+
+func unfolded(state *game.State, extra *State) []*game.Player {
+	return seatedWhere(state, extra, func(seat *Seat) bool { return !seat.Folded })
+}
+
+func seatedWhere(state *game.State, extra *State, keep func(*Seat) bool) []*game.Player {
+	kept := make([]*game.Player, 0, len(state.Players))
+	for _, p := range state.Players {
+		if keep(extra.Seats[p.ID]) {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
+func nextSeatWhere(state *game.State, extra *State, from int, keep func(*Seat) bool) int {
+	return game.NextSeat(from, len(state.Players), func(seat int) bool {
+		return keep(extra.Seats[state.Players[seat].ID])
 	})
 }
 
 func nextToAct(state *game.State, extra *State, from int) int {
-	return game.NextSeat(from, len(state.Players), func(seat int) bool {
-		return extra.owesAction(extra.Seats[state.Players[seat].ID])
-	})
+	return nextSeatWhere(state, extra, from, extra.owesAction)
 }
 
 func firstToActPostflop(state *game.State, extra *State) int {
-	seat := game.NextSeat(extra.DealerIndex, len(state.Players), func(seat int) bool {
-		return extra.Seats[state.Players[seat].ID].canAct()
-	})
-	if seat < 0 {
-		return state.CurrentTurn
-	}
-	return seat
+	return nextSeatWhere(state, extra, extra.DealerIndex, (*Seat).canAct)
 }
 
 func settleAndAdvance(state *game.State, extra *State) error {
-	// Every seat in Extra, including all-in leavers still in contenders: leaving a
-	// street Bet on a leaver inflates largestCallableBet on the next street.
-	for _, seat := range extra.Seats {
-		seat.Bet = 0
-		seat.Acted = false
-		seat.LastBetLevel = 0
-	}
-	extra.CurrentBet = 0
-	extra.MinRaise = extra.BigBlind
-
-	// Betting can only continue with at least two players who still have chips;
-	// a lone live player against all-ins just runs the board out.
-	canStillBet := 0
-	for _, p := range unfolded(state, extra) {
-		if seat := extra.Seats[p.ID]; !seat.AllIn && seat.Chips > 0 {
-			canStillBet++
-		}
-	}
-
+	extra.closeBettingRound()
 	dealt, err := advanceStreet(state, extra)
 	if err != nil {
 		return err
@@ -63,15 +69,23 @@ func settleAndAdvance(state *game.State, extra *State) error {
 	if !dealt {
 		return runShowdown(state, extra)
 	}
-	if canStillBet < 2 {
+	if len(playersAbleToAct(state, extra)) < MinPlayers {
 		return runOutBoard(state, extra)
 	}
 	return nil
 }
 
-// advanceStreet burns, deals what the next street needs and moves Phase onto it. It
-// reports false once there is no street left to deal, which is the showdown.
-func advanceStreet(state *game.State, extra *State) (bool, error) {
+func (s *State) closeBettingRound() {
+	for _, seat := range s.Seats {
+		seat.Bet = 0
+		seat.Acted = false
+		seat.LastBetLevel = 0
+	}
+	s.CurrentBet = 0
+	s.MinRaise = s.BigBlind
+}
+
+func advanceStreet(state *game.State, extra *State) (dealt bool, err error) {
 	var next Phase
 	var cards int
 	switch extra.Phase {
@@ -109,16 +123,15 @@ func dealCommunity(state *game.State, extra *State, n int) error {
 }
 
 func runOutBoard(state *game.State, extra *State) error {
-	for extra.Phase != PhaseRiver && extra.Phase != PhaseShowdown {
+	for {
 		dealt, err := advanceStreet(state, extra)
 		if err != nil {
 			return err
 		}
 		if !dealt {
-			break
+			return runShowdown(state, extra)
 		}
 	}
-	return runShowdown(state, extra)
 }
 
 func runShowdown(state *game.State, extra *State) error {
@@ -132,86 +145,66 @@ func runShowdown(state *game.State, extra *State) error {
 	return nil
 }
 
-// contenders is everyone still contesting the pot: the seated players who have not
-// folded, plus anyone who left the table while all-in. An all-in player has no
-// decisions left to make, so disconnecting cannot cost them a pot they are already
-// committed to - leaving still forfeits the hand for anyone with chips behind.
 func contenders(state *game.State, extra *State) []*game.Player {
 	out := unfolded(state, extra)
-	for _, p := range state.LeftPlayers {
-		if seat := extra.Seats[p.ID]; !seat.Folded && seat.AllIn {
-			out = append(out, p)
+	for _, leaver := range state.LeftPlayers {
+		if seat := extra.Seats[leaver.ID]; !seat.Folded && seat.AllIn {
+			out = append(out, leaver)
 		}
 	}
 	return out
 }
 
 func buildSidePots(extra *State, live []*game.Player) []Pot {
-	eligibleIDs := make(map[string]bool, len(live))
-	for _, p := range live {
-		eligibleIDs[p.ID] = true
-	}
-
-	// Distinct non-zero contribution levels, ascending: each one closes a pot
-	// layer. Contributions come from every player who put chips in, seated or not.
-	levels := make([]uint, 0, len(extra.Seats))
-	for _, seat := range extra.Seats {
-		levels = append(levels, seat.Contributed)
-	}
-	slices.Sort(levels)
-	levels = slices.Compact(levels)
-	levels = slices.DeleteFunc(levels, func(c uint) bool { return c == 0 })
-
 	var pots []Pot
-	var orphan uint
-	prev := uint(0)
-	for _, lvl := range levels {
-		var eligible []string
-		var amount uint
-		for id, seat := range extra.Seats {
-			// A contribution below this level is always below prev too: every
-			// non-zero contribution is itself one of the levels, so by the time the
-			// loop passes it, prev has already reached it. Nothing to collect.
-			if seat.Contributed < lvl {
-				continue
-			}
-			amount += lvl - prev
-			if eligibleIDs[id] {
-				eligible = append(eligible, id)
-			}
-		}
-		prev = lvl
-		// A level always has at least one contributor sitting exactly on it - every
-		// level is somebody's contribution - and lvl > prev, so amount is never zero.
-		if len(eligible) == 0 {
-			// Eligibility only shrinks as the levels rise, so no pot forms above this
-			// one: dead money above every contender rides with the last live layer.
-			orphan += amount
-			continue
-		}
-		slices.Sort(eligible) // stable pot eligibility order
-		pots = append(pots, Pot{Amount: amount, Eligible: eligible})
-	}
-	if orphan > 0 {
-		// Levels above the largest eligible contribution hold only money from players
-		// who folded - refundUncalled already took a live bettor's unmatched part out,
-		// and a folded one forfeits theirs - so this is dead money, and it rides with
-		// the last live layer.
-		// A layer always formed: every contender had to match the big blind to be one.
-		pots[len(pots)-1].Amount += orphan
+	var floor uint
+	for _, ceiling := range contributionLevels(extra) {
+		pots = addLayer(pots, potLayer(extra, live, floor, ceiling))
+		floor = ceiling
 	}
 	return pots
 }
 
-// refundUncalled hands back the slice of the biggest bet that nobody matched. Only the
-// single largest contributor can have one - everything at or below the second largest
-// contribution was matched by somebody - and it has to leave the pot before the side
-// pots are cut: a layer above every eligible player is unwinnable, and folding it into
-// the live pot would pay one player's uncalled chips to their opponents.
-//
-// A top contributor who folded gets nothing back: a fold forfeits everything put in,
-// and the only way to fold while holding the biggest bet is to leave the table
-// (OnPlayerLeave). Their excess stays in the pool as dead money for whoever wins it.
+func contributionLevels(extra *State) []uint {
+	levels := make([]uint, 0, len(extra.Seats))
+	for _, seat := range extra.Seats {
+		if seat.Contributed > 0 {
+			levels = append(levels, seat.Contributed)
+		}
+	}
+	slices.Sort(levels)
+	return slices.Compact(levels)
+}
+
+func potLayer(extra *State, live []*game.Player, floor, ceiling uint) Pot {
+	var layer Pot
+	for _, seat := range extra.Seats {
+		if seat.Contributed >= ceiling {
+			layer.Amount += ceiling - floor
+		}
+	}
+	for _, p := range live {
+		if extra.Seats[p.ID].Contributed >= ceiling {
+			layer.Eligible = append(layer.Eligible, p.ID)
+		}
+	}
+	slices.Sort(layer.Eligible)
+	return layer
+}
+
+func addLayer(pots []Pot, layer Pot) []Pot {
+	if below := len(pots) - 1; below >= 0 && contestedByTheSamePlayers(pots[below], layer) {
+		pots[below].Amount += layer.Amount
+		return pots
+	}
+	return append(pots, layer)
+}
+
+func contestedByTheSamePlayers(pot, layerAbove Pot) bool {
+	isDeadMoney := len(layerAbove.Eligible) == 0
+	return isDeadMoney || slices.Equal(pot.Eligible, layerAbove.Eligible)
+}
+
 func refundUncalled(extra *State) {
 	var topSeat *Seat
 	var top, second uint
@@ -232,87 +225,64 @@ func refundUncalled(extra *State) {
 	extra.Pool -= uncalled
 }
 
-// splitEvenly hands amount to ids, the odd chips going one each to the front of the
-// slice. awardPots sorts ids by oddChipOrder first.
+func awardPots(state *game.State, extra *State, live []*game.Player, scores map[string]int) []*game.Player {
+	oddChipFirst := oddChipOrder(state, extra)
+	var winners []*game.Player
+	for _, pot := range extra.Pots {
+		potWinners := holdersOfTheBestHand(pot.Eligible, scores)
+		slices.SortFunc(potWinners, oddChipFirst)
+		splitEvenly(extra, potWinners, pot.Amount)
+		extra.PotWinners = append(extra.PotWinners, potWinners)
+		extra.Pool -= pot.Amount
+		winners = appendNewWinners(winners, live, potWinners)
+	}
+	return winners
+}
+
+func holdersOfTheBestHand(eligible []string, scores map[string]int) []string {
+	byScore := func(a, b string) int { return cmp.Compare(scores[a], scores[b]) }
+	best := scores[slices.MaxFunc(eligible, byScore)]
+	return slices.DeleteFunc(slices.Clone(eligible), func(id string) bool { return scores[id] < best })
+}
+
 func splitEvenly(extra *State, ids []string, amount uint) {
 	share := amount / uint(len(ids))
-	rem := amount % uint(len(ids))
+	oddChips := amount % uint(len(ids))
 	for i, id := range ids {
 		extra.Seats[id].Chips += share
-		if uint(i) < rem {
+		if uint(i) < oddChips {
 			extra.Seats[id].Chips++
 		}
 	}
 }
 
-// awardPots pays every pot to the best hand among that pot's own eligible players and
-// returns everyone who took a share, main pot first.
-//
-// Eligibility is what makes this the authoritative winner list: the best hand at the
-// table can belong to a short stack who only paid into the main pot, so a global
-// best-hand scan would announce a winner the side pot did not go to.
-//
-// Every pot is cut from Pool, so paying one takes it back out rather than the pool
-// being zeroed on trust: a layer that never reaches a stack is then still sitting in
-// Pool for the conservation check in finishHand to find.
-func awardPots(state *game.State, extra *State, live []*game.Player, scores map[string]int) []*game.Player {
-	order := oddChipOrder(state, extra)
-	playerByID := make(map[string]*game.Player, len(live))
-	for _, p := range live {
-		playerByID[p.ID] = p
-	}
-
-	var winners []*game.Player
-	for _, pot := range extra.Pots {
-		// Eligible is never empty and every ID in it is one of live: buildSidePots
-		// drops a layer nobody can win, and draws both from the same set.
-		bestScore := -1
-		var potWinners []string
-		for _, id := range pot.Eligible {
-			switch score := scores[id]; {
-			case score > bestScore:
-				bestScore = score
-				potWinners = append(potWinners[:0], id)
-			case score == bestScore:
-				potWinners = append(potWinners, id)
-			}
-		}
-		slices.SortFunc(potWinners, order)
-		splitEvenly(extra, potWinners, pot.Amount)
-		extra.Pool -= pot.Amount
-		for _, id := range potWinners {
-			if p := playerByID[id]; !slices.Contains(winners, p) {
-				winners = append(winners, p)
-			}
+func appendNewWinners(winners, live []*game.Player, ids []string) []*game.Player {
+	for _, id := range ids {
+		seat := slices.IndexFunc(live, func(p *game.Player) bool { return p.ID == id })
+		if !slices.Contains(winners, live[seat]) {
+			winners = append(winners, live[seat])
 		}
 	}
 	return winners
 }
 
-// oddChipOrder orders a pot's tied winners for splitEvenly: clockwise from the first
-// seat left of the button, the standard rule, so the odd chip moves with the button.
-// Sorting by ID instead handed it to the oldest account every time, since IDs are
-// time-ordered UUIDs. An all-in leaver has no seat, so they come after every seated
-// winner, by ID among themselves.
 func oddChipOrder(state *game.State, extra *State) func(a, b string) int {
-	n := len(state.Players)
-	seat := make(map[string]int, n)
+	seated := len(state.Players)
+	leftOfButton := make(map[string]int, seated)
 	for i, p := range state.Players {
-		seat[p.ID] = game.SeatAt(i-extra.DealerIndex-1, n)
+		leftOfButton[p.ID] = game.SeatAt(i-extra.DealerIndex-1, seated)
 	}
-	pos := func(id string) int {
-		if i, ok := seat[id]; ok {
-			return i
+	position := func(id string) int {
+		if seatsLeft, isSeated := leftOfButton[id]; isSeated {
+			return seatsLeft
 		}
-		return n
+		return seated
 	}
 	return func(a, b string) int {
-		return cmp.Or(cmp.Compare(pos(a), pos(b)), cmp.Compare(a, b))
+		return cmp.Or(cmp.Compare(position(a), position(b)), cmp.Compare(a, b))
 	}
 }
 
-// handScores evaluates each player's hand once, so callers avoid re-running the
-// allocating evaluator inside a sort comparator or per-pot loop.
 func handScores(extra *State, players []*game.Player) map[string]int {
 	scores := make(map[string]int, len(players))
 	for _, p := range players {
@@ -321,13 +291,6 @@ func handScores(extra *State, players []*game.Player) map[string]int {
 	return scores
 }
 
-// awardUncontested pays the last live player when everyone else folded or left. The
-// pot is split the way the showdown path splits it: refundUncalled hands back the one
-// slice nobody matched - a live top contributor's excess over the second-highest - and
-// everything else, dead money from folders included, goes to the winner, just as
-// buildSidePots rides it with the last live layer. Refunding each folder their excess
-// over the winner instead would let a player who called and folded take back chips
-// the showdown path would have paid out.
 func awardUncontested(extra *State, winner *game.Player) {
 	refundUncalled(extra)
 	extra.Seats[winner.ID].Chips += extra.Pool
@@ -335,9 +298,6 @@ func awardUncontested(extra *State, winner *game.Player) {
 	extra.Pots = nil
 }
 
-// chipsInPlay is the invariant every betting path must preserve: chips only ever move
-// between a player's stack and the pool, so the two together are constant for the
-// whole hand.
 func chipsInPlay(extra *State) uint {
 	total := extra.Pool
 	for _, seat := range extra.Seats {
@@ -346,21 +306,12 @@ func chipsInPlay(extra *State) uint {
 	return total
 }
 
-// rankPlayers ranks everyone who sat down, with the players who walked out last.
-// Leaving mid-match forfeits the match, so no leaver places above someone who saw
-// it through - but leavers are still ranked against each other on what they won
-// while they were playing, not on who happened to quit first. Players resultLevel
-// cannot separate share a place - two who busted on the same hand are a draw, not
-// places i and i+1 split by whose ID sorts first - but never across the seated and
-// left groups.
 func rankPlayers(state *game.State, extra *State) []game.Standing {
-	level := resultLevel(state, extra)
+	level := stackThenSurvival(extra)
 	seated := placeByResult(slices.Clone(state.Players), level, 1)
 	return append(seated, placeByResult(slices.Clone(state.LeftPlayers), level, len(seated)+1)...)
 }
 
-// placeByResult sorts players by level, the ID as a final tiebreak so a chop renders
-// in a stable sequence, and places them from first on.
 func placeByResult(players []*game.Player, level func(a, b *game.Player) int, first int) []game.Standing {
 	slices.SortFunc(players, func(a, b *game.Player) int {
 		return cmp.Or(level(a, b), cmp.Compare(a.ID, b.ID))
@@ -375,45 +326,12 @@ func placeByResult(players []*game.Player, level func(a, b *game.Player) int, fi
 	return out
 }
 
-// resultLevel compares two players by what they actually did: chips desc, bust-out
-// hand desc, active before folded, hand score desc. Chips lead because a match is
-// decided by the stack a player walks away with; everyone who busted is level on
-// chips, so how long they lasted is what separates them. The hand-level keys only
-// matter for players who finished holding equal stacks. Zero is a genuine draw.
-//
-// Hand score counts only for a hand that was shown down between two players still
-// seated: a pot won face-down was never contested on the cards, and a leaver's hand
-// was never played out, so ranking on either splits a draw by cards nobody showed.
-func resultLevel(state *game.State, extra *State) func(a, b *game.Player) int {
-	scores := handScores(extra, slices.Concat(state.Players, state.LeftPlayers))
-	seated := make(map[string]bool, len(state.Players))
-	for _, p := range state.Players {
-		seated[p.ID] = true
-	}
+func stackThenSurvival(extra *State) func(a, b *game.Player) int {
 	return func(a, b *game.Player) int {
 		sa, sb := extra.Seats[a.ID], extra.Seats[b.ID]
-		if c := cmp.Or(
+		return cmp.Or(
 			cmp.Compare(sb.Chips, sa.Chips),
 			cmp.Compare(sb.BustedAtHand, sa.BustedAtHand),
-			compareFolded(sa.Folded, sb.Folded),
-		); c != 0 || sa.Folded {
-			return c
-		}
-		if extra.ReachedShowdown && seated[a.ID] && seated[b.ID] {
-			return cmp.Compare(scores[b.ID], scores[a.ID])
-		}
-		return 0
-	}
-}
-
-// compareFolded ranks a player still in the hand ahead of one who folded.
-func compareFolded(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case a:
-		return 1
-	default:
-		return -1
+		)
 	}
 }

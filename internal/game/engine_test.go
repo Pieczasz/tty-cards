@@ -46,12 +46,10 @@ func (m *MockRules) CheckWinCondition(state *State) bool {
 	return args.Bool(0)
 }
 
-// Standings takes the order a test expects as players, one place each.
 func (m *MockRules) Standings(state *State) []Standing {
 	return inOrder(m.Called(state).Get(0).([]*Player))
 }
 
-// inOrder places players one each, in the order given: a ranking with no draws.
 func inOrder(players []*Player) []Standing {
 	out := make([]Standing, len(players))
 	for i, p := range players {
@@ -60,8 +58,6 @@ func inOrder(players []*Player) []Standing {
 	return out
 }
 
-// dealEach is the deal a test rules set's OnGameStart makes, the rules owning the
-// deal: n each off a fresh shuffled deck.
 func dealEach(state *State, n int) error {
 	state.Deck = deck.New(deck.Standard())
 	state.Deck.Shuffle()
@@ -75,7 +71,6 @@ func dealEach(state *State, n int) error {
 	return nil
 }
 
-// setupMockRules is a MockRules whose OnGameStart deals five each.
 func setupMockRules() *MockRules {
 	m := new(MockRules)
 	m.On("OnGameStart", mock.Anything).Return(nil).Run(func(args mock.Arguments) {
@@ -103,8 +98,6 @@ func TestEngine_Start(t *testing.T) {
 	m.AssertExpectations(t)
 }
 
-// A start that fails reports it. The engine is not reused - the lobby builds a new one
-// per attempt - and its seats are its own, so the caller's players stay undealt.
 func TestEngine_Start_Failures(t *testing.T) {
 	t.Parallel()
 
@@ -116,8 +109,6 @@ func TestEngine_Start_Failures(t *testing.T) {
 		engine.WithState(func(state *State) { assert.Equal(t, Playing, state.Phase) })
 	})
 
-	// A half-started table - Playing, with no Extra and no clock - would take actions
-	// against state the rules never built.
 	t.Run("an OnGameStart error leaves the table Waiting", func(t *testing.T) {
 		t.Parallel()
 		m := new(MockRules)
@@ -135,8 +126,6 @@ func TestEngine_Start_Failures(t *testing.T) {
 		require.Error(t, engine.SubmitAction("p1", MockAction{name: "move"}), "nothing is playable")
 	})
 
-	// A nil seat is a caller's bug. The table refuses to open on it, and nothing that
-	// reads the seats before Start trips over it.
 	t.Run("a nil seat is refused", func(t *testing.T) {
 		t.Parallel()
 		engine := NewEngine(new(MockRules), []*Player{{ID: "p1"}, nil, {ID: "p2"}})
@@ -239,10 +228,6 @@ func TestEngine_RemovePlayer(t *testing.T) {
 	m.AssertExpectations(t)
 }
 
-// leaveAwareRules embeds MockRules and additionally implements
-// game.PlayerLeaveHandler so tests can drive the mid-hand leave path. The two
-// hooks delegate to configurable funcs so each test can inject behavior (e.g., a
-// stale OverrideNextTurn) without touching MockRules' strict expectations.
 type leaveAwareRules struct {
 	*MockRules
 	onLeave      func(state *State, playerID string)
@@ -263,8 +248,6 @@ func (r *leaveAwareRules) AfterPlayerRemoved(state *State, removedIndex int) Lea
 	return r.outcome
 }
 
-// The leave hooks read the Extra OnGameStart writes, so a table that never started,
-// which has none, does not run them.
 func TestEngine_RemovePlayer_BeforeStartRunsNoLeaveHooks(t *testing.T) {
 	t.Parallel()
 	r := &leaveAwareRules{
@@ -280,13 +263,10 @@ func TestEngine_RemovePlayer_BeforeStartRunsNoLeaveHooks(t *testing.T) {
 	engine.WithState(func(s *State) { assert.Len(t, s.Players, 1, "the seat still goes") })
 }
 
-// TestEngine_RemovePlayer_MidTurnOverrideClamped is a regression test for a fixed CRITICAL
-// Regression: a leave handler could set OverrideNextTurn to an index computed against
-// the pre-removal seat count, which is past the end of the shortened Players slice.
 func TestEngine_RemovePlayer_MidTurnOverrideClamped(t *testing.T) {
 	t.Parallel()
 
-	const preRemovalCount = 3 // seats before the leave; stale/out-of-range after.
+	const preRemovalCount = 3
 
 	newEngine := func(t *testing.T) *Engine {
 		t.Helper()
@@ -298,8 +278,6 @@ func TestEngine_RemovePlayer_MidTurnOverrideClamped(t *testing.T) {
 		base.On("ApplyAction", mock.Anything, mock.Anything).Return(nil).Maybe()
 
 		r := &leaveAwareRules{MockRules: base}
-		// Simulate a stale index computed before removal: the pre-removal player
-		// count now points one seat past the end of the two remaining seats.
 		r.afterRemoved = func(state *State, _ int) {
 			state.OverrideNextTurn = new(preRemovalCount)
 		}
@@ -320,8 +298,6 @@ func TestEngine_RemovePlayer_MidTurnOverrideClamped(t *testing.T) {
 		return seated
 	}
 
-	// assertHealthyAfterRemove verifies the clamp + override-consume path: no
-	// panic, a valid seated current player, and that this player can act.
 	assertHealthyAfterRemove := func(t *testing.T, engine *Engine) {
 		t.Helper()
 
@@ -371,8 +347,6 @@ func TestEngine_RemovePlayer_MidTurnOverrideClamped(t *testing.T) {
 	})
 }
 
-// newStartedEngine is a two-seat game in the Playing phase with rules that accept
-// anything, for tests that care about what the engine reports rather than the rules.
 func newStartedEngine(t *testing.T, ids ...string) *Engine {
 	t.Helper()
 	players := make([]*Player, 0, len(ids))
@@ -392,8 +366,6 @@ func newStartedEngine(t *testing.T, ids ...string) *Engine {
 	return engine
 }
 
-// Snapshot is the only thing the views render a table from, so every field it fills needs
-// an assertion: a skipped one shows up as an empty table, not as a crash.
 func TestEngine_Snapshot(t *testing.T) {
 	t.Parallel()
 
@@ -434,9 +406,6 @@ func TestEngine_Snapshot(t *testing.T) {
 		assert.Equal(t, "p2", engine.Snapshot().WinnerName)
 	})
 
-	// The cursor is clamped everywhere it is set, but Snapshot is reached from views
-	// during a leave, so it guards the read as well. Both edges have to hold or the
-	// guard is decoration.
 	t.Run("cursor out of range names nobody", func(t *testing.T) {
 		t.Parallel()
 
@@ -479,9 +448,6 @@ func TestEngine_Snapshot(t *testing.T) {
 	})
 }
 
-// Finalize charges the leavers it finds marked Left, and the rules rank them on
-// what they did - poker on the chips they walked out with - so the engine marks the
-// seats the rules placed rather than placing anyone itself.
 func TestEngine_Standings_MarksThePlayersWhoLeft(t *testing.T) {
 	t.Parallel()
 	stayed := &Player{ID: "p1"}
@@ -501,7 +467,6 @@ func TestEngine_Standings_MarksThePlayersWhoLeft(t *testing.T) {
 	assert.True(t, standings[1].Left)
 }
 
-// An ID that is not seated must match no seat at all.
 func TestEngine_RemovePlayer_UnknownIDIsANoOp(t *testing.T) {
 	t.Parallel()
 	engine := newStartedEngine(t, "p1", "p2", "p3")
@@ -516,8 +481,6 @@ func TestEngine_RemovePlayer_UnknownIDIsANoOp(t *testing.T) {
 	assert.Equal(t, before, engine.CurrentPlayerID(), "and the turn does not move")
 }
 
-// The end of a game has to say who won: the lobby persists the match from this event, and
-// every client is waiting on it to leave the table.
 func TestEngine_GameEndedNamesTheWinner(t *testing.T) {
 	t.Parallel()
 	winner := &Player{ID: "p2"}
@@ -555,8 +518,6 @@ func TestEngine_GameEndedNamesTheWinner(t *testing.T) {
 	assert.Equal(t, EndReasonWin, ended[0].Reason, "and a real win has to be rateable")
 }
 
-// The subscriber cap is 2n (seat + overlapping reconnect) plus headroom for the
-// lobby's ranked-finalize watcher.
 func TestEngine_SubscriberHeadroomAbovePlayerCount(t *testing.T) {
 	t.Parallel()
 	players := []*Player{{ID: "p1"}, {ID: "p2"}}
@@ -572,8 +533,6 @@ func TestEngine_SubscriberHeadroomAbovePlayerCount(t *testing.T) {
 	require.ErrorIs(t, err, broadcaster.ErrAtCapacity, "the cap is 2n plus headroom, not unbounded")
 }
 
-// Close has to close the broadcaster, not just the clock: a subscriber that is never told
-// the engine is gone parks a goroutine for the life of the process.
 func TestEngine_CloseClosesTheBroadcaster(t *testing.T) {
 	t.Parallel()
 	engine := newStartedEngine(t, "p1", "p2")
@@ -584,8 +543,6 @@ func TestEngine_CloseClosesTheBroadcaster(t *testing.T) {
 	assert.ErrorIs(t, err, broadcaster.ErrClosed)
 }
 
-// TestEngine_ConcurrentOperations hammers the engine from many goroutines to prove there is
-// no data race or panic and that the engine finishes in a valid, consistent state.
 func TestEngine_ConcurrentOperations(t *testing.T) {
 	t.Parallel()
 
@@ -610,8 +567,6 @@ func TestEngine_ConcurrentOperations(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	// Action submitters: every seat repeatedly tries to act. Most calls lose the
-	// turn race and error out; that is expected and must never panic.
 	for _, id := range ids {
 		wg.Go(func() {
 			for range 50 {
@@ -620,7 +575,6 @@ func TestEngine_ConcurrentOperations(t *testing.T) {
 		})
 	}
 
-	// Readers: concurrent snapshot / standings / current-player queries.
 	for range 4 {
 		wg.Go(func() {
 			for range 200 {
@@ -631,15 +585,12 @@ func TestEngine_ConcurrentOperations(t *testing.T) {
 		})
 	}
 
-	// Removers: drop a subset of seats concurrently, always leaving at least two
-	// so the game never collapses to a trivial single-player finish here.
 	for _, id := range ids[:playerCount-2] {
 		wg.Go(func() { engine.RemovePlayer(id) })
 	}
 
 	wg.Wait()
 
-	// The engine must remain internally consistent regardless of interleaving.
 	engine.WithState(func(state *State) {
 		assert.GreaterOrEqual(t, len(state.Players), 1)
 		assert.True(t, state.Phase == Playing || state.Phase == Finished,
@@ -650,16 +601,12 @@ func TestEngine_ConcurrentOperations(t *testing.T) {
 	require.NotPanics(t, func() { _ = engine.CurrentPlayerID() })
 }
 
-// Standings outlive the engine lock - finalize reads them on its own goroutine - so
-// they are copies of the seats' identity, not the live seats a leave or a deal still
-// writes.
 func TestEngine_Standings_AreCopiesOfTheSeatsIdentity(t *testing.T) {
 	t.Parallel()
 	var userID uuid.UUID
 	userID[15] = 1
 	seat := &Player{ID: "p1", UserID: userID, Name: "alice", Ratings: map[string]uint32{"g": 1500}}
 
-	// bindRules ranks the live seats in order.
 	engine := NewEngine(bindRules{}, []*Player{seat, {ID: "p2"}})
 	t.Cleanup(engine.Close)
 	require.NoError(t, engine.Start())
@@ -675,9 +622,6 @@ func TestEngine_Standings_AreCopiesOfTheSeatsIdentity(t *testing.T) {
 	assert.Equal(t, Player{ID: "p1", UserID: userID, Name: "alice"}, *got, "identity only: no cards, no ratings")
 }
 
-// drainEvents takes everything already published. Broadcast is synchronous under the
-// engine mutex, so once the call that caused it has returned the events are either in
-// the buffer or were never sent; waiting would only hide a missing one.
 func standingIDs(e *Engine) []string {
 	ids := make([]string, 0)
 	for _, s := range e.Standings() {
@@ -707,9 +651,6 @@ func drainEvents(ch <-chan Event) []Event {
 	}
 }
 
-// ApplyAction is the one rules hook allowed to leave the state half-applied, so its
-// failure has to end the game without publishing the move - and say so, because
-// EndReasonRulesError is what keeps a broken hand off the ladder.
 func TestEngine_SubmitAction_ApplyErrorFinishesTheGame(t *testing.T) {
 	t.Parallel()
 	players := []*Player{{ID: "p1"}, {ID: "p2"}}
@@ -720,7 +661,6 @@ func TestEngine_SubmitAction_ApplyErrorFinishesTheGame(t *testing.T) {
 	ch, err := engine.Subscribe()
 	require.NoError(t, err)
 	require.NoError(t, engine.Start())
-	// Start announces nothing: in production the lobby subscribes only after it.
 	require.Empty(t, drainEvents(ch))
 
 	action := MockAction{name: "Boom"}
@@ -747,16 +687,11 @@ func eventTypes(events []Event) []EventType {
 	return types
 }
 
-// EndReason is the only thing that separates a real result from a table that fell
-// apart, and finalize refuses to rate the latter. Each way out needs its own.
 func TestEngine_GameEndedCarriesItsReason(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		// keepHandOpen is a rules set that holds the hand open for a lone seat, the
-		// way poker does for an all-in leaver. Without one the table forfeits to the
-		// last player and never reaches zero seats.
+		name         string
 		keepHandOpen bool
 		leave        []string
 		want         EndReason
@@ -769,7 +704,6 @@ func TestEngine_GameEndedCarriesItsReason(t *testing.T) {
 			wantWin: "p1",
 		},
 		{
-			// Nobody is left to have won, so the event names no player at all.
 			name:         "a table everybody walked out of is abandoned",
 			keepHandOpen: true,
 			leave:        []string{"p2", "p3", "p1"},
@@ -813,9 +747,6 @@ func TestEngine_GameEndedCarriesItsReason(t *testing.T) {
 	}
 }
 
-// Poker keeps the hand alive when an all-in player leaves: the last seat still has to
-// act on the pot, and LeaveKeepsHandOpen is how the rules say so. Without it the
-// engine would hand them a forfeit win over a pot they had not yet contested.
 func TestEngine_RemovePlayer_KeepsHandOpenKeepsTheLastSeatPlaying(t *testing.T) {
 	t.Parallel()
 
@@ -837,9 +768,6 @@ func TestEngine_RemovePlayer_KeepsHandOpenKeepsTheLastSeatPlaying(t *testing.T) 
 	assert.Equal(t, "p1", engine.CurrentPlayerID())
 }
 
-// OverrideNextTurn only says who acts next. A leave handler that names the lone
-// survivor without keeping the hand open - uno, settling its cursor - must not cost
-// that survivor the forfeit win.
 func TestEngine_RemovePlayer_AnOverrideAloneDoesNotKeepTheHandOpen(t *testing.T) {
 	t.Parallel()
 
@@ -859,8 +787,6 @@ func TestEngine_RemovePlayer_AnOverrideAloneDoesNotKeepTheHandOpen(t *testing.T)
 	assert.Equal(t, EndReasonForfeit, engine.EndReason())
 }
 
-// The winner is settled from the standings, but a rules set that ranks nobody still
-// has to leave somebody named: every view reads WinnerName to draw the end screen.
 func TestEngine_FinishWithoutStandingsFallsBackToASeat(t *testing.T) {
 	t.Parallel()
 
@@ -871,8 +797,6 @@ func TestEngine_FinishWithoutStandingsFallsBackToASeat(t *testing.T) {
 	t.Cleanup(engine.Close)
 	require.NoError(t, engine.Start())
 
-	// A leave-driven finish passes no fallback player, so the first remaining seat is
-	// the only candidate left.
 	engine.RemovePlayer("p2")
 
 	snap := engine.Snapshot()
@@ -913,8 +837,6 @@ func TestEngine_StartRefusesAnEmptyOrClosedTable(t *testing.T) {
 	})
 }
 
-// RemovePlayer is reachable from a view while the table is finishing, and from the
-// lobby for a seat that never got dealt in. Neither may disturb the result.
 func TestEngine_RemovePlayer_OutsideThePlayingPhase(t *testing.T) {
 	t.Parallel()
 
@@ -946,8 +868,6 @@ func TestEngine_RemovePlayer_OutsideThePlayingPhase(t *testing.T) {
 	})
 }
 
-// Frame is read once per keystroke per seated player, so it is the engine's only hot
-// path: everything a view renders has to come out of one lock hold.
 func BenchmarkEngine_Frame(b *testing.B) {
 	players := make([]*Player, 4)
 	for i := range players {
