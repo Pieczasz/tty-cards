@@ -19,10 +19,6 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
-// Each tier's threshold is the session count its cells fit the budget at: 250 at
-// 250x80, 416 at 200x60, 625 at 160x50. Past one the tier drops; it comes back only
-// at 90% of it, so a count hovering at a threshold does not resize every big session
-// back and forth.
 func TestNextTier(t *testing.T) {
 	t.Parallel()
 
@@ -56,9 +52,6 @@ func TestNextTier(t *testing.T) {
 	}
 }
 
-// Tiers nest - each is at least as wide and as tall as the one below - which is what
-// lets a session's held tier bound everything its renderer has ever allocated. And no
-// tier edge may sit just below a layout breakpoint: the full table needs 80x40.
 func TestSizeTiers_NestAndClearTheLayoutBreakpoints(t *testing.T) {
 	t.Parallel()
 	for i := 1; i < len(sizeTiers); i++ {
@@ -76,7 +69,7 @@ func TestSizeBudget_Grant(t *testing.T) {
 	tests := []struct {
 		name      string
 		tier      int
-		extra     int // room for cells above the floor
+		extra     int
 		held      int
 		want      termSize
 		wantSize  termSize
@@ -148,8 +141,6 @@ func TestSizeBudget_Grant(t *testing.T) {
 	}
 }
 
-// The zero budget is the floor for everyone, which is what a sessionRegistry{} in a
-// test gets.
 func TestSizeBudget_ZeroValueGrantsTheFloor(t *testing.T) {
 	t.Parallel()
 	var b sizeBudget
@@ -159,8 +150,6 @@ func TestSizeBudget_ZeroValueGrantsTheFloor(t *testing.T) {
 	assert.Zero(t, held)
 }
 
-// Leaving gives back the cells above the floor the session held, so the next big
-// terminal can have them.
 func TestSizeBudget_LeaveReturnsWhatTheSessionHeld(t *testing.T) {
 	t.Parallel()
 	b := &sizeBudget{cells: cellBudget, extra: 1 << 30}
@@ -182,7 +171,7 @@ func TestSessionSize_Filter(t *testing.T) {
 		start, _ := sz.start(b, termSize{300, 100})
 		require.Equal(t, termSize{250, 80}, start)
 
-		b.tier.Store(1) // the server fills up before the echo arrives
+		b.tier.Store(1)
 		got := sz.filter(tea.WindowSizeMsg{Width: start.w, Height: start.h})
 		assert.Equal(t, tea.WindowSizeMsg{Width: 160, Height: 50}, got)
 		assert.Equal(t, termSize{300, 100}, *sz.wanted.Load(), "the echo replaced the client's request")
@@ -194,7 +183,7 @@ func TestSessionSize_Filter(t *testing.T) {
 		sz := &sessionSize{}
 		start, _ := sz.start(b, termSize{300, 100})
 
-		sz.filter(tea.WindowSizeMsg{Width: 100, Height: 30}) // the client shrank at once
+		sz.filter(tea.WindowSizeMsg{Width: 100, Height: 30})
 		got := sz.filter(tea.WindowSizeMsg{Width: start.w, Height: start.h})
 		assert.Equal(t, tea.WindowSizeMsg{Width: 100, Height: 30}, got,
 			"the echo was taken for a request and the session drew past the client's window")
@@ -205,7 +194,7 @@ func TestSessionSize_Filter(t *testing.T) {
 		b := &sizeBudget{cells: cellBudget, extra: 1 << 30}
 		sz := &sessionSize{}
 		sz.start(b, termSize{80, 24})
-		sz.filter(tea.WindowSizeMsg{Width: 80, Height: 24}) // the echo
+		sz.filter(tea.WindowSizeMsg{Width: 80, Height: 24})
 
 		got := sz.filter(tea.WindowSizeMsg{Width: 4_000_000, Height: 3_000_000})
 		assert.Equal(t, tea.WindowSizeMsg{Width: 250, Height: 80}, got)
@@ -233,8 +222,6 @@ func TestSessionSize_Filter(t *testing.T) {
 		assert.False(t, sz.stale())
 	})
 
-	// ssh -tt with stdin not a terminal asks for 0x0. Granted as asked, the TUI read
-	// it as "no size yet": nothing was drawn, yet every key still acted.
 	t.Run("a pty with no size starts at the default", func(t *testing.T) {
 		t.Parallel()
 		sz := &sessionSize{}
@@ -248,7 +235,7 @@ func TestSessionSize_Filter(t *testing.T) {
 		t.Parallel()
 		sz := &sessionSize{}
 		sz.start(&sizeBudget{}, termSize{100, 30})
-		sz.filter(tea.WindowSizeMsg{Width: 100, Height: 30}) // the echo
+		sz.filter(tea.WindowSizeMsg{Width: 100, Height: 30})
 
 		for _, unknown := range []tea.WindowSizeMsg{{}, {Width: 100}, {Height: 30}} {
 			assert.Nil(t, sz.filter(unknown), "%v blanked the screen", unknown)
@@ -264,7 +251,6 @@ func TestSessionSize_Filter(t *testing.T) {
 	})
 }
 
-// screen is a session's stdout, read while the session writes it.
 type screen struct {
 	mu  sync.Mutex
 	buf strings.Builder
@@ -276,15 +262,12 @@ func (s *screen) Write(p []byte) (int, error) {
 	return s.buf.Write(p)
 }
 
-// visible is what the session drew, without its escape sequences.
 func (s *screen) visible() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return strings.TrimSpace(ansi.Strip(s.buf.String()))
 }
 
-// The whole path for a 0x0 pty-req, as `ssh -tt host < /dev/null` sends: the
-// session has to draw a screen rather than act on keys nobody can see the result of.
 func TestSession_APtyWithNoSizeIsDrawn(t *testing.T) {
 	t.Parallel()
 	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(97), Username: "sizeless"})
@@ -300,7 +283,6 @@ func TestSession_APtyWithNoSizeIsDrawn(t *testing.T) {
 		3*time.Second, 20*time.Millisecond, "a 0x0 terminal got a blank screen")
 }
 
-// grantedSizes is the size every live session was last told, by what it asked for.
 func grantedSizes(reg *sessionRegistry) map[termSize]termSize {
 	out := map[termSize]termSize{}
 	reg.states.Range(func(_, v any) bool {
@@ -326,9 +308,6 @@ func openSession(t *testing.T, addr string, w, h int) (*gossh.Client, *countingD
 	return client, out
 }
 
-// A budget of one top-tier terminal: a second session drops the tier to 160x50, and
-// the big session already running has to be told, or it keeps rendering 250x80 for
-// as long as it stays.
 func TestSession_TierStepDownResizesTheBigSession(t *testing.T) {
 	t.Parallel()
 	reg := newSessionRegistry(sizeTiers[3].cells(), 1<<30)
@@ -346,7 +325,6 @@ func TestSession_TierStepDownResizesTheBigSession(t *testing.T) {
 		5*time.Second, 10*time.Millisecond, "the big session was never shrunk to the new tier")
 	assert.Equal(t, small, grantedSizes(reg)[small])
 
-	// Back to one session: 90% of the budget fits 200x60 but not 250x80.
 	_ = second.Close()
 	require.Eventually(t, func() bool { return grantedSizes(reg)[big] == termSize{200, 60} },
 		5*time.Second, 10*time.Millisecond, "the big session was never grown back")
@@ -359,7 +337,6 @@ func liveHeap() float64 {
 	return float64(m.HeapAlloc) / (1 << 20)
 }
 
-// byteCounter is a program's output that only counts what was written to it.
 type byteCounter struct{ n atomic.Int64 }
 
 func (c *byteCounter) Write(b []byte) (int, error) {
@@ -367,7 +344,6 @@ func (c *byteCounter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// fillModel draws every cell it is given, as a full-screen view does.
 type fillModel struct{ w, h int }
 
 func (fillModel) Init() tea.Cmd { return nil }
@@ -380,13 +356,11 @@ func (m fillModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m fillModel) View() tea.View {
-	v := tea.NewView(strings.TrimSuffix(strings.Repeat(strings.Repeat("x", m.w)+"\n", m.h), "\n"))
+	v := tea.NewView(strings.TrimSuffix(strings.Repeat(strings.Repeat("xo", (m.w+1)/2)[:m.w]+"\n", m.h), "\n"))
 	v.AltScreen = true
 	return v
 }
 
-// rendererHeap runs a program at size, then shrinks it to 120x40 if shrink is set,
-// and returns the heap it holds.
 func rendererHeap(t *testing.T, size termSize, shrink bool) float64 {
 	t.Helper()
 	before := liveHeap()
@@ -395,8 +369,6 @@ func rendererHeap(t *testing.T, size termSize, shrink bool) float64 {
 		tea.WithWindowSize(size.w, size.h), tea.WithFPS(120), tea.WithoutSignals())
 	done := make(chan struct{})
 	go func() { defer close(done); _, _ = p.Run() }()
-	// A frame writes at least one byte per cell, so the byte count says when one has
-	// been drawn: a fixed sleep measured an undrawn program on a loaded runner.
 	drawn := func(bytes int) {
 		require.Eventually(t, func() bool { return out.n.Load() >= int64(bytes) },
 			5*time.Second, 5*time.Millisecond, "the frame was never drawn")
@@ -413,11 +385,6 @@ func rendererHeap(t *testing.T, size termSize, shrink bool) float64 {
 	return held
 }
 
-// extraCellBudget exists because of this: bubbletea reslices its cell buffers on a
-// shrink rather than reallocating them, so a session keeps the memory of the largest
-// size it was ever granted. If this starts failing, bubbletea frees on shrink and the
-// extra budget can go: a tier step-down alone would then bound memory too.
-//
 //nolint:paralleltest // measures the process heap
 func TestRenderer_KeepsItsBuffersAfterAShrink(t *testing.T) {
 	top, floor := sizeTiers[len(sizeTiers)-1], sizeTiers[0]
@@ -429,7 +396,6 @@ func TestRenderer_KeepsItsBuffersAfterAShrink(t *testing.T) {
 	assert.Greater(t, shrunk, atFloor+(atTop-atFloor)/2, "a shrink gave the buffers back")
 }
 
-// staleState is a session granted the top tier on a server now at the floor.
 func staleState(reg *sessionRegistry, p *tea.Program) *sessionState {
 	st := &sessionState{}
 	st.size.budget = &reg.sizes
@@ -440,16 +406,11 @@ func staleState(reg *sessionRegistry, p *tea.Program) *sessionState {
 	return st
 }
 
-// A session whose event loop is stuck - its peer stopped taking output - does not
-// take a nudge. The sweep used to wait on each session in turn, so every session it
-// reached after a stuck one kept a size the tier no longer grants, and every later
-// sweep stopped at the same place.
 func TestRetier_AStuckSessionDoesNotHoldUpTheOthers(t *testing.T) {
 	t.Parallel()
 	reg := newSessionRegistry(cellBudget, extraCellBudget)
 	reg.sizes.tier.Store(0)
 	for i := range 4 {
-		// Never run, so a Send waits until the test ends.
 		stuck := tea.NewProgram(fillModel{}, tea.WithContext(t.Context()), tea.WithInput(nil), tea.WithOutput(io.Discard))
 		reg.states.Store(-1-i, staleState(reg, stuck))
 	}
@@ -476,9 +437,6 @@ func TestRetier_AStuckSessionDoesNotHoldUpTheOthers(t *testing.T) {
 		"the sweep stalled behind a stuck session")
 }
 
-// An extra budget of one step to the top: the second big terminal is held at the
-// floor for want of extra cells. When the first leaves without moving the tier, the
-// cells it frees have to reach the one held back, not wait for it to resize.
 func TestLeaveSizes_FreedExtraCellsReachASessionHeldBack(t *testing.T) {
 	t.Parallel()
 	reg := newSessionRegistry(cellBudget, sizeTiers[3].cells()-sizeTiers[0].cells())
@@ -486,15 +444,13 @@ func TestLeaveSizes_FreedExtraCellsReachASessionHeldBack(t *testing.T) {
 	leaving := &sessionState{}
 	got, _ := leaving.size.start(&reg.sizes, termSize{300, 100})
 	require.Equal(t, termSize{250, 80}, got)
-	leaving.program.Store(tea.NewProgram(fillModel{})) // never run: leaveSizes only asks that it exists
+	leaving.program.Store(tea.NewProgram(fillModel{}))
 	session := &stubSession{}
 	reg.store(session, leaving)
 
 	held := &sessionState{}
 	got, _ = held.size.start(&reg.sizes, termSize{260, 90})
 	require.Equal(t, sizeTiers[0], got, "the second session should be held at the floor")
-	// The start size comes back once as bubbletea's first resize, which regrants:
-	// the leave has to come after it, or that regrant takes the freed cells itself.
 	echoed := make(chan struct{})
 	var once sync.Once
 	p := tea.NewProgram(fillModel{}, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutSignals(),

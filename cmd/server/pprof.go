@@ -2,9 +2,6 @@
 
 package main
 
-// A profiling build (go build -tags pprof ./cmd/server) serves net/http/pprof on
-// loopback, for profiling under cmd/loadtest. The production image never builds it.
-
 import (
 	"log/slog"
 	"net/http"

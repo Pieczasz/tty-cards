@@ -17,11 +17,6 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
-// A SIGTERM or SIGINT is the process drain's to act on: Shutdown stops accepting and
-// the tables play on through the window. A session program with bubbletea's own
-// signal handler quit on the signal itself, so every session ended the instant it
-// arrived and the drain had nobody left to drain.
-//
 //nolint:paralleltest // raises real signals at the test process
 func TestNewServer_ASignalLeavesTheSessionsToTheDrain(t *testing.T) {
 	// Registered first, or the signal takes the test binary down with it.
@@ -44,7 +39,6 @@ func TestNewServer_ASignalLeavesTheSessionsToTheDrain(t *testing.T) {
 		_ = s.Wait()
 		close(ended)
 	}()
-	// bubbletea installs its handlers before it draws the first frame.
 	require.Eventually(t, func() bool { return tracker.Count() == 1 && out.n.Load() > 0 },
 		5*time.Second, 10*time.Millisecond, "the session never drew its first frame")
 

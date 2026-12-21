@@ -32,17 +32,14 @@ import (
 )
 
 type fakeServer struct {
-	serveErr    chan error
-	shutdownErr error
-	closeErr    error
-	waitErr     error
-	endErr      error
-	closed      bool
-	closeOnce   sync.Once
-	// stops is the order the drain called Shutdown, EndSessions, Close and
-	// WaitSessions in.
-	stops []string
-	// duringShutdown runs inside Shutdown: what a live session does in the window.
+	serveErr       chan error
+	shutdownErr    error
+	closeErr       error
+	waitErr        error
+	endErr         error
+	closed         bool
+	closeOnce      sync.Once
+	stops          []string
 	duringShutdown func()
 }
 
@@ -65,8 +62,6 @@ func (f *fakeServer) Close() error {
 	return f.closeErr
 }
 
-// EndSessions records an unbounded call apart: a wedged session would hold it, and
-// with it the whole drain, forever.
 func (f *fakeServer) EndSessions(ctx context.Context) error {
 	if _, ok := ctx.Deadline(); !ok {
 		f.stops = append(f.stops, "end sessions without a deadline")
@@ -81,7 +76,6 @@ func (f *fakeServer) WaitSessions(context.Context) error {
 	return f.waitErr
 }
 
-// errOnce is a Serve that returns the given error immediately, once.
 func errOnce(err error) chan error {
 	ch := make(chan error, 1)
 	ch <- err
@@ -118,15 +112,6 @@ func TestServe_AcceptLoopFailureIsReturned(t *testing.T) {
 	assert.Contains(t, err.Error(), "accept loop failed")
 }
 
-// Sessions outliving the drain window is what a card game does, so it must not stop
-// the shutdown: the listener and the connections have to be let go either way. The
-// sessions left are ended before Close, while their connections can still carry
-// the restart notice and the terminal restore, and a wedged one is not waited on. Close
-// does not wait for the session handlers it ends, so the wait for their teardown -
-// which the finalizer drain after this depends on - comes after it, every time. New
-// games stop before the graceful window, but the lobby hears of the shutdown only
-// after it: a ranked match that ends by play inside it is still rated, and only what
-// Close tears down is not.
 func TestDrainServer_ClosesOnEveryPath(t *testing.T) {
 	t.Parallel()
 
@@ -159,9 +144,6 @@ func TestDrainServer_ClosesOnEveryPath(t *testing.T) {
 	}
 }
 
-// The drain window lets tables already in play finish, but a table that readies up
-// inside it would only be torn down by Close and recorded unrated, so no new game
-// may start once the drain has begun.
 func TestDrainServer_NoGameStartsInTheWindow(t *testing.T) {
 	t.Parallel()
 	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry())
@@ -190,8 +172,6 @@ func TestServe_UnexpectedCleanStopIsReturned(t *testing.T) {
 	assert.Contains(t, err.Error(), "unexpectedly")
 }
 
-// A stats api that cannot bind used to be a log line nobody reads and a website whose
-// numbers quietly stopped moving.
 func TestServe_StatsAPIFailureStopsTheServer(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("bind: address already in use")
@@ -217,9 +197,6 @@ func TestServe_StatsAPIFailureStopsTheServer(t *testing.T) {
 	}
 }
 
-// The signal channel belongs to run, which keeps it armed for the whole shutdown
-// drain; serve only reads it. Handing serve a nil channel (the other tests) must not
-// change that, and a signal on it must end the accept loop cleanly.
 func TestServe_SignalDrainsAndReturnsCleanly(t *testing.T) {
 	t.Parallel()
 	signals := make(chan os.Signal, 1)
@@ -250,8 +227,6 @@ func TestServe_SignalDrainsAndReturnsCleanly(t *testing.T) {
 	}
 }
 
-// "%s:%d" turned SERVER_HOST=:: into ":::6969", which no listener accepts, so an
-// IPv6 literal host could never bind.
 func TestServe_ListensOnAnIPv6LiteralHost(t *testing.T) {
 	t.Parallel()
 	probe, err := net.Listen("tcp", "[::1]:0")
@@ -280,8 +255,6 @@ func TestServe_ListenFailureIsReturned(t *testing.T) {
 	require.ErrorContains(t, err, "create tcp listener")
 }
 
-// A trusted-network policy that cannot be built must stop the boot: falling back to
-// a listener without one would honor a PROXY header from any peer.
 func TestServe_UnbuildableProxyPolicyRefusesToStart(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig()
@@ -316,7 +289,7 @@ func TestHealthcheck(t *testing.T) {
 			_, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
 			require.NoError(t, err)
 			if tt.noServe {
-				srv.Close() // the port is now free, so the dial fails rather than hangs
+				srv.Close()
 			}
 			t.Setenv("API_PORT", cmp.Or(tt.port, port))
 
@@ -325,10 +298,6 @@ func TestHealthcheck(t *testing.T) {
 	}
 }
 
-// The drain is what stands between a finished ranked match and losing it: the happy
-// path must not burn a window, a slow write gets exactly one more, and giving up has
-// to be loud enough to alert on.
-//
 //nolint:paralleltest // captures the slog default
 func TestWaitForFinalizers(t *testing.T) {
 	tests := []struct {
@@ -362,7 +331,6 @@ func TestWaitForFinalizers(t *testing.T) {
 	}
 }
 
-// captureLogs points the slog default at a JSON buffer for the rest of the test.
 func captureLogs(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	previous := slog.Default()
@@ -372,10 +340,6 @@ func captureLogs(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-// The level comes from configuration and the OTLP sink has no level of its own, so
-// the gate has to hold for it too - including on a logger derived with With or
-// WithGroup, which is how most call sites get theirs.
-//
 //nolint:paralleltest // mutates the slog default
 func TestInstallLogging_LevelGatesBothSinks(t *testing.T) {
 	previous := slog.Default()
@@ -407,8 +371,6 @@ func (lobbyCounts) Stats() (int, int) { return 0, 0 }
 
 type emptyUsers struct{ db.UserRepository }
 
-// A miswired stats api used to serve zeros for as long as it ran; now it refuses to
-// start, and run returns before anything binds.
 func TestStartStatsAPI_RefusesAMissingDependency(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{ServerHost: "127.0.0.1", APIRequestsPerMinute: 1}
@@ -417,8 +379,6 @@ func TestStartStatsAPI_RefusesAMissingDependency(t *testing.T) {
 	require.ErrorIs(t, err, httpapi.ErrMissingDeps)
 }
 
-// The stats api runs on its own goroutine, and a bind failure there used to be a log
-// line nobody reads. This pins the whole small lifecycle: it binds, it answers, it stops.
 func TestStartStatsAPI_ServesAndStops(t *testing.T) {
 	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -453,8 +413,6 @@ func TestStartStatsAPI_ServesAndStops(t *testing.T) {
 	}
 }
 
-// A port already in use must refuse the boot before the ssh listener opens, not come
-// back later on the error channel after players could already connect.
 func TestStartStatsAPI_BindFailureIsReturned(t *testing.T) {
 	t.Parallel()
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
@@ -469,13 +427,8 @@ func TestStartStatsAPI_BindFailureIsReturned(t *testing.T) {
 	require.ErrorContains(t, err, "stats api listen")
 }
 
-// TestDrainBudgetFitsStopGracePeriod pins the drain arithmetic: the windows run one
-// after another, so raising any one of them, or adding one, must still leave room
-// under compose's SIGKILL for the db close and the last log writes.
 func TestDrainBudgetFitsStopGracePeriod(t *testing.T) {
 	t.Parallel()
-	// stopGracePeriod mirrors the backend's stop_grace_period in compose.yaml; CI's
-	// compose job fails when the two differ.
 	const stopGracePeriod = 80 * time.Second
 	const headroom = 3 * time.Second
 	drain := sshDrainTimeout + sessionDrainTimeout + apiDrainTimeout + 2*finalizeDrainTimeout + otelDrainTimeout

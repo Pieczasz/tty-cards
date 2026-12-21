@@ -2,9 +2,11 @@ package ssh
 
 import (
 	"context"
-	"errors"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"uuid"
 
@@ -20,7 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// release is ReleaseWith with nothing to do under the lock.
 func release(tracker *SessionTracker, userID uuid.UUID, gen uint64) bool {
 	return tracker.ReleaseWith(userID, gen, func() {})
 }
@@ -29,10 +30,6 @@ type recordingCloser struct{ closed *bool }
 
 func (c recordingCloser) Close() { *c.closed = true }
 
-// charm ssh hands one Context per TCP connection to every channel opened on it, so
-// session state kept there is shared by sessions that must not see each other: a
-// rejected second channel's teardown used to close the first channel's model and
-// hand back its tracker slot.
 func TestSessionState_IsPerChannelNotPerConnection(t *testing.T) {
 	t.Parallel()
 
@@ -43,7 +40,6 @@ func TestSessionState_IsPerChannelNotPerConnection(t *testing.T) {
 	deps := Deps{LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry()), Tracker: tracker}
 	reg := &sessionRegistry{}
 
-	// Both channels of one connection, so they would share an ssh.Context.
 	accepted := &stubSession{}
 	rejected := &stubSession{}
 
@@ -62,9 +58,6 @@ func TestSessionState_IsPerChannelNotPerConnection(t *testing.T) {
 	assert.Equal(t, 1, tracker.Count(), "and freed the accepted channel's session slot")
 }
 
-// releaseSession must give up the lobby seat before the tracker slot when the
-// session still owns its generation. A displaced reconnect must not tear down the
-// seat the replacement is about to resume.
 func TestReleaseSession_GivesUpTheSeatBeforeTheSlot(t *testing.T) {
 	t.Parallel()
 
@@ -84,8 +77,6 @@ func TestReleaseSession_GivesUpTheSeatBeforeTheSlot(t *testing.T) {
 	deps := Deps{LobbyManager: manager, Tracker: tracker}
 	reg := &sessionRegistry{}
 
-	// The reconnect displaces the zombie session before teardown runs, so
-	// releaseSession sees a stale generation and leaves the seat alone.
 	reconnected := make(chan struct{})
 	displaced := make(chan struct{})
 	reconnect := func() {
@@ -103,7 +94,7 @@ func TestReleaseSession_GivesUpTheSeatBeforeTheSlot(t *testing.T) {
 	}
 
 	srv := &ssh.Server{
-		Handler: sessionLifecycle(deps, reg)(func(s ssh.Session) {
+		Handler: sessionLifecycle(deps, reg, unlimitedStarts())(func(s ssh.Session) {
 			st, ok := reg.load(s)
 			require.True(t, ok)
 			st.player = lobby.NewPlayer(guest)
@@ -119,15 +110,12 @@ func TestReleaseSession_GivesUpTheSeatBeforeTheSlot(t *testing.T) {
 	assert.Equal(t, table, manager.FindLobbyByPlayer(guestPlayer), "and the index disagrees with the roster")
 }
 
-// charm ssh runs each session handler on a goroutine its Shutdown and Close never
-// wait for, so a teardown still giving up its seat would race the finalizer drain
-// that is meant to come after it.
 func TestWaitSessions_HoldsWhileAHandlerIsTearingDown(t *testing.T) {
 	t.Parallel()
 	reg := &sessionRegistry{}
 	server := &Server{sessions: reg}
 	entered, finish := make(chan struct{}), make(chan struct{})
-	srv := &ssh.Server{Handler: sessionLifecycle(Deps{}, reg)(func(ssh.Session) {
+	srv := &ssh.Server{Handler: sessionLifecycle(Deps{}, reg, unlimitedStarts())(func(ssh.Session) {
 		close(entered)
 		<-finish
 	})}
@@ -149,15 +137,13 @@ func TestWaitSessions_HoldsWhileAHandlerIsTearingDown(t *testing.T) {
 	<-done
 }
 
-// A handler charm ssh started just before Close can reach the lifecycle after the
-// drain stopped counting. Run untracked, its teardown would race the drain again.
 func TestWaitSessions_ASessionArrivingDuringTheDrainIsRefused(t *testing.T) {
 	t.Parallel()
 	reg := &sessionRegistry{}
 	require.NoError(t, (&Server{sessions: reg}).WaitSessions(t.Context()))
 
 	var ran atomic.Bool
-	srv := &ssh.Server{Handler: sessionLifecycle(Deps{}, reg)(func(ssh.Session) { ran.Store(true) })}
+	srv := &ssh.Server{Handler: sessionLifecycle(Deps{}, reg, unlimitedStarts())(func(ssh.Session) { ran.Store(true) })}
 	out, _ := testsession.New(t, srv, nil).CombinedOutput("")
 
 	assert.False(t, ran.Load(), "a session started after the drain began")
@@ -174,8 +160,6 @@ func TestSessionTracker_RefusesBeyondCapacityWithDistinctError(t *testing.T) {
 	_, err = tracker.Connect(testutil.UID(3), nil, nil)
 	require.ErrorIs(t, err, errServerFull)
 
-	// A second session for an already-connected account displaces rather than
-	// failing: half-open TCP otherwise blocks the mid-game reconnect grace.
 	gen1, err := tracker.Connect(testutil.UID(1), nil, nil)
 	require.NoError(t, err)
 	gen2, err := tracker.Connect(testutil.UID(1), nil, nil)
@@ -207,9 +191,6 @@ func TestSessionTracker_ReleaseWithFreesTheSlotWhenTheTeardownPanics(t *testing.
 	assert.Equal(t, 1, tracker.Count())
 }
 
-// ReleaseWith is what orders an old session's teardown before a reconnect: while
-// the teardown's DisconnectPlayer runs, the reconnect's Connect has to wait, or it
-// resumes a seat the teardown then puts on a grace timer.
 func TestSessionTracker_ReleaseWithHoldsOffTheReconnect(t *testing.T) {
 	t.Parallel()
 	tracker := NewSessionTracker(0)
@@ -244,9 +225,6 @@ func TestSessionTracker_ReleaseWithHoldsOffTheReconnect(t *testing.T) {
 	assert.False(t, ran, "and ran its teardown against the live session's seat")
 }
 
-// The teardown ReleaseWith holds the account's lock across goes all the way down to a
-// table's engine. Only that account's reconnect has to wait for it: under one lock
-// for every account, any slow disconnect stalled every login on the server.
 func TestSessionTracker_ATeardownDoesNotHoldOffOtherAccounts(t *testing.T) {
 	t.Parallel()
 	tracker := NewSessionTracker(0)
@@ -277,8 +255,6 @@ func TestSessionTracker_ATeardownDoesNotHoldOffOtherAccounts(t *testing.T) {
 	assert.Equal(t, 1, tracker.Count())
 }
 
-// An entry outlives its session only while someone is waiting on it, or a server
-// that has seen every account once would keep one per account forever.
 func TestSessionTracker_ForgetsAnAccountOnceItsSessionEnds(t *testing.T) {
 	t.Parallel()
 	tracker := NewSessionTracker(1)
@@ -293,9 +269,6 @@ func TestSessionTracker_ForgetsAnAccountOnceItsSessionEnds(t *testing.T) {
 	assert.Empty(t, tracker.accounts, "a released or refused account kept its entry")
 }
 
-// Count is what the public stats API reads on every poll. ReleaseWith holds the
-// account's lock across a teardown that goes all the way down to a table's engine,
-// so a Count that waited on it left /v1/stats behind the slowest disconnect.
 func TestSessionTracker_CountDoesNotWaitForATeardown(t *testing.T) {
 	t.Parallel()
 	tracker := NewSessionTracker(0)
@@ -325,7 +298,6 @@ func TestSessionTracker_CountDoesNotWaitForATeardown(t *testing.T) {
 	assert.Equal(t, 1, tracker.Count())
 }
 
-// panicModel panics from whichever method the test asks for.
 type panicModel struct{ on string }
 
 func (m panicModel) Init() tea.Cmd {
@@ -349,9 +321,6 @@ func (m panicModel) View() tea.View {
 	return tea.NewView("")
 }
 
-// A TUI panic has to be reported against the session's own span before it leaves
-// our code: bubbletea's recover is what keeps it off the process, but it knows
-// nothing about the span, the metric or the trace.
 func TestReportingModel_RecordsPanicsAndLetsThemUnwind(t *testing.T) {
 	t.Parallel()
 
@@ -381,7 +350,6 @@ func TestReportingModel_RecordsPanicsAndLetsThemUnwind(t *testing.T) {
 	}
 }
 
-// A model that does not panic must pass its command and view through untouched.
 func TestReportingModel_PassesThroughWhenNothingPanics(t *testing.T) {
 	t.Parallel()
 
@@ -397,7 +365,6 @@ func TestReportingModel_PassesThroughWhenNothingPanics(t *testing.T) {
 	assert.IsType(t, reportingModel{}, got, "the wrapper survives an update")
 }
 
-// countingCloser stands in for the displaced session's connection.
 type countingCloser struct {
 	closed atomic.Int32
 	err    error
@@ -408,30 +375,139 @@ func (c *countingCloser) Close() error {
 	return c.err
 }
 
-// "Displaces" has to mean the old session is hung up on, not merely forgotten. A
-// tracker that only reassigns the generation leaves the zombie running its TUI and
-// holding a lobby subscription until its TCP dies, so one keypair can hold as many
-// live sessions as it opens while Count reports one.
-func TestSessionTracker_ConnectClosesTheDisplacedSession(t *testing.T) {
+type recordingDisplaceable struct {
+	mu    sync.Mutex
+	calls []bool
+}
+
+func (d *recordingDisplaceable) Displace(withConnection bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calls = append(d.calls, withConnection)
+}
+
+func (d *recordingDisplaceable) displacements() []bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.calls)
+}
+
+func TestSessionTracker_ConnectDisplacesTheOldSession(t *testing.T) {
 	t.Parallel()
 	tracker := NewSessionTracker(1)
-	first := &countingCloser{}
+	connA, connB := &countingCloser{}, &countingCloser{}
+	first, second, third := &recordingDisplaceable{}, &recordingDisplaceable{}, &recordingDisplaceable{}
 
-	gen1, err := tracker.Connect(testutil.UID(7), first, nil)
+	gen1, err := tracker.Connect(testutil.UID(7), connA, first)
 	require.NoError(t, err)
-	assert.Zero(t, first.closed.Load(), "nothing is displaced yet")
+	assert.Empty(t, first.displacements(), "nothing is displaced yet")
 
-	second := &countingCloser{err: errors.New("already gone")}
-	gen2, err := tracker.Connect(testutil.UID(7), second, nil)
+	gen2, err := tracker.Connect(testutil.UID(7), connB, second)
 	require.NoError(t, err)
-
 	assert.NotEqual(t, gen1, gen2)
-	assert.Equal(t, int32(1), first.closed.Load(), "the displaced session is closed exactly once")
-	assert.Zero(t, second.closed.Load(), "the live session is left alone")
+	assert.Equal(t, []bool{true}, first.displacements(), "a login on another connection ends the old one's too")
+	assert.Empty(t, second.displacements(), "the live session is left alone")
+
+	gen3, err := tracker.Connect(testutil.UID(7), connB, third)
+	require.NoError(t, err)
+	assert.Equal(t, []bool{false}, second.displacements(), "the shared connection carries the replacement")
+	assert.Equal(t, []bool{true}, first.displacements(), "a session is displaced once")
+	assert.Zero(t, connA.closed.Load()+connB.closed.Load(), "the session closes its own connection, once its terminal is restored")
 	assert.Equal(t, 1, tracker.Count(), "displacement does not grow the count")
 
-	// A Close error is the peer already being gone, which is the common case here and
-	// must not stop the new session from being tracked.
 	assert.False(t, release(tracker, testutil.UID(7), gen1), "the displaced generation frees nothing")
-	assert.True(t, release(tracker, testutil.UID(7), gen2))
+	assert.False(t, release(tracker, testutil.UID(7), gen2), "the displaced generation frees nothing")
+	assert.True(t, release(tracker, testutil.UID(7), gen3))
+}
+
+func TestDisplacement_HangsUpOnceAndOnlyItsOwnConnection(t *testing.T) {
+	t.Parallel()
+	for _, withConn := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			sess, conn := &countingCloser{}, &countingCloser{}
+			ended := 0
+			d := &displacement{session: sess, conn: conn, endRun: func() { ended++ }}
+
+			d.Displace(withConn)
+			assert.Equal(t, 1, ended, "the program is told to end at once")
+			assert.Zero(t, sess.closed.Load(), "the channel stays open for the terminal's restore")
+
+			d.hangUp()
+			d.hangUp()
+			time.Sleep(displacedCloseAfter)
+			synctest.Wait()
+
+			assert.Equal(t, int32(1), sess.closed.Load(), "the session is closed exactly once")
+			want := int32(0)
+			if withConn {
+				want = 1
+			}
+			assert.Equal(t, want, conn.closed.Load(), "withConnection=%v", withConn)
+		})
+	}
+}
+
+func TestDisplacement_AWedgedProgramIsHungUpOnAfterTheBound(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		sess, conn := &countingCloser{}, &countingCloser{}
+		d := &displacement{session: sess, conn: conn, endRun: func() {}}
+
+		d.Displace(true)
+		time.Sleep(displacedCloseAfter - time.Millisecond)
+		synctest.Wait()
+		assert.Zero(t, sess.closed.Load())
+
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		assert.Equal(t, int32(1), sess.closed.Load())
+		assert.Equal(t, int32(1), conn.closed.Load())
+	})
+}
+
+func TestSessionTracker_WhileLiveRunsOnlyForTheLiveGeneration(t *testing.T) {
+	t.Parallel()
+	tracker := NewSessionTracker(0)
+	userID := testutil.UID(61)
+	displaced, err := tracker.Connect(userID, nil, nil)
+	require.NoError(t, err)
+	live, err := tracker.Connect(userID, nil, nil)
+	require.NoError(t, err)
+
+	ran := 0
+	assert.False(t, tracker.whileLive(userID, displaced, func() { ran++ }))
+	assert.Zero(t, ran, "a displaced session acted on the seat its replacement holds")
+	assert.False(t, tracker.whileLive(testutil.UID(62), live, func() { ran++ }))
+	assert.True(t, tracker.whileLive(userID, live, func() { ran++ }))
+	assert.Equal(t, 1, ran)
+	assert.Equal(t, 1, tracker.Count(), "running under the slot gave it up")
+	assert.True(t, release(tracker, userID, live))
+}
+
+func TestSessionTracker_WhileLiveHoldsOffTheReconnect(t *testing.T) {
+	t.Parallel()
+	tracker := NewSessionTracker(0)
+	userID := testutil.UID(63)
+	gen, err := tracker.Connect(userID, nil, nil)
+	require.NoError(t, err)
+
+	resuming, resumed := make(chan struct{}), make(chan struct{})
+	go tracker.whileLive(userID, gen, func() {
+		close(resuming)
+		<-resumed
+	})
+	<-resuming
+	reconnected := make(chan struct{})
+	go func() {
+		defer close(reconnected)
+		_, _ = tracker.Connect(userID, nil, nil)
+	}()
+
+	select {
+	case <-reconnected:
+		t.Fatal("a reconnect took the slot while the seat was being resumed")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(resumed)
+	<-reconnected
 }

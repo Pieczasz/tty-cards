@@ -17,31 +17,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-func (reg *sessionRegistry) load(s ssh.Session) (*sessionState, bool) {
-	st, ok := reg.states.Load(s)
-	if !ok {
-		return nil, false
-	}
-	state, ok := st.(*sessionState)
-	return state, ok
-}
-
-func (reg *sessionRegistry) store(s ssh.Session, st *sessionState) {
-	reg.states.Store(s, st)
-}
-
-func (reg *sessionRegistry) delete(s ssh.Session) {
-	reg.states.Delete(s)
-}
-
-// reportPanic records a recovered panic and re-panics so the caller's own frame
-// unwinds; the panic stops at bubbletea, which ends the program without taking the
-// process with it. It must be a direct defer - a recover() one call deeper is nil.
-//
-// The notice goes to the session's stderr channel, not its stdout: bubbletea owns the
-// screen and is about to tear it down. Without it the panic is written to the server's
-// stderr and the client just sees the connection close on a frozen screen - the
-// recoverSession message never runs, because nothing panics out of bubbletea.
 func (reg *sessionRegistry) reportPanic(s ssh.Session) {
 	r := recover()
 	if r == nil {
@@ -60,27 +35,27 @@ func notifySessionPanic(s ssh.Session) {
 	}
 }
 
-// restartNotice is what a session is told when the drain turns it away or ends it.
-const restartNotice = "The server is restarting - please reconnect in a moment."
+const (
+	restartNotice     = "The server is restarting - please reconnect in a moment."
+	sessionRateNotice = "Too many sessions from your network - please try again in a minute."
+)
 
-func sessionLifecycle(deps Deps, reg *sessionRegistry) wish.Middleware {
+func sessionLifecycle(deps Deps, reg *sessionRegistry, starts sessionStarts) wish.Middleware {
 	return func(sh ssh.Handler) ssh.Handler {
 		return func(s ssh.Session) {
-			// First, before anything can refuse the session: from here to the end of
-			// the channel's request stream, a resize must never wait.
+			// First, before anything can refuse the session: an unread resize wedges the connection.
 			s = takeWindowChanges(s)
-			// A handler charm ssh started just before Close can get here after the
-			// drain stopped counting; it refuses itself rather than run untracked.
 			release, ok := reg.live.Enter()
 			if !ok {
-				// Before any span: this session is never started, only counted.
 				observability.SSHSession(s.Context(), "rejected_draining")
 				wish.Fatalln(s, restartNotice)
 				return
 			}
-			// Registered first, so it runs last: the drain is over only once the
-			// whole teardown below has run.
 			defer release()
+			if !starts.allow(s) {
+				wish.Fatalln(s, sessionRateNotice)
+				return
+			}
 			st := reg.startSession(s)
 			defer reg.finishSession(s, st)
 			defer reg.recoverSession(s)
@@ -93,7 +68,6 @@ func sessionLifecycle(deps Deps, reg *sessionRegistry) wish.Middleware {
 	}
 }
 
-// resizingSession is a session whose window changes come from takeWindowChanges.
 type resizingSession struct {
 	ssh.Session
 	winch <-chan ssh.Window
@@ -104,37 +78,25 @@ func (s *resizingSession) Pty() (ssh.Pty, <-chan ssh.Window, bool) {
 	return pty, s.winch, ok
 }
 
-// takeWindowChanges takes the session's window changes off charm ssh as they arrive
-// and keeps only the latest for whoever reads them. charm ssh hands each one over
-// with a blocking send on a one-slot channel, from the goroutine reading the
-// channel's requests. Its only reader, wish's bubbletea middleware, reads only while
-// a program runs, and only as fast as that program's event loop takes messages - and
-// the loop stops when the peer stops taking output. A refused session, one whose
-// program ended, or one whose loop is stuck then stops its request stream at the
-// second resize, the connection's request mux backs up behind it, and the connection
-// is never read again: closing it ends nothing, so the session keeps its tracker
-// slot and its listener slot until a restart.
-//
-// The goroutine ends when charm ssh closes the channel, which it does when the
-// request stream ends. The latest-size channel is never closed: wish reads it in a
-// loop, and a closed one would hand it zero sizes forever.
 func takeWindowChanges(s ssh.Session) ssh.Session {
 	_, in, _ := s.Pty()
-	if in == nil { // no pty-req, so charm ssh refuses every resize itself
+	if in == nil {
 		return s
 	}
+	// Never closed: steerProgram selects on it, and a closed channel would feed it zero sizes forever.
 	latest := make(chan ssh.Window, 1)
-	go func() {
-		for w := range in {
-			// The only sender, so once the stale size is gone there is room.
-			select {
-			case <-latest:
-			default:
-			}
-			latest <- w
-		}
-	}()
+	go keepLatest(in, latest)
 	return &resizingSession{Session: s, winch: latest}
+}
+
+func keepLatest(in <-chan ssh.Window, latest chan ssh.Window) {
+	for w := range in {
+		select {
+		case <-latest:
+		default:
+		}
+		latest <- w
+	}
 }
 
 func (reg *sessionRegistry) startSession(s ssh.Session) *sessionState {
@@ -143,15 +105,16 @@ func (reg *sessionRegistry) startSession(s ssh.Session) *sessionState {
 	//nolint:spancheck // the span outlives this function: finishSession ends it; live.Done runs after that
 	ctx, span := tracer.Start(s.Context(), "ssh.session",
 		trace.WithAttributes(
-			// No client address here: the span also carries the username once the
-			// player is known, and joining the two is exactly the record a trace store
-			// should not hold for 48 hours. Abuse investigation has the warn-level logs.
+			// No client address: the span gains the username later, and a trace store must not hold the two together.
 			attribute.String("client_version", s.Context().ClientVersion()),
 			attribute.Int("terminal.width", pty.Window.Width),
 			attribute.Int("terminal.height", pty.Window.Height),
 		))
 
-	st := &sessionState{traceCtx: ctx, span: span, started: time.Now()}
+	st := &sessionState{
+		traceCtx: ctx, span: span, started: time.Now(),
+		messages: newTokenBucket(terminalMessagesPerSecond, terminalMessageBurst),
+	}
 	reg.store(s, st)
 
 	slog.InfoContext(ctx, "ssh session connected",
@@ -163,21 +126,11 @@ func (reg *sessionRegistry) startSession(s ssh.Session) *sessionState {
 
 func (reg *sessionRegistry) finishSession(s ssh.Session, st *sessionState) {
 	defer reg.delete(s)
-	// Nothing else cancels run once the session is over.
 	if st.endRun != nil {
 		defer st.endRun()
 	}
 
-	outcome := st.outcome
-	switch {
-	case st.panicked:
-		outcome = "panic"
-	case st.input != nil && st.input.tripped.Load():
-		outcome = "input_limit"
-	case outcome == "":
-		outcome = "normal"
-	}
-	elapsed := time.Since(st.started)
+	outcome, elapsed := st.endedAs(), time.Since(st.started)
 
 	observability.SSHSessionEnded(st.traceCtx, elapsed, outcome)
 	slog.InfoContext(st.traceCtx, "ssh session disconnected",
@@ -193,6 +146,18 @@ func (reg *sessionRegistry) finishSession(s ssh.Session, st *sessionState) {
 	st.span.End()
 }
 
+func (st *sessionState) endedAs() string {
+	switch {
+	case st.panicked:
+		return "panic"
+	case st.input != nil && st.input.tripped.Load():
+		return "input_limit"
+	case st.outcome == "":
+		return "normal"
+	}
+	return st.outcome
+}
+
 func (reg *sessionRegistry) recoverSession(s ssh.Session) {
 	r := recover()
 	if r == nil {
@@ -202,9 +167,6 @@ func (reg *sessionRegistry) recoverSession(s ssh.Session) {
 	wish.Fatalf(s, "%s", panicNotice)
 }
 
-// recordSessionPanic puts a recovered panic on the session span, the metric and the
-// log, all against the session's own trace context. It reports only: whether the
-// session can be told about it is the caller's business.
 func (reg *sessionRegistry) recordSessionPanic(s ssh.Session, r any) {
 	err := fmt.Errorf("panic during ssh session: %v", r)
 	var ctx context.Context = s.Context()
@@ -225,10 +187,6 @@ func (reg *sessionRegistry) recordSessionPanic(s ssh.Session, r any) {
 	)
 }
 
-// leaveSizes gives the session's cells back. It runs after the program has ended, so
-// held is no longer the event loop's. A session that held extra cells sweeps even
-// when the tier stays put: another may be held below the tier for want of them, and
-// would otherwise keep its smaller screen until it resized.
 func (reg *sessionRegistry) leaveSizes(s ssh.Session) {
 	st, ok := reg.load(s)
 	if !ok || st.program.Load() == nil {
@@ -245,18 +203,11 @@ func (reg *sessionRegistry) closeSessionModel(s ssh.Session) {
 	}
 }
 
-// releaseSession gives up the seat and the tracker slot as one step under the
-// account's tracker lock. Separately, a reconnect could take the slot and resume the seat in
-// between, and this session's DisconnectPlayer would then arm a grace timer on the
-// seat the replacement is playing. A displaced session (stale generation) touches
-// neither.
 func (reg *sessionRegistry) releaseSession(s ssh.Session, deps Deps) {
 	st, ok := reg.load(s)
 	if !ok || st.player == nil {
 		return
 	}
-	// DisconnectPlayer, not LeaveLobby: a dropped session keeps its mid-game seat
-	// for the grace window, so a reconnect resumes the match instead of forfeiting.
 	deps.Tracker.ReleaseWith(st.player.UserID, st.gen, func() {
 		deps.LobbyManager.DisconnectPlayer(st.traceCtx, st.player)
 	})
