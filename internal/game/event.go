@@ -1,17 +1,13 @@
 package game
 
-// Event is one message on a table's feed. PlayerID names the seat it is about, when
-// there is one: the winner, or the seat that timed out, idled or left.
 type Event struct {
 	Type     EventType
 	PlayerID string
 	Reason   EndReason
 }
 
-// EventType says what happened at the table.
 type EventType uint8
 
-// The events a table publishes.
 const (
 	EventUnknown EventType = iota
 	EventTurnAdvanced
@@ -21,10 +17,8 @@ const (
 	EventPlayerLeft
 )
 
-// EndReason says why a game ended.
 type EndReason uint8
 
-// The reasons a table ends.
 const (
 	EndReasonUnknown EndReason = iota
 	EndReasonWin
@@ -34,7 +28,6 @@ const (
 	EndReasonInterrupted
 )
 
-// String is the reason's stable label, the one metrics and logs carry.
 func (r EndReason) String() string {
 	switch r {
 	case EndReasonWin:
@@ -52,7 +45,6 @@ func (r EndReason) String() string {
 	return "unknown"
 }
 
-// String is the event's stable label for logs.
 func (t EventType) String() string {
 	switch t {
 	case EventTurnAdvanced:

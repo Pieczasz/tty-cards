@@ -13,8 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The seat that plays the fourth card and takes the trick leads the next one: that
-// lead is a new turn and gets the whole clock, not what was left of the last one.
 func TestClock_TrickWinnerLeadsOnAFreshClock(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -23,7 +21,6 @@ func TestClock_TrickWinnerLeadsOnAFreshClock(t *testing.T) {
 		t.Cleanup(engine.Close)
 		require.NoError(t, engine.Start())
 
-		// Past the pass and the opening trick; p4 follows clubs last with the king.
 		king := deck.Card{Rank: deck.King, Suit: deck.Clubs}
 		hands := [][]deck.Card{
 			{{Rank: deck.Five, Suit: deck.Clubs}},

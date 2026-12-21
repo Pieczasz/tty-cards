@@ -7,8 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// State.CurrentTurn is the only cursor there is, so a removal has to reindex it in
-// place: whoever was on turn stays on turn unless they are the one who left.
 func TestEngine_RemovePlayer_ShiftsTheCursor(t *testing.T) {
 	t.Parallel()
 
@@ -52,8 +50,6 @@ func TestEngine_TurnAdvancesForwardAndWraps(t *testing.T) {
 	}
 }
 
-// A cursor pointing at no seat must name nobody rather than panic: views read it
-// while a leave is in flight.
 func TestEngine_CurrentPlayerID_OutOfRangeCursorNamesNobody(t *testing.T) {
 	t.Parallel()
 

@@ -6,8 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// A player names a suit for an Eight or a Wild, so the zero value, the sentinel and
-// anything a client could invent must all be refused.
 func TestIsSuit(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

@@ -8,13 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// applyPanicRules panics in ApplyAction, the hook a player's own move reaches.
 type applyPanicRules struct{ *timeoutRules }
 
 func (*applyPanicRules) ApplyAction(*State, Action) error { panic("rules bug in apply") }
 
-// standingsPanicRules panics in TimeoutAction and again in Standings: the recovery
-// must not ask the corrupted state who won.
 type standingsPanicRules struct{ *timeoutRules }
 
 func (*standingsPanicRules) TimeoutAction(*State) Action { panic("rules bug in auto-play") }
@@ -31,8 +28,6 @@ func endedEvent(t *testing.T, events []Event) Event {
 	return Event{}
 }
 
-// A panic on the player path unwinds into the ssh session, whose recover leaves the
-// table running with half-applied state. It has to end this table as a rules error.
 func TestEngine_SubmitAction_RulesPanicEndsTheTable(t *testing.T) {
 	t.Parallel()
 	engine := newTimeoutEngine(t, &applyPanicRules{&timeoutRules{safe: namedAction{name: "safe"}}}, "a", "b")
@@ -67,15 +62,11 @@ func TestEngine_TurnTimeout_PanickingStandingsDoesNotEscape(t *testing.T) {
 	assert.Empty(t, standings, "empty standings are what finalize drops as unrecordable")
 }
 
-// leavePanicRules panics in OnPlayerLeave, the hook RemovePlayer reaches.
 type leavePanicRules struct{ *timeoutRules }
 
 func (*leavePanicRules) OnPlayerLeave(*State, string)                { panic("rules bug in leave") }
 func (*leavePanicRules) AfterPlayerRemoved(*State, int) LeaveOutcome { return LeaveSettled }
 
-// The lobby's disconnect-grace timer calls RemovePlayer from a time.AfterFunc
-// goroutine with nothing above it to recover: a rules panic there would take every
-// table down with it.
 func TestEngine_RemovePlayer_RulesPanicEndsTheTable(t *testing.T) {
 	t.Parallel()
 	engine := newTimeoutEngine(t, &leavePanicRules{&timeoutRules{safe: namedAction{name: "safe"}}}, "a", "b", "c")
@@ -94,9 +85,6 @@ func TestEngine_RemovePlayer_RulesPanicEndsTheTable(t *testing.T) {
 	})
 }
 
-// RemoveLobby closes the engine while a leave may still be on its way into the rules.
-// A panic there broadcasts nothing, so the reason the engine keeps is all the lobby's
-// watcher has to finalize with.
 func TestEngine_RemovePlayer_RulesPanicOnAClosedEngineIsRecorded(t *testing.T) {
 	t.Parallel()
 	engine := newTimeoutEngine(t, &leavePanicRules{&timeoutRules{safe: namedAction{name: "safe"}}}, "a", "b", "c")

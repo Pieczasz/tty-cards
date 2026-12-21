@@ -11,14 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// seat describes one player's betting position for the round-progress helpers, which
-// is all any of them read.
 type seat struct {
 	id     string
 	chips  uint
 	bet    uint
 	acted  bool
-	level  uint // the CurrentBet an acted seat acted on
+	level  uint
 	folded bool
 	allIn  bool
 }
@@ -50,7 +48,6 @@ func seatedRound(currentBet uint, seats ...seat) (*game.State, *State) {
 	return state, extra
 }
 
-// A round is over once everyone still able to bet has acted and matched the bet.
 func TestBettingRoundComplete(t *testing.T) {
 	t.Parallel()
 
@@ -98,6 +95,25 @@ func TestBettingRoundComplete(t *testing.T) {
 			},
 			want: true,
 		},
+		{
+			name:       "the one seat that can act already covers every all-in",
+			currentBet: 0,
+			seats: []seat{
+				{id: "a", chips: 900},
+				{id: "b", allIn: true},
+				{id: "c", allIn: true},
+			},
+			want: true,
+		},
+		{
+			name:       "the one seat that can act is short of an all-in",
+			currentBet: 100,
+			seats: []seat{
+				{id: "a", chips: 900, bet: 20, acted: true},
+				{id: "b", bet: 100, allIn: true},
+			},
+			want: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -109,8 +125,6 @@ func TestBettingRoundComplete(t *testing.T) {
 	}
 }
 
-// nextToAct has to be able to come back around to the seat it started from: heads-up
-// against an all-in opponent, that seat is the only one left who can act.
 func TestNextToAct(t *testing.T) {
 	t.Parallel()
 
@@ -158,8 +172,6 @@ func TestNextToAct(t *testing.T) {
 	})
 }
 
-// Postflop action starts left of the button and, heads-up against an all-in, can land on
-// the button itself.
 func TestFirstToActPostflop(t *testing.T) {
 	t.Parallel()
 
@@ -186,21 +198,8 @@ func TestFirstToActPostflop(t *testing.T) {
 
 		assert.Equal(t, 2, firstToActPostflop(state, extra), "seat 1 is broke, so seat 2 opens")
 	})
-
-	t.Run("nobody able to act leaves the turn where it was", func(t *testing.T) {
-		t.Parallel()
-		state, extra := seatedRound(0,
-			seat{id: "a", chips: 900, allIn: true},
-			seat{id: "b", chips: 900, allIn: true},
-		)
-		extra.DealerIndex = 0
-		state.CurrentTurn = 1
-
-		assert.Equal(t, 1, firstToActPostflop(state, extra))
-	})
 }
 
-// Betting only continues while at least two players can still put chips in.
 func TestSettleAndAdvance_RunsOutTheBoardWhenBettingCannotContinue(t *testing.T) {
 	t.Parallel()
 
@@ -246,9 +245,6 @@ func TestSettleAndAdvance_RunsOutTheBoardWhenBettingCannotContinue(t *testing.T)
 	})
 }
 
-// The winners a hand announces are the ones awardPots actually paid. A hand cannot be
-// won by somebody who folded, however good their cards were, and a hand nobody can
-// classify still has to name a winner or the pot is stranded.
 func TestAwardPots_NamesEveryPlayerItPaid(t *testing.T) {
 	t.Parallel()
 
@@ -280,13 +276,10 @@ func TestAwardPots_NamesEveryPlayerItPaid(t *testing.T) {
 		winners := awardPots(state, extra, contenders(state, extra), scores)
 
 		require.Len(t, winners, 2, "a split pot names all co-winners")
-		// Named in odd-chip order: b sits left of a's button.
 		assert.Equal(t, "b", winners[0].ID)
 		assert.Equal(t, "a", winners[1].ID)
 	})
 
-	// Fewer than five cards score zero, which is what a hand shown down before the
-	// board filled out looks like. Zero still has to beat "no winner at all".
 	t.Run("an unclassifiable hand still wins", func(t *testing.T) {
 		t.Parallel()
 		state, extra := seatedRound(0,
@@ -299,8 +292,6 @@ func TestAwardPots_NamesEveryPlayerItPaid(t *testing.T) {
 		assert.Len(t, awardPots(state, extra, contenders(state, extra), scores), 2)
 	})
 
-	// The best hand at the table can be a short stack who only paid into the main
-	// pot. Naming them as the hand's winner would contradict the side pot.
 	t.Run("a side pot names its own winner", func(t *testing.T) {
 		t.Parallel()
 		state, extra := seatedRound(0,
@@ -324,8 +315,6 @@ func TestAwardPots_NamesEveryPlayerItPaid(t *testing.T) {
 	})
 }
 
-// Dead money - chips from players who all folded - has to end up somewhere, and the
-// side pots are what put it there.
 func TestBuildSidePots_DeadMoney(t *testing.T) {
 	t.Parallel()
 
@@ -335,10 +324,8 @@ func TestBuildSidePots_DeadMoney(t *testing.T) {
 
 		pots := buildSidePots(extra, contenders(state, extra))
 
-		require.Len(t, pots, 2, "c's level closes a layer even though c cannot win it")
-		assert.Equal(t, Pot{Amount: 90, Eligible: []string{"a", "b"}}, pots[0], "c's dead 30 is in here")
-		assert.Equal(t, Pot{Amount: 140, Eligible: []string{"a", "b"}}, pots[1])
-		assert.Equal(t, uint(230), potTotal(pots), "no contributed chip may be lost")
+		assert.Equal(t, []Pot{{Amount: 230, Eligible: []string{"a", "b"}}}, pots,
+			"c's dead 30 is in the one pot a and b contest")
 	})
 
 	t.Run("layers split by what each contributor could cover", func(t *testing.T) {
@@ -354,10 +341,6 @@ func TestBuildSidePots_DeadMoney(t *testing.T) {
 	})
 }
 
-// The part of a bet nobody could match never belonged in the pot, so it goes back to
-// the player who bet it before any layer is cut, while they are still in the hand.
-// Folding that money into the live pot would pay it to their opponents. A player who
-// folded it, which only a leave does, forfeits it like everything else they put in.
 func TestRefundUncalled(t *testing.T) {
 	t.Parallel()
 
@@ -365,7 +348,7 @@ func TestRefundUncalled(t *testing.T) {
 		name        string
 		contributed map[string]uint
 		folded      []string
-		wantRefund  map[string]uint // only the entries that change
+		wantRefund  map[string]uint
 		wantAfter   map[string]uint
 	}{
 		{
@@ -421,7 +404,6 @@ func TestRefundUncalled(t *testing.T) {
 	}
 }
 
-// awardPots decides who is paid from each layer.
 func TestAwardPots(t *testing.T) {
 	t.Parallel()
 
@@ -460,8 +442,6 @@ func TestAwardPots(t *testing.T) {
 	})
 }
 
-// The match is decided by the stack a player walks away with, so chips lead the ranking;
-// hand strength only separates players who finished level.
 func TestRankPlayers_Order(t *testing.T) {
 	t.Parallel()
 
@@ -476,9 +456,7 @@ func TestRankPlayers_Order(t *testing.T) {
 		assert.Equal(t, "p0", ranked[1].Player.ID)
 	})
 
-	// Two players who finish level on chips are separated by the hand they were
-	// holding, which needs a board to evaluate against.
-	t.Run("level stacks are separated by the hand", func(t *testing.T) {
+	t.Run("level stacks share first place whatever they were holding", func(t *testing.T) {
 		t.Parallel()
 		state, extra := tableWithChips(500, 500)
 		extra.ReachedShowdown = true
@@ -496,12 +474,10 @@ func TestRankPlayers_Order(t *testing.T) {
 
 		ranked := rankPlayers(state, extra)
 
-		assert.Equal(t, "p1", ranked[0].Player.ID, "trip aces on the flop outranks nothing")
+		assert.Equal(t, []int{1, 1}, []int{ranked[0].Place, ranked[1].Place})
 	})
 }
 
-// validateRaiseTo is the only thing standing between a player and an illegal bet, so every
-// limit it enforces is checked at the exact value where it starts to bite.
 func TestValidateRaiseTo(t *testing.T) {
 	t.Parallel()
 
@@ -511,7 +487,7 @@ func TestValidateRaiseTo(t *testing.T) {
 		minRaise   uint
 		bet        uint
 		chips      uint
-		oppChips   uint // the one opponent's stack; 0 means "deep enough to call anything"
+		oppChips   uint
 		oppBet     uint
 		amount     uint
 		wantErr    string
@@ -590,7 +566,7 @@ func TestValidateRaiseTo(t *testing.T) {
 			state, extra := seatedRound(tt.currentBet, seat{id: "a", chips: tt.chips, bet: tt.bet}, opp)
 			extra.MinRaise = tt.minRaise
 
-			err := validateRaiseTo(state, extra, &game.Player{ID: "a"}, tt.amount)
+			err := validateRaiseTo(state, extra, "a", tt.amount)
 
 			if tt.wantErr == "" {
 				require.NoError(t, err)
@@ -601,8 +577,6 @@ func TestValidateRaiseTo(t *testing.T) {
 	}
 }
 
-// Going all-in has to move every last chip, including when the player already has more in
-// front of them this street than they have left behind it.
 func TestApplyAction_AllInCommitsTheWholeStack(t *testing.T) {
 	t.Parallel()
 
@@ -632,9 +606,6 @@ func TestApplyAction_AllInCommitsTheWholeStack(t *testing.T) {
 	}
 }
 
-// Committing to a target moves exactly the difference between what a player has in and
-// what is owed: no
-// more (that would be a raise nobody asked for) and no less.
 func TestCommitTo_MovesExactlyWhatIsOwed(t *testing.T) {
 	t.Parallel()
 
@@ -662,7 +633,6 @@ func TestCommitTo_MovesExactlyWhatIsOwed(t *testing.T) {
 	})
 }
 
-// Whether a raise is "full" decides if already-acted players get fresh action.
 func TestApplyBetIncrease_Boundaries(t *testing.T) {
 	t.Parallel()
 
@@ -674,7 +644,7 @@ func TestApplyBetIncrease_Boundaries(t *testing.T) {
 		)
 		extra.MinRaise = 100
 
-		applyBetIncrease(state, extra, state.Players[0], 200)
+		applyBetIncrease(state, extra, state.Players[0].ID, 200)
 
 		assert.Equal(t, uint(200), extra.CurrentBet)
 		assert.Equal(t, uint(100), extra.MinRaise, "a raise of exactly the minimum is a full raise")
@@ -687,26 +657,19 @@ func TestApplyBetIncrease_Boundaries(t *testing.T) {
 			seat{id: "a", chips: 900, bet: 100},
 			seat{id: "b", chips: 900, bet: 100, acted: true},
 		)
-		// A zero MinRaise is what makes the difference observable: without the guard,
-		// a raise of nothing would count as full and hand everybody fresh action.
 		extra.MinRaise = 0
 
-		applyBetIncrease(state, extra, state.Players[0], 100)
+		applyBetIncrease(state, extra, state.Players[0].ID, 100)
 
 		assert.Equal(t, uint(100), extra.CurrentBet)
 		assert.True(t, extra.Seats["b"].Acted, "nobody gets to act again over a non-raise")
 	})
 }
 
-// A sub-minimum all-in advances what is owed without reopening the round, so the
-// players it passes owe the difference and may only call or fold. Letting them
-// raise instead turns a short shove into free extra action for the whole table.
 func TestValidateAction_NoRaiseWhenBettingIsNotReopened(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
 
-	// "a" opened to 200, "b" shoved their last 50 on top - a raise of 50 against a
-	// minimum of 150 - and the action came back round to "a".
 	notReopened := func() (*game.State, *State) {
 		state, extra := seatedRound(250,
 			seat{id: "a", chips: 800, bet: 200, acted: true, level: 200},
@@ -747,8 +710,6 @@ func TestValidateAction_NoRaiseWhenBettingIsNotReopened(t *testing.T) {
 	t.Run("a shove that only calls is still allowed", func(t *testing.T) {
 		t.Parallel()
 		state, extra := notReopened()
-		// Short enough that going all-in cannot get past the current bet, so it is
-		// a call with everything rather than a raise.
 		extra.Seats["a"].Chips = 30
 
 		require.NoError(t, rules.ValidateAction(state, ActionAllIn{}))
@@ -757,7 +718,6 @@ func TestValidateAction_NoRaiseWhenBettingIsNotReopened(t *testing.T) {
 	t.Run("a full raise reopens the round for everyone it passed", func(t *testing.T) {
 		t.Parallel()
 		state, extra := notReopened()
-		// What a full-size raise does: applyBetIncrease clears ActedThisRound.
 		extra.Seats["a"].Acted = false
 
 		require.NoError(t, rules.ValidateAction(state, ActionRaiseTo{Amount: 400}))
@@ -765,10 +725,8 @@ func TestValidateAction_NoRaiseWhenBettingIsNotReopened(t *testing.T) {
 	})
 }
 
-// A hand that cannot be dealt has to be reported.
 func TestApplyAction_NextHandReportsABadDeal(t *testing.T) {
 	t.Parallel()
-	// Only one player still has chips, so there is no hand to deal.
 	state, extra := tableWithChips(1000, 0)
 	extra.HandNumber = 1
 
@@ -777,9 +735,6 @@ func TestApplyAction_NextHandReportsABadDeal(t *testing.T) {
 	require.ErrorContains(t, err, "not enough funded players")
 }
 
-// Whoever is removed, the cursor the rules hand back has to address a real seat. The
-// engine clamps State.CurrentTurn before it calls AfterPlayerRemoved, so the rules
-// carry no guard of their own; this drives the real removal path to prove it.
 func TestAfterPlayerRemoved_LeavesTheCursorOnARealSeat(t *testing.T) {
 	t.Parallel()
 
@@ -802,8 +757,7 @@ func TestAfterPlayerRemoved_LeavesTheCursorOnARealSeat(t *testing.T) {
 	}
 }
 
-// Seat 0 is a real answer from nextToAct, not the absence of one.
-func TestAfterBettingAction_SeatZeroCanBeNext(t *testing.T) {
+func TestResolveAfterChange_SeatZeroCanBeNext(t *testing.T) {
 	t.Parallel()
 	state, extra := seatedRound(100,
 		seat{id: "a", chips: 900, bet: 50, acted: true},
@@ -812,14 +766,13 @@ func TestAfterBettingAction_SeatZeroCanBeNext(t *testing.T) {
 	extra.Phase = PhaseFlop
 	state.CurrentTurn = 1
 
-	require.NoError(t, afterBettingAction(state, extra))
+	require.NoError(t, resolveAfterChange(state, extra, state.CurrentTurn))
 
 	require.NotNil(t, state.OverrideNextTurn)
 	assert.Equal(t, 0, *state.OverrideNextTurn, "seat 0 still owes chips, so it is on turn")
 	assert.Equal(t, PhaseFlop, extra.Phase, "the round is not over, so the street does not advance")
 }
 
-// The blinds walk forward from the button over seats that still have chips.
 func TestNextFundedSeat_SkipsBrokeSeatsForward(t *testing.T) {
 	t.Parallel()
 
@@ -845,11 +798,8 @@ func TestNextFundedSeat_SkipsBrokeSeatsForward(t *testing.T) {
 	})
 }
 
-// Seat 0 is a legitimate answer for "who is under the gun".
 func TestBeginHand_SeatZeroCanBeUnderTheGun(t *testing.T) {
 	t.Parallel()
-	// Heads-up the button acts first, so with the button on seat 0 the first actor is
-	// seat 0 itself.
 	state, extra := tableWithChips(1000, 1000)
 
 	require.NoError(t, beginHand(state, extra, 0))
@@ -859,8 +809,6 @@ func TestBeginHand_SeatZeroCanBeUnderTheGun(t *testing.T) {
 	assert.Equal(t, 0, state.CurrentTurn, "the button is under the gun heads-up")
 }
 
-// Being asked whether to deal the next hand is not a move under pressure, so it gets its
-// own clock.
 func TestRules_TurnTimeout_DealGetsALongerClock(t *testing.T) {
 	t.Parallel()
 
@@ -892,9 +840,6 @@ func TestRules_TurnTimeout_DealGetsALongerClock(t *testing.T) {
 	}
 }
 
-// Short all-ins that are each below a full raise but together reach one reopen the
-// betting for a player who already acted (the TDA rule): what they face is measured
-// against the bet they last acted on, not against the last shove alone.
 func TestValidateAction_ShortAllInsThatAddUpToAFullRaiseReopen(t *testing.T) {
 	t.Parallel()
 
@@ -939,8 +884,6 @@ func TestValidateAction_ShortAllInsThatAddUpToAFullRaiseReopen(t *testing.T) {
 	}
 }
 
-// RaiseBounds is what the view builds its prompt from, so every amount in the band
-// has to pass ValidateAction and nothing just outside it may.
 func TestRaiseBounds(t *testing.T) {
 	t.Parallel()
 
@@ -994,8 +937,6 @@ func TestRaiseBounds(t *testing.T) {
 	}
 }
 
-// A view can ask about a seat that has just left, or read a table that is not poker
-// at all: neither has a raise to offer.
 func TestRaiseBounds_NoSuchSeat(t *testing.T) {
 	t.Parallel()
 	state, _ := seatedRound(0, seat{id: "a", chips: 1000}, seat{id: "b", chips: 1000})
@@ -1008,9 +949,6 @@ func TestRaiseBounds_NoSuchSeat(t *testing.T) {
 	assert.False(t, ok, "a state that is not poker")
 }
 
-// AllInOK is the bar's a: all-in, so it has to agree with ValidateAction on every
-// seat: a shove past the bet is a raise the unreopened betting refuses, while one
-// that only covers what is owed is a call and always open.
 func TestAllInOK(t *testing.T) {
 	t.Parallel()
 

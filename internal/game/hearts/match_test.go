@@ -19,12 +19,11 @@ func TestTrickWinner_HighestOfLedSuit(t *testing.T) {
 	extra.TrickLeader = 0
 	extra.TrickCards = map[string]deck.Card{
 		"p1": {Rank: deck.Five, Suit: deck.Clubs},
-		"p2": {Rank: deck.Ace, Suit: deck.Hearts}, // off-suit, ignored
+		"p2": {Rank: deck.Ace, Suit: deck.Hearts},
 		"p3": {Rank: deck.King, Suit: deck.Clubs},
 		"p4": {Rank: deck.Two, Suit: deck.Clubs},
 	}
 	assert.Equal(t, 2, trickWinner(state, extra), "p3's king is the highest club")
-
 }
 
 func TestTrickPoints(t *testing.T) {
@@ -43,7 +42,7 @@ func TestScoreHand_ShootTheMoon(t *testing.T) {
 	players := fourPlayers()
 	extra := &State{
 		HandPoints: map[string]int{
-			"p1": penaltyPointsTotal,
+			"p1": PointsPerHand,
 			"p2": 0,
 			"p3": 0,
 			"p4": 0,
@@ -52,9 +51,9 @@ func TestScoreHand_ShootTheMoon(t *testing.T) {
 	}
 	scoreHand(&game.State{Players: players}, extra)
 	assert.Equal(t, 0, extra.CumulativeScores["p1"])
-	assert.Equal(t, 5+penaltyPointsTotal, extra.CumulativeScores["p2"])
-	assert.Equal(t, 10+penaltyPointsTotal, extra.CumulativeScores["p3"])
-	assert.Equal(t, penaltyPointsTotal, extra.CumulativeScores["p4"])
+	assert.Equal(t, 5+PointsPerHand, extra.CumulativeScores["p2"])
+	assert.Equal(t, 10+PointsPerHand, extra.CumulativeScores["p3"])
+	assert.Equal(t, PointsPerHand, extra.CumulativeScores["p4"])
 }
 
 func TestPassRecipient(t *testing.T) {
@@ -90,7 +89,7 @@ func TestMatch_ShootTheMoon_AndTargetEnd(t *testing.T) {
 	rules := &Rules{}
 	state := createTestState()
 	extra := gametest.Extra[*State](t, state)
-	extra.HandPoints["p1"] = penaltyPointsTotal
+	extra.HandPoints["p1"] = PointsPerHand
 	scoreHand(state, extra)
 	assert.Equal(t, 0, extra.CumulativeScores["p1"])
 	assert.Equal(t, 26, extra.CumulativeScores["p2"])
@@ -127,8 +126,6 @@ func TestMatch_CumulativeScoresCarry(t *testing.T) {
 	assert.Equal(t, 17, extra.CumulativeScores["p4"])
 }
 
-// The deal rotates one seat per hand. Nothing else pins the direction down, so a
-// dealer that stood still or ran backwards would otherwise go unnoticed.
 func TestMatch_DealerRotatesOneSeatPerHand(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -141,7 +138,6 @@ func TestMatch_DealerRotatesOneSeatPerHand(t *testing.T) {
 	require.Equal(t, 1, extra.DealerIndex, "the opening dealer is whoever is on turn")
 
 	for hand := 2; hand <= 5; hand++ {
-		// Finish the hand outright so afterPlay picks the next dealer.
 		extra.TricksPlayed = cardsPerHand - 1
 		extra.TrickCards = map[string]deck.Card{}
 		extra.Phase = PhaseTrickPlay
@@ -152,9 +148,8 @@ func TestMatch_DealerRotatesOneSeatPerHand(t *testing.T) {
 			extra.TrickCards[p.ID] = card
 		}
 		extra.LedSuit = deck.Clubs
-		afterPlay(state, extra)
+		closeTrick(state, extra)
 
-		// Hand 1 dealt from seat 1, so hand N deals from seat N mod 4.
 		wantDealer := hand % len(players)
 		require.Equal(t, wantDealer, state.CurrentTurn, "hand %d deals to the next seat", hand)
 
@@ -164,9 +159,6 @@ func TestMatch_DealerRotatesOneSeatPerHand(t *testing.T) {
 	}
 }
 
-// "hand 7" matches every hearts table on the server, so the scoring line has to go
-// through the table's logger to say which one it is about. It is also a count: one
-// line a hand (two on a moon shot), not one a trick, which is what keeps it at Info.
 func TestScoreHand_LogsOnceAHandThroughTheTableLogger(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}

@@ -6,8 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// AnyScoreAtLeast is the shared match-target check for hearts and gin rummy, so a
-// boundary that is off by one ends every match a hand early or a hand late.
 func TestAnyScoreAtLeast(t *testing.T) {
 	t.Parallel()
 
@@ -32,9 +30,6 @@ func TestAnyScoreAtLeast(t *testing.T) {
 	}
 }
 
-// RankByScore is three games' Standings, and its places go straight into Elo: an
-// equal place is a draw. Stability is the contract too - equal scores keep seat order,
-// which is what makes the order deterministic.
 func TestRankByScore(t *testing.T) {
 	t.Parallel()
 
@@ -86,8 +81,6 @@ func TestRankByScore(t *testing.T) {
 		assert.Equal(t, "a", state.Players[0].ID, "ranking must not reorder the seats at the table")
 	})
 
-	// Hearts reaches this on any hand-1 disconnect, where every score is still zero:
-	// a leaver sharing a seated player's place is a rage-quit recorded as a draw.
 	t.Run("a leaver never ties a seated player", func(t *testing.T) {
 		t.Parallel()
 		got := RankByScore(table("ab", "c"), tied)
@@ -95,8 +88,6 @@ func TestRankByScore(t *testing.T) {
 		assert.Equal(t, []int{1, 1, 3}, places(got), "the quitter places last on their own")
 	})
 
-	// Splitting two leavers into consecutive places moves Elo between people who
-	// both walked out; the last to leave ranks first among them.
 	t.Run("leavers with an equal score share a place", func(t *testing.T) {
 		t.Parallel()
 		got := RankByScore(table("ab", "cd"), tied)

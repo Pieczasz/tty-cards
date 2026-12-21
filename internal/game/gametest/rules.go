@@ -13,36 +13,19 @@ import (
 	"pgregory.net/rapid"
 )
 
-// Game describes one game to the shared Rules contract: its catalog Module, and the
-// moves worth trying for the seat on turn.
 type Game struct {
 	game.Module
-	// Moves is every move worth trying for the seat on turn, legal or not: the suite
-	// keeps the ones ValidateAction accepts. It may draw from t, as hearts draws which
-	// three cards to pass.
 	Moves func(t *rapid.T, state *game.State) []game.Action
 }
 
 const (
-	// clockOnlySteps bounds a match played by TimeoutAction alone. Gin rummy is the
-	// longest: its auto-player knocks only on gin, so most hands run to the wall, and
-	// the longest of a hundred such matches took about 1700 moves (hearts, 850).
 	clockOnlySteps = 5000
-	// soakSteps is how many moves a SoakAmongRandomMoves table plays.
-	soakSteps = 200
-	// maxSoakSeats keeps a ten-seat uno table from making every check ten times slower
-	// than it needs to be: six seats already reach every turn-order case.
-	maxSoakSeats = 6
-	// leaveOdds is one leave in that many steps while the table can lose a seat and
-	// play on; leaveEndsOdds is the rarer leave that ends it, so a game that cannot
-	// lose a seat still plays out most of its random moves.
-	leaveOdds     = 20
-	leaveEndsOdds = 200
+	soakSteps      = 200
+	maxSoakSeats   = 6
+	leaveOdds      = 20
+	leaveEndsOdds  = 200
 )
 
-// RunRules runs the contract every game's Rules owes the engine, each case its own
-// parallel subtest: a match the clock plays alone ends, with standings that rank
-// everyone who sat down, and another game's move is refused.
 func RunRules(t *testing.T, g Game) {
 	t.Helper()
 	cases := []struct {
@@ -60,9 +43,6 @@ func RunRules(t *testing.T, g Game) {
 	}
 }
 
-// The engine plays TimeoutAction for a seat that has gone quiet, so a table nobody
-// touches is played by it alone, and has to end rather than loop: every seat could
-// walk away at once.
 func clockOnlyMatchEnds(t *testing.T, g Game) {
 	rapid.Check(t, func(rt *rapid.T) {
 		engine := g.table(rt, g.drawSeats(rt))
@@ -82,8 +62,6 @@ func clockOnlyMatchEnds(t *testing.T, g Game) {
 	})
 }
 
-// ApplyAction refuses one too: a move added to ValidateAction and forgotten there
-// must not be accepted as a silent no-op.
 func foreignMoveIsRefused(t *testing.T, g Game) {
 	engine := g.table(t, g.MinPlayers)
 	t.Cleanup(engine.Close)
@@ -94,13 +72,6 @@ func foreignMoveIsRefused(t *testing.T, g Game) {
 	})
 }
 
-// SoakAmongRandomMoves plays tables of random legal moves, with a seat walking out now
-// and then, and checks on every turn that TimeoutAction is a move ValidateAction
-// accepts. A refused one is not a skipped turn: the clock re-arms and the seat is taken
-// on the next expiry, so a player is removed for a mistake the rules made. A table the
-// clock plays alone reaches few of the states real play does - a taken upcard, a short
-// all-in, a wild's colour - and random moves put TimeoutAction in front of the rest. It
-// is its own entry point, not a RunRules case, so it reads as its own test.
 func SoakAmongRandomMoves(t *testing.T, g Game) {
 	t.Helper()
 	rapid.Check(t, func(rt *rapid.T) {
@@ -122,8 +93,6 @@ func SoakAmongRandomMoves(t *testing.T, g Game) {
 	})
 }
 
-// table is a started table of n seats, p1 to pn, with no clock - the suite plays the
-// timeouts itself - and no log: thousands of matches would bury a failure in hands.
 func (g Game) table(t TB, n int) *game.Engine {
 	t.Helper()
 	players := make([]*game.Player, n)
@@ -139,7 +108,6 @@ func (g Game) drawSeats(t *rapid.T) int {
 	return rapid.IntRange(g.MinPlayers, min(g.MaxPlayers, maxSoakSeats)).Draw(t, "players")
 }
 
-// drawLeaver picks a seat to walk out, or reports none this step.
 func (g Game) drawLeaver(t *rapid.T, engine *game.Engine, step int) (string, bool) {
 	seats := engine.Snapshot().Players
 	odds := leaveOdds
@@ -152,9 +120,6 @@ func (g Game) drawLeaver(t *rapid.T, engine *game.Engine, step int) (string, boo
 	return rapid.SampledFrom(seats).Draw(t, fmt.Sprintf("who%d", step)).ID, true
 }
 
-// legalMoves is the timeout move, checked, and every move from Moves the rules accept,
-// for the seat on turn. Another game's move is checked against the same table, so it
-// meets every phase the soak reaches.
 func (g Game) legalMoves(t *rapid.T, s *game.State, step int) []game.Action {
 	legal := []game.Action{timeoutMove(t, s, step)}
 	require.ErrorIs(t, s.Rules.ValidateAction(s, ForeignAction{}), game.ErrUnknownAction, "step %d", step)
@@ -166,9 +131,6 @@ func (g Game) legalMoves(t *rapid.T, s *game.State, step int) []game.Action {
 	return legal
 }
 
-// timeoutMove is the rules' TimeoutAction for the seat on turn, failing the test unless
-// there is one and ValidateAction accepts it: the table is live, so nil would take a
-// seat that did nothing wrong.
 func timeoutMove(t TB, s *game.State, step int) game.Action {
 	t.Helper()
 	act := s.Rules.TimeoutAction(s)
@@ -182,23 +144,31 @@ func requireStandingsShape(t TB, engine *game.Engine) {
 	engine.WithState(func(s *game.State) { checkStandings(t, s, s.Rules.Standings(s)) })
 }
 
-// checkStandings checks the shape Rules.Standings promises: everyone who sat
-// down ranked once, the leavers included, places from 1 that players who drew share,
-// and every leaver below every seated player, never sharing a place with one.
 func checkStandings(t TB, s *game.State, standings []game.Standing) {
 	t.Helper()
 	everyone := slices.Concat(s.Players, s.LeftPlayers)
 	require.Len(t, standings, len(everyone), "standings rank everyone who sat down, the leavers included")
+	requireEveryoneRankedOnce(t, everyone, standings)
+	requirePlacesInOrder(t, standings)
+	requireLeaversBelowSeated(t, s.LeftPlayers, standings)
+}
 
-	left := make(map[string]bool, len(s.LeftPlayers))
-	for _, p := range s.LeftPlayers {
-		left[p.ID] = true
-	}
+func requireEveryoneRankedOnce(t TB, everyone []*game.Player, standings []game.Standing) {
+	t.Helper()
 	ranked := make(map[string]bool, len(standings))
 	for i, st := range standings {
 		require.NotNil(t, st.Player, "standing %d names nobody", i)
 		require.False(t, ranked[st.Player.ID], "%s is ranked twice", st.Player.ID)
 		ranked[st.Player.ID] = true
+	}
+	for _, p := range everyone {
+		require.True(t, ranked[p.ID], "%s sat down and is missing from the standings", p.ID)
+	}
+}
+
+func requirePlacesInOrder(t TB, standings []game.Standing) {
+	t.Helper()
+	for i, st := range standings {
 		if i == 0 {
 			require.Equal(t, 1, st.Place, "places start at 1")
 			continue
@@ -206,11 +176,19 @@ func checkStandings(t TB, s *game.State, standings []game.Standing) {
 		prev := standings[i-1]
 		require.True(t, st.Place == prev.Place || st.Place == i+1,
 			"%s is placed %d after %d at position %d: a place is shared or is its position", st.Player.ID, st.Place, prev.Place, i+1)
+	}
+}
+
+func requireLeaversBelowSeated(t TB, leavers []*game.Player, standings []game.Standing) {
+	t.Helper()
+	left := make(map[string]bool, len(leavers))
+	for _, p := range leavers {
+		left[p.ID] = true
+	}
+	for i := 1; i < len(standings); i++ {
+		prev, st := standings[i-1], standings[i]
 		require.False(t, left[prev.Player.ID] && !left[st.Player.ID], "leaver %s ranks above seated %s", prev.Player.ID, st.Player.ID)
 		require.False(t, left[st.Player.ID] && !left[prev.Player.ID] && st.Place == prev.Place,
 			"leaver %s shares a place with seated %s", st.Player.ID, prev.Player.ID)
-	}
-	for _, p := range everyone {
-		require.True(t, ranked[p.ID], "%s sat down and is missing from the standings", p.ID)
 	}
 }

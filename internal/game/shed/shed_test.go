@@ -26,7 +26,7 @@ func shedCardsInPlay(state *game.State) int {
 	return total
 }
 
-func TestReshuffleDiscardIntoStock(t *testing.T) {
+func TestRefillEmptyStockFromDiscard(t *testing.T) {
 	t.Parallel()
 	discard := []deck.Card{
 		{Rank: deck.Two, Suit: deck.Hearts},
@@ -40,7 +40,7 @@ func TestReshuffleDiscardIntoStock(t *testing.T) {
 		before := shedCardsInPlay(state)
 		top, _ := state.Discard.Peek()
 
-		reshuffleDiscardIntoStock(state)
+		refillEmptyStockFromDiscard(state)
 
 		assert.Equal(t, before, shedCardsInPlay(state))
 		assert.Equal(t, 1, state.Discard.Size(), "the card in play stays in play")
@@ -49,14 +49,12 @@ func TestReshuffleDiscardIntoStock(t *testing.T) {
 		assert.Equal(t, len(discard)-1, state.Deck.Size())
 	})
 
-	// Merging into a stock still in play would lose its order, so a caller that
-	// reshuffles too early gets nothing done rather than a shuffled stock.
 	t.Run("leaves a stock that is not empty alone", func(t *testing.T) {
 		t.Parallel()
 		stock := []deck.Card{{Rank: deck.Five, Suit: deck.Spades}}
 		state := shedState(stock, discard)
 
-		reshuffleDiscardIntoStock(state)
+		refillEmptyStockFromDiscard(state)
 
 		assert.Equal(t, stock, state.Deck.Cards())
 		assert.Equal(t, discard, state.Discard.Cards())
@@ -65,14 +63,14 @@ func TestReshuffleDiscardIntoStock(t *testing.T) {
 	t.Run("an empty discard is a no-op", func(t *testing.T) {
 		t.Parallel()
 		state := shedState(nil, nil)
-		reshuffleDiscardIntoStock(state)
+		refillEmptyStockFromDiscard(state)
 		assert.Equal(t, 1, shedCardsInPlay(state))
 	})
 }
 
 func TestValidatePlay(t *testing.T) {
 	t.Parallel()
-	held := deck.Card{Rank: deck.Ace, Suit: deck.Spades} // shedState deals p1 this card
+	held := deck.Card{Rank: deck.Ace, Suit: deck.Spades}
 	top := deck.Card{Rank: deck.Two, Suit: deck.Hearts}
 	matchSaw := func(saw *deck.Card) func(deck.Card) error {
 		return func(c deck.Card) error { *saw = c; return nil }
@@ -99,7 +97,7 @@ func TestValidatePlay(t *testing.T) {
 	})
 }
 
-func TestDraw(t *testing.T) {
+func TestDrawOne(t *testing.T) {
 	t.Parallel()
 	two := deck.Card{Rank: deck.Two, Suit: deck.Hearts}
 	three := deck.Card{Rank: deck.Three, Suit: deck.Clubs}
@@ -123,7 +121,7 @@ func TestDraw(t *testing.T) {
 			state := shedState(tt.stock, tt.discard)
 			before := shedCardsInPlay(state)
 
-			got, ok := draw(state)
+			got, ok := drawOne(state)
 
 			assert.Equal(t, tt.wantOK, ok)
 			assert.Equal(t, tt.want, got)
@@ -193,15 +191,14 @@ func TestHandEmptyOrAllPassed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, HandEmptyOrAllPassed(tt.state, tt.passes))
+			assert.Equal(t, tt.want, (&State{Passes: tt.passes}).HandEmptyOrAllPassed(tt.state))
 		})
 	}
 }
 
 func TestOpenDiscard(t *testing.T) {
 	t.Parallel()
-	// Draw reads the end of the pile, so the last card listed is the first drawn.
-	stock := []deck.Card{
+	stockBottomToTop := []deck.Card{
 		{Rank: deck.Five, Suit: deck.Clubs},
 		{Rank: deck.Nine, Suit: deck.Hearts},
 		{Rank: deck.Eight, Suit: deck.Spades},
@@ -225,7 +222,7 @@ func TestOpenDiscard(t *testing.T) {
 
 	t.Run("the cards it refuses go back into the stock", func(t *testing.T) {
 		t.Parallel()
-		state := shedState(stock, nil)
+		state := shedState(stockBottomToTop, nil)
 		before := shedCardsInPlay(state)
 
 		top, err := OpenDiscard(state, notAnEight)
@@ -237,8 +234,6 @@ func TestOpenDiscard(t *testing.T) {
 		assert.Equal(t, before, shedCardsInPlay(state))
 	})
 
-	// A pile that opens on a card nobody can match is worse than a table that refuses
-	// to start, so the error path has to leave the stock whole for the caller to report.
 	t.Run("a stock with no legal opener errors and conserves the cards", func(t *testing.T) {
 		t.Parallel()
 		state := shedState([]deck.Card{
@@ -283,7 +278,7 @@ func TestLeave(t *testing.T) {
 	shed := &State{Passes: 2}
 	before := shedCardsInPlay(state)
 
-	Leave(state, shed, "p2")
+	shed.Leave(state, "p2")
 
 	assert.Zero(t, shed.Passes, "the count measured a table that no longer exists")
 	assert.Equal(t, before, shedCardsInPlay(state))
@@ -295,17 +290,17 @@ func TestDrawInto_DealsWhatTheStockHas(t *testing.T) {
 	p := &game.Player{ID: "p1"}
 	state := &game.State{Players: []*game.Player{p}, Deck: deck.New([]deck.Card{{Rank: deck.Ace}, {Rank: deck.Two}}), Discard: deck.New(nil)}
 
-	assert.True(t, DrawInto(state, p, 3), "two of three is still a draw")
+	assert.True(t, drawInto(state, p, 3), "two of three is still a draw")
 	assert.Len(t, p.Cards, 2)
-	assert.False(t, DrawInto(state, p, 1), "an empty stock and discard yield nothing")
+	assert.False(t, drawInto(state, p, 1), "an empty stock and discard yield nothing")
 }
 
 func TestState_RecordDraw(t *testing.T) {
 	t.Parallel()
 	s := &State{}
-	s.RecordDraw(false)
-	s.RecordDraw(false)
+	s.recordDraw(false)
+	s.recordDraw(false)
 	assert.Equal(t, 2, s.Passes)
-	s.RecordDraw(true)
+	s.recordDraw(true)
 	assert.Equal(t, 0, s.Passes)
 }

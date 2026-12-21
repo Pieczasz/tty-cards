@@ -54,8 +54,6 @@ func TestRules_ValidateAction_PlayCard(t *testing.T) {
 		t.Parallel()
 		state := createTestState()
 		rules := &Rules{}
-		// An eight matches neither the suit nor the rank on the pile; naming a suit
-		// is what makes it playable.
 		action := ActionPlayCard{
 			Card:       deck.Card{Rank: deck.Eight, Suit: deck.Diamonds},
 			ChosenSuit: deck.Clubs,
@@ -144,8 +142,6 @@ func TestRules_DrawCard_Reshuffle(t *testing.T) {
 		state := createTestState()
 		rules := &Rules{}
 
-		// Deck empty, discard holds several cards; the top card must stay in
-		// play while the rest can refill the stock.
 		state.Deck = deck.New([]deck.Card{})
 		state.Discard = deck.New([]deck.Card{
 			{Rank: deck.Nine, Suit: deck.Spades},
@@ -159,19 +155,15 @@ func TestRules_DrawCard_Reshuffle(t *testing.T) {
 
 		action := ActionDrawCard{}
 
-		// The discard pile can refill the stock, so the draw is legal.
 		err := rules.ValidateAction(state, action)
 		require.NoError(t, err)
 
 		rules.ApplyAction(state, action)
 
-		// Drawing player gained exactly one card.
 		assert.Len(t, state.Players[0].Cards, handBefore+1)
 
-		// Discard was reduced to just its top card.
 		assert.Equal(t, 1, state.Discard.Size())
 
-		// No cards were created or lost.
 		totalAfter := len(state.Players[0].Cards) + state.Deck.Size() + state.Discard.Size()
 		assert.Equal(t, totalBefore, totalAfter)
 	})
@@ -185,7 +177,6 @@ func TestRules_DrawCard_Reshuffle(t *testing.T) {
 		state.Deck = deck.New([]deck.Card{})
 		state.Discard = deck.New([]deck.Card{{Rank: deck.Nine, Suit: deck.Spades}})
 
-		// Draw stays legal with nothing to draw; it becomes a forced pass.
 		require.NoError(t, rules.ValidateAction(state, ActionDrawCard{}))
 
 		for range state.Players {
@@ -258,7 +249,6 @@ func TestRules_Init(t *testing.T) {
 	assert.Equal(t, top.Suit, gametest.Extra[*State](t, state).CurrentSuit)
 }
 
-// A full hand driven through the engine, the crazy-eights counterpart to poker's smoke test.
 func TestSmoke_FullHandConservesTheDeck(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -281,7 +271,6 @@ func TestSmoke_FullHandConservesTheDeck(t *testing.T) {
 		}
 		id := engine.CurrentPlayerID()
 
-		// Play a legal card if we hold one, otherwise draw.
 		var played bool
 		engine.WithState(func(s *game.State) {
 			hand := s.Players[s.CurrentTurn].Cards
@@ -317,9 +306,6 @@ func TestSmoke_FullHandConservesTheDeck(t *testing.T) {
 	assert.NotEmpty(t, standings, "a finished hand ranks its players")
 }
 
-// Playing a card sheds one copy of it. A hand can legitimately hold two of the same
-// card once the discard has been reshuffled back through a multi-deck table, and
-// shedding both would destroy one.
 func TestRules_ApplyAction_ShedsOneCopyOfADuplicate(t *testing.T) {
 	t.Parallel()
 	state := createTestState()
@@ -331,21 +317,18 @@ func TestRules_ApplyAction_ShedsOneCopyOfADuplicate(t *testing.T) {
 	assert.Equal(t, []deck.Card{card, {Rank: deck.King, Suit: deck.Hearts}}, state.Players[0].Cards)
 }
 
-// An Eight is the wild card: the deck cannot name a suit for one it turned up itself,
-// so the opening flip keeps going until a plain card surfaces.
 func TestRules_OnGameStart_NeverOpensOnAnEight(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
 
-	// Draw takes from the end, so these are flipped right-to-left: two eights first.
-	stacked := []deck.Card{
+	stockBottomToTop := []deck.Card{
 		{Rank: deck.Seven, Suit: deck.Clubs},
 		{Rank: deck.Four, Suit: deck.Hearts},
 		{Rank: deck.Eight, Suit: deck.Spades},
 		{Rank: deck.Eight, Suit: deck.Diamonds},
 	}
 	state := game.NewState(rules, []*game.Player{{ID: "p1"}, {ID: "p2"}}, nil)
-	state.Deck = deck.New(stacked)
+	state.Deck = deck.New(stockBottomToTop)
 
 	require.NoError(t, openTable(state))
 
@@ -353,13 +336,10 @@ func TestRules_OnGameStart_NeverOpensOnAnEight(t *testing.T) {
 	require.True(t, ok)
 	assert.NotEqual(t, deck.Eight, top.Rank, "opened on %v", top)
 	assert.Equal(t, top.Suit, gametest.Extra[*State](t, state).CurrentSuit)
-	assert.Equal(t, len(stacked), state.Deck.Size()+state.Discard.Size(),
+	assert.Equal(t, len(stockBottomToTop), state.Deck.Size()+state.Discard.Size(),
 		"the skipped eights go back into the stock")
 }
 
-// Cards are conserved through any legal sequence of play, including a seat leaving
-// mid-hand: every card is in exactly one of the stock, the discard, a hand, or the
-// hand of somebody who walked out.
 func TestRules_CardConservation(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -431,8 +411,6 @@ func TestRules_TableSize(t *testing.T) {
 	assert.Equal(t, "crazyeight.DrawCard", ActionDrawCard{}.Name())
 }
 
-// ApplyAction assigns the chosen suit to an eight unconditionally, which is only sound
-// because the validator refuses every suit that is not one of the four.
 func TestRules_ValidateAction_EightNeedsARealSuit(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -449,8 +427,6 @@ func TestRules_ValidateAction_EightNeedsARealSuit(t *testing.T) {
 	}
 }
 
-// The generic cursor fix-up in the engine is the whole story here: crazy eights has no
-// direction to honour, so the hook must not move the turn.
 func TestRules_AfterPlayerRemoved_LeavesTheCursorAlone(t *testing.T) {
 	t.Parallel()
 	state := suite.Table(t, 3, 3, 3)
@@ -462,9 +438,6 @@ func TestRules_AfterPlayerRemoved_LeavesTheCursorAlone(t *testing.T) {
 	assert.Nil(t, state.OverrideNextTurn)
 }
 
-// The table cannot open on an Eight, so a stock of nothing but eights has no opening
-// card at all. The deck has to come back whole: the caller reports a table that could
-// not start, and a lost stock would be a silently short deck on the next attempt.
 func TestRules_OnGameStart_AllEightsCannotOpen(t *testing.T) {
 	t.Parallel()
 	state := game.NewState(&Rules{}, []*game.Player{{ID: "a"}, {ID: "b"}}, []deck.Card{

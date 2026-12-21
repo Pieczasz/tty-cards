@@ -49,7 +49,6 @@ func TestBetting_FoldWinsHand(t *testing.T) {
 		assert.Greater(t, extra.Seats[other].Chips, DefaultStack)
 	})
 
-	// The pot is settled, so the only thing left to do is deal the next hand.
 	dealer := engine.CurrentPlayerID()
 	require.NoError(t, engine.SubmitAction(dealer, ActionNextHand{}))
 	withExtra(t, engine, func(extra *State) {
@@ -80,7 +79,6 @@ func TestBetting_CheckThroughFlop(t *testing.T) {
 	})
 }
 
-// checkOrCall is the free action open to id: a check when nothing is owed, else a call.
 func checkOrCall(t gametest.TB, engine *game.Engine, id string) game.Action {
 	t.Helper()
 	if readExtra(t, engine, func(e *State) uint { return e.ToCall(id) }) == 0 {
@@ -121,8 +119,7 @@ func TestLeave_NonCurrentPlayerKeepsTurn(t *testing.T) {
 		assert.GreaterOrEqual(t, extra.DealerIndex, 0)
 		assert.Less(t, extra.DealerIndex, 2)
 	})
-	actCurrent(t, engine) // the seat on turn must be able to legally act
-
+	actCurrent(t, engine)
 }
 
 func TestLeave_CurrentPlayerPassesTurnToValidActor(t *testing.T) {
@@ -163,7 +160,7 @@ func TestBetting_AllInShortStackSidePotAward(t *testing.T) {
 		MinRaise:    50,
 		SmallBlind:  25,
 		BigBlind:    50,
-		Phase:       PhaseRiver, // force showdown after settle of this "street"
+		Phase:       PhaseRiver,
 		Table: []deck.Card{
 			{Rank: deck.Ace, Suit: deck.Diamonds},
 			{Rank: deck.King, Suit: deck.Diamonds},
@@ -176,7 +173,6 @@ func TestBetting_AllInShortStackSidePotAward(t *testing.T) {
 	extra.handStartChips = chipsInPlay(extra)
 	state.Extra = extra
 
-	// short all-in 100; mid and big put 300 each -> main 300 + side 400.
 	state.CurrentTurn = 0
 	require.NoError(t, rules.ApplyAction(state, ActionAllIn{}))
 
@@ -190,10 +186,9 @@ func TestBetting_AllInShortStackSidePotAward(t *testing.T) {
 
 	assert.True(t, extra.HandComplete())
 	assert.Equal(t, uint(0), extra.Pool)
-	// short has trips aces -> wins 300 main; mid has kings -> wins 400 side vs big.
 	assert.Equal(t, uint(300), extra.Seats["short"].Chips)
-	assert.Equal(t, uint(600), extra.Seats["mid"].Chips) // 500-300+400
-	assert.Equal(t, uint(200), extra.Seats["big"].Chips) // 500-300
+	assert.Equal(t, uint(600), extra.Seats["mid"].Chips)
+	assert.Equal(t, uint(200), extra.Seats["big"].Chips)
 	assert.Equal(t, uint(1100), extra.Seats["short"].Chips+extra.Seats["mid"].Chips+extra.Seats["big"].Chips)
 }
 
@@ -203,7 +198,6 @@ func TestBuildSidePots_LayeredWithDeadMoney(t *testing.T) {
 	players := []*game.Player{{ID: "p1"}, {ID: "p2"}, {ID: "p3"}, {ID: "p4"}}
 	state := game.NewState(rules, players, deck.Standard())
 	extra := &State{
-		// p1/p2/p3 contribute distinct amounts; folded p4 leaves 50 of dead money.
 		Seats: map[string]*Seat{
 			"p1": {Contributed: 100},
 			"p2": {Contributed: 200},
@@ -215,15 +209,10 @@ func TestBuildSidePots_LayeredWithDeadMoney(t *testing.T) {
 
 	pots := buildSidePots(extra, contenders(state, extra))
 
-	require.Len(t, pots, 4)
-	// Layer 0-50: everyone in (incl. p4's dead money), eligible = live players.
-	assert.Equal(t, Pot{Amount: 200, Eligible: []string{"p1", "p2", "p3"}}, pots[0])
-	// Layer 50-100: p1/p2/p3.
-	assert.Equal(t, Pot{Amount: 150, Eligible: []string{"p1", "p2", "p3"}}, pots[1])
-	// Layer 100-200: p2/p3.
-	assert.Equal(t, Pot{Amount: 200, Eligible: []string{"p2", "p3"}}, pots[2])
-	// Layer 200-300: p3 alone.
-	assert.Equal(t, Pot{Amount: 100, Eligible: []string{"p3"}}, pots[3])
+	require.Len(t, pots, 3, "the folded p4's 50 closes no pot of its own")
+	assert.Equal(t, Pot{Amount: 350, Eligible: []string{"p1", "p2", "p3"}}, pots[0])
+	assert.Equal(t, Pot{Amount: 200, Eligible: []string{"p2", "p3"}}, pots[1])
+	assert.Equal(t, Pot{Amount: 100, Eligible: []string{"p3"}}, pots[2])
 
 	var potTotal, contribTotal uint
 	for _, p := range pots {
@@ -233,6 +222,38 @@ func TestBuildSidePots_LayeredWithDeadMoney(t *testing.T) {
 		contribTotal += seat.Contributed
 	}
 	assert.Equal(t, contribTotal, potTotal, "chips conserved across pots")
+}
+
+func TestRunShowdown_AChoppedPotPaysOneOddChipHoweverManyFoldedOnTheWay(t *testing.T) {
+	t.Parallel()
+	players := []*game.Player{{ID: "btn"}, {ID: "sb"}, {ID: "bb"}, {ID: "p1"}, {ID: "p2"}}
+	state := game.NewState(&Rules{}, players, nil)
+	state.Phase = game.Playing
+	players[2].Cards = []deck.Card{card(deck.Two, deck.Hearts), card(deck.Three, deck.Hearts)}
+	players[3].Cards = []deck.Card{card(deck.Two, deck.Clubs), card(deck.Three, deck.Clubs)}
+	extra := &State{
+		SBIndex: 1, BBIndex: 2,
+		Phase: PhaseRiver,
+		Table: []deck.Card{
+			card(deck.Ace, deck.Spades), card(deck.King, deck.Spades), card(deck.Queen, deck.Spades),
+			card(deck.Jack, deck.Spades), card(deck.Ten, deck.Spades),
+		},
+		Seats: map[string]*Seat{
+			"btn": {Chips: 900, Contributed: 100, Folded: true},
+			"sb":  {Chips: 975, Contributed: 25, Folded: true},
+			"bb":  {Chips: 750, Contributed: 250},
+			"p1":  {Chips: 750, Contributed: 250},
+			"p2":  {Chips: 825, Contributed: 175, Folded: true},
+		},
+		Pool: 800,
+	}
+	state.Extra = extra
+
+	require.NoError(t, runShowdown(state, extra))
+
+	assert.Equal(t, []Pot{{Amount: 800, Eligible: []string{"bb", "p1"}}}, extra.Pots)
+	assert.Equal(t, uint(1150), extra.Seats["bb"].Chips, "an 800 pot chopped two ways is 400 each")
+	assert.Equal(t, uint(1150), extra.Seats["p1"].Chips, "an 800 pot chopped two ways is 400 each")
 }
 
 func TestBuildSidePots_UncalledOvershoveReturned(t *testing.T) {
@@ -248,9 +269,7 @@ func TestBuildSidePots_UncalledOvershoveReturned(t *testing.T) {
 	pots := buildSidePots(extra, contenders(state, extra))
 
 	require.Len(t, pots, 2)
-	// Contested layer up to the call amount.
 	assert.Equal(t, Pot{Amount: 200, Eligible: []string{"p1", "p2"}}, pots[0])
-	// Uncalled excess returns to the lone over-shover as a single-eligible pot.
 	assert.Equal(t, Pot{Amount: 200, Eligible: []string{"p1"}}, pots[1])
 }
 
@@ -283,8 +302,6 @@ func TestLeave_FoldsAndAwardsPot(t *testing.T) {
 	})
 }
 
-// An all-in player who walks out still contests the pot, so the seat left facing their
-// shove has a decision to make, not a forfeit win to collect.
 func TestLeave_AnAllInLeaverKeepsTheHandOpen(t *testing.T) {
 	t.Parallel()
 	engine := startHeadsUp(t)
@@ -320,7 +337,6 @@ func TestRaiseTo_UsesCommittedBet(t *testing.T) {
 	extra := gametest.Extra[*State](t, state)
 	extra.Seats["p1"].Chips = 40
 	extra.CurrentBet = 0
-	// Apply without PreAction - commit clamps; CurrentBet must follow committed amount.
 	(&Rules{}).ApplyAction(state, ActionRaiseTo{Amount: 100})
 	assert.Equal(t, uint(40), extra.CurrentBet)
 	assert.Equal(t, uint(40), extra.Seats["p1"].Bet)
@@ -338,7 +354,6 @@ func TestStandings_ChopStableByID(t *testing.T) {
 		{Rank: deck.Jack, Suit: deck.Spades},
 		{Rank: deck.Nine, Suit: deck.Hearts},
 	}
-	// Identical hands (board plays) -> stable ID order.
 	state.Players[0].Cards = []deck.Card{{Rank: deck.Two, Suit: deck.Clubs}, {Rank: deck.Three, Suit: deck.Clubs}}
 	state.Players[1].Cards = []deck.Card{{Rank: deck.Four, Suit: deck.Clubs}, {Rank: deck.Five, Suit: deck.Clubs}}
 	state.Players[2].Cards = []deck.Card{{Rank: deck.Six, Suit: deck.Clubs}, {Rank: deck.Seven, Suit: deck.Clubs}}
@@ -362,7 +377,6 @@ func TestSmoke_PassiveHands(t *testing.T) {
 			}
 			engine := game.NewEngine(rules, players)
 			require.NoError(t, engine.Start())
-			// Every hand of a passive match: check it down, then deal the next one.
 			for i := 0; i < 100*HandsPerMatch && !engine.IsFinished(); i++ {
 				id := engine.CurrentPlayerID()
 				var act game.Action = ActionNextHand{}
@@ -375,7 +389,6 @@ func TestSmoke_PassiveHands(t *testing.T) {
 			withExtra(t, engine, func(extra *State) {
 				assert.Equal(t, HandsPerMatch, extra.HandNumber, "a passive match runs the full distance")
 				assert.Len(t, extra.Table, BoardSize)
-				// Departed none; chip conservation across every hand of the match.
 				assert.Equal(t, DefaultStack*uint(n), chipsInPlay(extra))
 			})
 		})
@@ -393,9 +406,6 @@ func startTable(t gametest.TB, n int) *game.Engine {
 	return engine
 }
 
-// candidateActions is every action worth attempting, cheapest first. Illegal ones
-// are rejected by the engine, so the driver can just try the next. ActionNextHand is not in
-// here: only the parked dealer may submit it, so the driver handles it separately.
 func candidateActions(raiseTo uint) []game.Action {
 	return []game.Action{
 		ActionCheck{},
@@ -406,9 +416,6 @@ func candidateActions(raiseTo uint) []game.Action {
 	}
 }
 
-// handLedger remembers what each player was worth when the hand was dealt: their
-// stack plus whatever has already left it for the pot, which stays constant from the
-// deal until the pot is paid.
 type handLedger map[string]uint
 
 func (l handLedger) observe(extra *State) {
@@ -417,12 +424,22 @@ func (l handLedger) observe(extra *State) {
 	}
 }
 
-// checkNoUnmatchedLoss is the per-player half of chip conservation, and the half a
-// table total cannot see: a pot paid to the wrong seats still balances. Nobody loses
-// chips nobody matched - a player can only be beaten out of what an opponent put up
-// against them - so the drop across a hand is bounded by the sum over the other
-// contributors of min(their contribution, this player's). A player who folded, which
-// a leave does too, forfeits exactly what they put in, matched or not.
+func (l handLedger) carryStacksIntoNextHand(settled *State) {
+	for id, seat := range settled.Seats {
+		l[id] = seat.Chips
+	}
+}
+
+func requireSeatOnTurnHasADecision(t gametest.TB, e *game.Engine) {
+	t.Helper()
+	e.WithState(func(s *game.State) {
+		extra := game.ExtraOf[State](s)
+		onTurn := s.Players[s.CurrentTurn]
+		require.Greater(t, largestCallableBet(s, extra, onTurn.ID), extra.Seats[onTurn.ID].Bet,
+			"%s is on turn with every opponent already covered", onTurn.ID)
+	})
+}
+
 func (l handLedger) checkNoUnmatchedLoss(t gametest.TB, extra *State) {
 	t.Helper()
 	for id, before := range l {
@@ -457,8 +474,6 @@ func seatedIDs(t gametest.TB, e *game.Engine) []string {
 	return ids
 }
 
-// hasNextHand is the between-hands branch of the random driver: the pot is settled, so
-// every chip must be back in a stack before the next one is dealt.
 func checkSettledHand(rt *rapid.T, ledger handLedger, extra *State, want uint) {
 	require.Zero(rt, extra.Pool, "a completed hand must leave nothing in the pool")
 	require.Equal(rt, want, chipsInPlay(extra), "payouts must return exactly what was collected")
@@ -487,6 +502,7 @@ func TestChipsAreConservedAcrossRandomHands(t *testing.T) {
 			withExtra(rt, engine, func(extra *State) {
 				if handDone = extra.HandComplete(); handDone {
 					checkSettledHand(rt, ledger, extra, want)
+					ledger.carryStacksIntoNextHand(extra)
 					return
 				}
 				ledger.observe(extra)
@@ -494,14 +510,13 @@ func TestChipsAreConservedAcrossRandomHands(t *testing.T) {
 			})
 
 			if handDone {
-				// Only the parked dealer may deal, and it is their turn.
 				require.NoError(rt, engine.SubmitAction(id, ActionNextHand{}), "dealing the next hand")
 				require.Equal(rt, want, readExtra(rt, engine, chipsInPlay), "the next hand's blinds must not mint chips")
 				continue
 			}
 
-			// Disconnects are rare but they are where the money bugs live: a seat that
-			// walks out mid-hand takes its uncalled chips with it.
+			requireSeatOnTurnHasADecision(rt, engine)
+
 			if seats := seatedIDs(rt, engine); len(seats) > 2 &&
 				rapid.IntRange(0, 24).Draw(rt, fmt.Sprintf("leave%d", step)) == 0 {
 				engine.RemovePlayer(seats[rapid.IntRange(0, len(seats)-1).Draw(rt, fmt.Sprintf("who%d", step))])
@@ -509,13 +524,10 @@ func TestChipsAreConservedAcrossRandomHands(t *testing.T) {
 				continue
 			}
 
-			// Bias toward a legal raise size so the raise path is actually exercised.
 			raiseTo := minRaiseTo + uint(rapid.IntRange(0, 200).Draw(rt, fmt.Sprintf("raise%d", step)))
 			order := rapid.IntRange(0, 4).Draw(rt, fmt.Sprintf("pick%d", step))
 
 			actions := candidateActions(raiseTo)
-			// The top of the legal band is where a short opponent gets put all-in for
-			// less than a full raise - a raise amount the biased draw above never hits.
 			var top uint
 			engine.WithState(func(s *game.State) { _, top, _ = RaiseBounds(s, id) })
 			actions = append(actions, ActionRaiseTo{Amount: top})
@@ -527,9 +539,7 @@ func TestChipsAreConservedAcrossRandomHands(t *testing.T) {
 					break
 				}
 			}
-			if !acted {
-				break // no legal action for the player on turn
-			}
+			require.True(rt, acted, "the seat on turn at step %d has no legal action", step)
 
 			require.Equal(rt, want, readExtra(rt, engine, chipsInPlay),
 				"chips changed after step %d (%d players)", step, n)
@@ -540,12 +550,9 @@ func TestChipsAreConservedAcrossRandomHands(t *testing.T) {
 				checkSettledHand(rt, ledger, final, want)
 			}
 		})
-
 	})
 }
 
-// Everyone all-in before the flop: no betting can continue, so the board has to run
-// out to the river and pay out. runOutBoard had no direct coverage.
 func TestAllInPreflop_RunsOutBoardAndPays(t *testing.T) {
 	t.Parallel()
 	engine := startTable(t, 3)
@@ -569,8 +576,6 @@ func TestAllInPreflop_RunsOutBoardAndPays(t *testing.T) {
 	})
 }
 
-// Three unequal stacks all-in build a main pot plus side pots; the short stack can
-// only win the layer it paid for.
 func TestUnequalAllIns_ShortStackCannotWinSidePot(t *testing.T) {
 	t.Parallel()
 	engine := startTable(t, 3)
@@ -581,7 +586,6 @@ func TestUnequalAllIns_ShortStackCannotWinSidePot(t *testing.T) {
 		extra.Seats[s.Players[0].ID].Chips = 100
 		extra.Seats[s.Players[1].ID].Chips = 500
 		extra.Seats[s.Players[2].ID].Chips = 900
-		// Rewriting stacks mid-hand moves the conservation baseline with them.
 		extra.handStartChips = chipsInPlay(extra)
 	})
 	before := readExtra(t, engine, chipsInPlay)
@@ -602,8 +606,6 @@ func TestUnequalAllIns_ShortStackCannotWinSidePot(t *testing.T) {
 	})
 }
 
-// sidePotState builds just enough State for buildSidePots/awardPots. Options keep
-// each case's intent visible instead of restating a full literal every time.
 func sidePotState(t gametest.TB, contributed map[string]uint, folded ...string) (*game.State, *State) {
 	t.Helper()
 	players := make([]*game.Player, 0, len(contributed))
@@ -613,8 +615,6 @@ func sidePotState(t gametest.TB, contributed map[string]uint, folded ...string) 
 	slices.SortFunc(players, func(a, b *game.Player) int { return cmp.Compare(a.ID, b.ID) })
 
 	extra := &State{Seats: make(map[string]*Seat, len(contributed))}
-	// Every contributed chip is in the pool until a pot pays it out, which is what
-	// awardPots draws each layer down from.
 	for id, c := range contributed {
 		extra.Seats[id] = &Seat{Contributed: c}
 		extra.Pool += c
@@ -636,13 +636,8 @@ func potTotal(pots []Pot) uint {
 	return total
 }
 
-// Every chip a folded player put in must still reach a pot. Two players who matched
-// each other above the level the survivors reached, and then both folded, leave a
-// layer nobody is eligible for: that is dead money and it carries into the last live
-// pot rather than vanishing.
 func TestBuildSidePots_DeadMoneyCarriesIntoTheLastPot(t *testing.T) {
 	t.Parallel()
-	// c and d matched each other at 300 and both folded; a and b can only win to 100.
 	state, extra := sidePotState(t,
 		map[string]uint{"a": 100, "b": 100, "c": 300, "d": 300}, "c", "d")
 
@@ -654,13 +649,10 @@ func TestBuildSidePots_DeadMoneyCarriesIntoTheLastPot(t *testing.T) {
 	assert.Equal(t, uint(800), potTotal(pots), "no contributed chip may be lost")
 }
 
-// A contributor who left mid-hand keeps their contribution in the pot but must not
-// remain eligible to win it.
 func TestBuildSidePots_DepartedContributorIsNotEligible(t *testing.T) {
 	t.Parallel()
 	state, extra := sidePotState(t, map[string]uint{"stayed": 100, "left": 100})
 
-	// Drop "left" from the seats, exactly as Engine.RemovePlayer does.
 	state.Players = slices.DeleteFunc(state.Players, func(p *game.Player) bool { return p.ID == "left" })
 
 	pots := buildSidePots(extra, contenders(state, extra))
@@ -670,12 +662,11 @@ func TestBuildSidePots_DepartedContributorIsNotEligible(t *testing.T) {
 	assert.Equal(t, uint(200), pots[0].Amount, "their chips stay in the pot")
 }
 
-// A three-way chop of a pot that does not divide evenly must distribute every chip.
 func TestAwardPots_OddChipRemainderIsDistributed(t *testing.T) {
 	t.Parallel()
 	state, extra := sidePotState(t, map[string]uint{"a": 34, "b": 33, "c": 33})
 	extra.Pots = []Pot{{Amount: 100, Eligible: []string{"a", "b", "c"}}}
-	scores := map[string]int{"a": 500, "b": 500, "c": 500} // dead tie
+	scores := map[string]int{"a": 500, "b": 500, "c": 500}
 
 	awardPots(state, extra, contenders(state, extra), scores)
 
@@ -684,14 +675,8 @@ func TestAwardPots_OddChipRemainderIsDistributed(t *testing.T) {
 	assert.Zero(t, extra.Pool)
 }
 
-// The winners a showdown names must be exactly the players it paid. They were
-// computed from a global best hand instead, which ignores pot eligibility: the short
-// stack holding the best hand was announced as the winner of a side pot they were
-// never in.
 func TestRunShowdown_NamesTheWinnersItPaid(t *testing.T) {
 	t.Parallel()
-	// p0 shoved 100 holding the best hand; p1 and p2 put in 500 each, so the side pot
-	// above 100 is contested between p1 and p2 alone.
 	players := []*game.Player{
 		{ID: "p0", Cards: []deck.Card{{Rank: deck.Ace, Suit: deck.Spades}, {Rank: deck.Ace, Suit: deck.Hearts}}},
 		{ID: "p1", Cards: []deck.Card{{Rank: deck.King, Suit: deck.Spades}, {Rank: deck.King, Suit: deck.Hearts}}},
@@ -733,16 +718,11 @@ func TestRunShowdown_NamesTheWinnersItPaid(t *testing.T) {
 	assert.Equal(t, uint(800), extra.Seats["p1"].Chips)
 }
 
-// An all-in player has no decisions left to make, so losing their connection cannot
-// cost them a pot they are already committed to. Leaving with chips behind still
-// forfeits the hand.
 func TestLeave_AllInPlayerStaysInThePot(t *testing.T) {
 	t.Parallel()
 	engine := startTable(t, 3)
 	t.Cleanup(engine.Close)
 
-	// The seat on turn gets a stack short enough that calling it leaves the other two
-	// with chips behind, so the hand carries on past the shove.
 	shover := engine.CurrentPlayerID()
 	engine.WithState(func(s *game.State) {
 		extra := gametest.Extra[*State](t, s)
@@ -779,8 +759,6 @@ func TestLeave_AllInPlayerStaysInThePot(t *testing.T) {
 	})
 }
 
-// Heads-up all-in leave used to hit engine len(Players)==1 forfeit before the
-// remaining seat could call, leaving the pool uncleared.
 func TestLeave_HeadsUpAllInDoesNotForfeit(t *testing.T) {
 	t.Parallel()
 	engine := startHeadsUp(t)
@@ -806,8 +784,6 @@ func TestLeave_HeadsUpAllInDoesNotForfeit(t *testing.T) {
 	})
 }
 
-// runOutBoard is entered from whichever street the last player able to bet finished
-// on, not only from preflop.
 func TestRunOutBoard_FillsTheBoardFromAnyStreet(t *testing.T) {
 	t.Parallel()
 
@@ -850,9 +826,6 @@ func TestRunOutBoard_FillsTheBoardFromAnyStreet(t *testing.T) {
 	}
 }
 
-// The fold-out path has to return an uncalled bet just as buildSidePots does on the
-// showdown path. A short all-in that the big blind never had to match is the cheapest
-// way to reach it: the button risked 10, so 40 of the blind's 50 was never called.
 func TestAwardUncontested_ReturnsWhatNobodyMatched(t *testing.T) {
 	t.Parallel()
 	button := &game.Player{ID: "button"}
@@ -868,8 +841,6 @@ func TestAwardUncontested_ReturnsWhatNobodyMatched(t *testing.T) {
 	assert.Zero(t, extra.Pool, "the pool is emptied")
 }
 
-// A winner who out-bet everyone still collects the whole pool: there is no excess
-// over their own contribution to refund.
 func TestAwardUncontested_NoRefundWhenWinnerRiskedMost(t *testing.T) {
 	t.Parallel()
 	bettor := &game.Player{ID: "bettor"}
@@ -885,9 +856,6 @@ func TestAwardUncontested_NoRefundWhenWinnerRiskedMost(t *testing.T) {
 	assert.Zero(t, extra.Pool)
 }
 
-// Standings is a total order for rendering, but the places tell a genuine draw from a
-// tiebreak by ID - and a draw split into places i and i+1 moves Elo from one seat to
-// the other for nothing.
 func TestStandings_DrawsShareAPlace(t *testing.T) {
 	t.Parallel()
 
@@ -932,12 +900,8 @@ func TestStandings_DrawsShareAPlace(t *testing.T) {
 	})
 }
 
-// A player who bets past what anyone at the table can call, and then leaves, has
-// folded, and a fold forfeits everything put in: the unmatched part is dead money
-// that rides with the last live layer, not a refund to a seat that gave up the hand.
 func TestRunShowdown_ADepartedOverBettorForfeitsTheUncalledBet(t *testing.T) {
 	t.Parallel()
-	// a and d are all-in for 100 each; b bet 1100 over the top and left; c folded.
 	shortStacks := []*game.Player{
 		{ID: "a", Cards: []deck.Card{card(deck.Ace, deck.Hearts), card(deck.Ace, deck.Diamonds)}},
 		{ID: "d", Cards: []deck.Card{card(deck.King, deck.Hearts), card(deck.King, deck.Diamonds)}},
@@ -970,9 +934,6 @@ func TestRunShowdown_ADepartedOverBettorForfeitsTheUncalledBet(t *testing.T) {
 	assert.Equal(t, uint(1300), potTotal(extra.Pots), "the dead money rides with the live pot")
 }
 
-// MaxPlayers keeps a real deck from running dry, so only an injected one reaches this.
-// A street that cannot be dealt is an error from both paths, and the engine ends the
-// match on it as a rules error: the hand is not closed over chips no showdown awarded.
 func TestSettleFailure_EndsTheMatch(t *testing.T) {
 	t.Parallel()
 
@@ -984,7 +945,7 @@ func TestSettleFailure_EndsTheMatch(t *testing.T) {
 		extra.Seats["a"].Contributed, extra.Seats["b"].Contributed = 100, 100
 		extra.Pool = 200
 
-		state.Deck = deck.New(nil) // no burn card, so the flop cannot be dealt
+		state.Deck = deck.New(nil)
 		return state, extra
 	}
 
@@ -992,7 +953,7 @@ func TestSettleFailure_EndsTheMatch(t *testing.T) {
 		t.Parallel()
 		state, extra := brokenTable()
 
-		require.ErrorContains(t, afterBettingAction(state, extra), "deck empty")
+		require.ErrorContains(t, resolveAfterChange(state, extra, state.CurrentTurn), "deck empty")
 		assert.False(t, extra.HandComplete(), "no showdown paid the pot, so the hand is not closed")
 	})
 
@@ -1006,8 +967,6 @@ func TestSettleFailure_EndsTheMatch(t *testing.T) {
 	})
 }
 
-// Losing the seat that carries a marker must not leave the marker pointing past the
-// table, and the hand has to keep somebody on turn or close itself.
 func TestLeave_SeatMarkersStillAddressARealSeat(t *testing.T) {
 	t.Parallel()
 
@@ -1041,14 +1000,11 @@ func TestLeave_SeatMarkersStillAddressARealSeat(t *testing.T) {
 	}
 }
 
-// Leaving while the result screen is up costs nothing but the seat: the pot was paid
-// when the hand closed, and whoever is left still has a dealer to start the next one.
 func TestLeave_BetweenHandsReParksTheDealer(t *testing.T) {
 	t.Parallel()
 	engine := startTable(t, 3)
 	t.Cleanup(engine.Close)
 
-	// Fold the hand out so the table sits between hands.
 	for !readExtra(t, engine, (*State).HandComplete) {
 		id := engine.CurrentPlayerID()
 		require.NoError(t, engine.SubmitAction(id, ActionFold{}))
@@ -1066,8 +1022,6 @@ func TestLeave_BetweenHandsReParksTheDealer(t *testing.T) {
 		"the re-parked dealer can still deal")
 }
 
-// The last player with chips behind walking out leaves nothing but all-ins, so the
-// board runs out and the pot is paid rather than the hand stalling on an empty seat.
 func TestLeave_TheOnlyPlayerWithChipsBehindStillPaysTheAllIns(t *testing.T) {
 	t.Parallel()
 	players := []*game.Player{{ID: "a"}, {ID: "b"}, {ID: "c"}}
@@ -1103,11 +1057,40 @@ func TestLeave_TheOnlyPlayerWithChipsBehindStillPaysTheAllIns(t *testing.T) {
 	assert.Equal(t, uint(400), extra.Seats["c"].Chips, "leaving forfeits the pot, not the stack behind it")
 }
 
-// Only the top contributor's excess over the second-highest contribution was never
-// matched; everything below that line is dead money from players who folded, and it
-// goes to the winner exactly as buildSidePots rides it with the last live layer (D-2).
-// A (500) bet and left, C (300) called and folded, W (100) is the last one standing:
-// A gets back the 200 nobody matched, C gets nothing back.
+func TestLeave_TheLastSeatAbleToBetIsNotAskedToCheckAgainstAllIns(t *testing.T) {
+	t.Parallel()
+	players := []*game.Player{{ID: "a"}, {ID: "b"}, {ID: "c"}}
+	state := game.NewState(&Rules{}, players, deck.Standard())
+	state.Phase = game.Playing
+	extra := &State{
+		Phase: PhaseFlop,
+		Table: []deck.Card{
+			card(deck.Two, deck.Clubs), card(deck.Five, deck.Diamonds), card(deck.Seven, deck.Hearts),
+		},
+		Seats: map[string]*Seat{
+			"a": {Contributed: 300, AllIn: true},
+			"b": {Chips: 400, Contributed: 300},
+			"c": {Chips: 400, Contributed: 300},
+		},
+		Pool: 900,
+	}
+	extra.handStartChips = chipsInPlay(extra)
+	state.Extra = extra
+	state.Deck.Shuffle()
+	state.CurrentTurn = 1
+	rules := &Rules{}
+
+	rules.OnPlayerLeave(state, "c")
+	state.Players = state.Players[:2]
+	state.LeftPlayers = []*game.Player{players[2]}
+	outcome := rules.AfterPlayerRemoved(state, 2)
+
+	assert.Equal(t, game.LeaveSettled, outcome)
+	assert.True(t, extra.HandComplete(), "b has nobody left to bet against")
+	assert.Len(t, extra.Table, BoardSize)
+	assert.Equal(t, uint(1300), extra.Seats["a"].Chips+extra.Seats["b"].Chips)
+}
+
 func TestAwardUncontested_DeadMoneyGoesToTheWinner(t *testing.T) {
 	t.Parallel()
 	winner := &game.Player{ID: "w"}
@@ -1124,21 +1107,19 @@ func TestAwardUncontested_DeadMoneyGoesToTheWinner(t *testing.T) {
 	assert.Zero(t, extra.Pool)
 }
 
-// Hole cards only separate two equal stacks when they were actually shown down, and
-// only between players still at the table: a pot won face-down and a leaver's hand
-// were never contested, so ranking on them splits a draw by cards nobody played.
-func TestStandings_HandsOnlySeparateSeatedShowdowns(t *testing.T) {
+func TestStandings_EqualStacksShareAPlaceWhateverHappenedInTheLastHand(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		showdown  bool
-		leave     bool
-		wantShare bool
+		name     string
+		showdown bool
+		leave    bool
+		fold     bool
 	}{
-		{name: "two leavers at 1000 share a place", showdown: true, leave: true, wantShare: true},
-		{name: "a hand won face-down does not rank the cards", showdown: false, wantShare: true},
-		{name: "a seated showdown still ranks the better hand higher", showdown: true, wantShare: false},
+		{name: "two leavers at 1000", showdown: true, leave: true},
+		{name: "a hand won face-down", showdown: false},
+		{name: "a showdown one of them had the better cards in", showdown: true},
+		{name: "one of them folded the last hand", fold: true},
 	}
 
 	for _, tt := range tests {
@@ -1146,26 +1127,25 @@ func TestStandings_HandsOnlySeparateSeatedShowdowns(t *testing.T) {
 			t.Parallel()
 			state := createTestState()
 			extra := gametest.Extra[*State](t, state)
-			// Ace-high for everyone; the kickers are K, Q and J, so every hand differs.
 			extra.Table = []deck.Card{
 				{Rank: deck.Ace, Suit: deck.Hearts}, {Rank: deck.Nine, Suit: deck.Diamonds},
 				{Rank: deck.Seven, Suit: deck.Spades}, {Rank: deck.Five, Suit: deck.Clubs},
 				{Rank: deck.Eight, Suit: deck.Hearts},
 			}
 			extra.ReachedShowdown = tt.showdown
-			extra.Seats["p1"].Chips = 500 // out of the tie, first either way
+			extra.Seats["p3"].Folded = tt.fold
+			extra.Seats["p1"].Chips = 500
 			if tt.leave {
 				state.LeftPlayers = state.Players[1:]
 				state.Players = state.Players[:1]
 			}
-			shared := placeOf(t, state, "p2") == placeOf(t, state, "p3")
 
-			assert.Equal(t, tt.wantShare, shared)
+			assert.Equal(t, placeOf(t, state, "p2"), placeOf(t, state, "p3"))
+			assert.NotEqual(t, placeOf(t, state, "p1"), placeOf(t, state, "p2"), "p1 is 500 chips behind")
 		})
 	}
 }
 
-// placeOf is id's finishing place in the rules' standings.
 func placeOf(t *testing.T, state *game.State, id string) int {
 	t.Helper()
 	for _, s := range (&Rules{}).Standings(state) {
@@ -1177,8 +1157,6 @@ func placeOf(t *testing.T, state *game.State, id string) int {
 	return 0
 }
 
-// An all-in leaver's street Bet used to survive settleAndAdvance and inflate
-// largestCallableBet on the next street, forcing covered pots into timeout folds.
 func TestSettleAndAdvance_ClearsAnAllInLeaverBet(t *testing.T) {
 	t.Parallel()
 	engine := startTable(t, 3)
@@ -1211,7 +1189,7 @@ func TestSettleAndAdvance_ClearsAnAllInLeaverBet(t *testing.T) {
 			}
 		}
 		require.NotEmpty(t, other)
-		callable := largestCallableBet(s, extra, actor)
+		callable := largestCallableBet(s, extra, actor.ID)
 		assert.Equal(t, extra.Seats[other].Chips, callable,
 			"callable cap is the live opponent's stack, not a stale leaver bet")
 		assert.Equal(t, ActionCheck{}, (&Rules{}).TimeoutAction(s),
@@ -1219,8 +1197,6 @@ func TestSettleAndAdvance_ClearsAnAllInLeaverBet(t *testing.T) {
 	})
 }
 
-// The last seated player leaving used to abandon the table before all-in leavers
-// were paid, leaving their chips in Pool.
 func TestLeave_LastSeatedPaysAllInLeavers(t *testing.T) {
 	t.Parallel()
 	engine := startHeadsUp(t)
@@ -1247,7 +1223,6 @@ func TestLeave_LastSeatedPaysAllInLeavers(t *testing.T) {
 	})
 }
 
-// recordBustouts must stamp leavers who went broke after disconnecting all-in.
 func TestRecordBustouts_StampsAllInLeavers(t *testing.T) {
 	t.Parallel()
 	state := game.NewState(&Rules{}, []*game.Player{{ID: "live"}, {ID: "left"}}, nil)
@@ -1268,11 +1243,6 @@ func TestRecordBustouts_StampsAllInLeavers(t *testing.T) {
 	assert.Zero(t, extra.Seats["live"].BustedAtHand)
 }
 
-// A chopped pot that does not divide evenly gives the odd chip to the first tied
-// winner clockwise from the button, the standard rule. It used to go to the lowest
-// player ID, and IDs are time-ordered UUIDs, so the older account took every odd
-// chip against a newer one. An all-in leaver has no seat, so they come after every
-// seated winner.
 func TestRunShowdown_OddChipGoesToTheFirstWinnerLeftOfTheButton(t *testing.T) {
 	t.Parallel()
 	low := func(a, b deck.Suit) []deck.Card {
@@ -1291,8 +1261,6 @@ func TestRunShowdown_OddChipGoesToTheFirstWinnerLeftOfTheButton(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// p0 and p2 both play the broadway board; p1 put in a chip and folded,
-			// so the pot is 101 and one chip is left over.
 			players := []*game.Player{
 				{ID: "p0", Cards: low(deck.Clubs, deck.Diamonds)},
 				{ID: "p1", Cards: low(deck.Hearts, deck.Spades)},
@@ -1317,8 +1285,6 @@ func TestRunShowdown_OddChipGoesToTheFirstWinnerLeftOfTheButton(t *testing.T) {
 				},
 			}
 			if tt.leaver {
-				// p0 sat this one out and "a", who sorts before every seated ID, left
-				// all-in on the same broadway: ID order would hand them the chip.
 				extra.Seats["p0"] = &Seat{Folded: true}
 				extra.Seats["a"] = &Seat{Contributed: 50, AllIn: true}
 				state.LeftPlayers = []*game.Player{{ID: "a", Cards: []deck.Card{
@@ -1335,9 +1301,6 @@ func TestRunShowdown_OddChipGoesToTheFirstWinnerLeftOfTheButton(t *testing.T) {
 	}
 }
 
-// PT-03: a hand given up by leaving is a fold, and a fold forfeits everything put in.
-// The leaver used to be the top contributor refundUncalled paid back, so the seat
-// left in the hand was shorted by the leaver's own unmatched chips.
 func TestLeave_ForfeitsTheLeaversUncalledChips(t *testing.T) {
 	t.Parallel()
 
@@ -1371,7 +1334,6 @@ func TestLeave_ForfeitsTheLeaversUncalledChips(t *testing.T) {
 	})
 }
 
-// headsUpOpponent is the other seat at startHeadsUp's table.
 func headsUpOpponent(id string) string {
 	if id == "p1" {
 		return "p2"

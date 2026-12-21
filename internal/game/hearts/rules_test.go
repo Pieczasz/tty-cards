@@ -1,6 +1,7 @@
 package hearts
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"testing"
@@ -120,7 +121,6 @@ func TestRules_ApplyAction_Pass_AppliesOnFourth(t *testing.T) {
 			{Rank: deck.Rank(i + 5), Suit: deck.Spades},
 		}
 	}
-	// Seat 0 keeps 2♣ (index 3 is not passed) so they lead after the pass.
 	hands[0][3] = twoOfClubs
 
 	state := createTestState(hands...)
@@ -138,7 +138,7 @@ func TestRules_ApplyAction_Pass_AppliesOnFourth(t *testing.T) {
 
 	assert.Equal(t, PhaseTrickPlay, extra.Phase)
 	assert.Nil(t, extra.PendingPasses)
-	assert.Len(t, state.Players[0].Cards, 4) // kept 1, received 3
+	assert.Len(t, state.Players[0].Cards, 4)
 	require.NotNil(t, state.OverrideNextTurn)
 	assert.Equal(t, 0, *state.OverrideNextTurn)
 	assert.True(t, slices.Contains(state.Players[0].Cards, twoOfClubs))
@@ -231,8 +231,6 @@ func TestRules_ApplyAction_Play_BreaksHeartsAndTrickWinner(t *testing.T) {
 	assert.Equal(t, 1, *state.OverrideNextTurn)
 }
 
-// The negative case for HeartsBroken: a trick with no heart in it must leave hearts
-// unbroken, or leading a heart becomes legal a trick too early.
 func TestRules_ApplyAction_Play_TrickWithoutHeartsLeavesThemUnbroken(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -259,8 +257,6 @@ func TestRules_ApplyAction_Play_TrickWithoutHeartsLeavesThemUnbroken(t *testing.
 	assert.Zero(t, extra.HandPoints["p2"], "a heartless trick scores nothing")
 }
 
-// The led suit is fixed by the first card of the trick, not the last. A higher card
-// of another suit does not win, however high it is.
 func TestRules_ApplyAction_Play_LedSuitIsTheFirstCardNotTheLast(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -274,10 +270,10 @@ func TestRules_ApplyAction_Play_LedSuitIsTheFirstCardNotTheLast(t *testing.T) {
 	extra.TricksPlayed = 1
 
 	for seat, card := range []deck.Card{
-		{Rank: deck.Nine, Suit: deck.Clubs},   // leads clubs
-		{Rank: deck.Ace, Suit: deck.Diamonds}, // higher rank, wrong suit
-		{Rank: deck.King, Suit: deck.Clubs},   // highest club: takes the trick
-		{Rank: deck.Two, Suit: deck.Diamonds}, // last card, and its suit must not lead
+		{Rank: deck.Nine, Suit: deck.Clubs},
+		{Rank: deck.Ace, Suit: deck.Diamonds},
+		{Rank: deck.King, Suit: deck.Clubs},
+		{Rank: deck.Two, Suit: deck.Diamonds},
 	} {
 		state.CurrentTurn = seat
 		require.NoError(t, rules.ApplyAction(state, ActionPlayCard{Card: card}))
@@ -288,8 +284,6 @@ func TestRules_ApplyAction_Play_LedSuitIsTheFirstCardNotTheLast(t *testing.T) {
 	assert.Equal(t, 2, *state.OverrideNextTurn, "the trick winner leads the next one")
 }
 
-// Passing the lowest cards kept the Q♠ and the high spades that catch it, which is the
-// worst pass there is. An absent player sheds the danger instead.
 func TestThreeMostDangerous(t *testing.T) {
 	t.Parallel()
 	qs := deck.Card{Rank: deck.Queen, Suit: deck.Spades}
@@ -382,14 +376,9 @@ func TestRules_TimeoutAction(t *testing.T) {
 	})
 }
 
-// The engine broadcasts a play after ApplyAction returns, so a trick swept the
-// moment its fourth card lands is gone before anyone is told about it: the three
-// players who did not take it never see what beat them. It has to stay on the table
-// until somebody leads the next one.
 func TestRules_FinishedTrickStaysOnTheTableUntilTheNextLead(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
-	// Everyone follows clubs; p3 takes the trick with the king.
 	state := createTestState(
 		[]deck.Card{{Rank: deck.Five, Suit: deck.Clubs}},
 		[]deck.Card{{Rank: deck.Three, Suit: deck.Clubs}},
@@ -397,7 +386,7 @@ func TestRules_FinishedTrickStaysOnTheTableUntilTheNextLead(t *testing.T) {
 		[]deck.Card{{Rank: deck.Two, Suit: deck.Clubs}},
 	)
 	extra := gametest.Extra[*State](t, state)
-	extra.TricksPlayed = 1 // past the opening trick, so the 2♣ lead rule is done
+	extra.TricksPlayed = 1
 
 	for seat, p := range state.Players {
 		state.CurrentTurn = seat
@@ -411,8 +400,6 @@ func TestRules_FinishedTrickStaysOnTheTableUntilTheNextLead(t *testing.T) {
 	assert.Len(t, extra.TrickCards, playerCount, "all four cards are still up for the broadcast")
 	assert.Equal(t, deck.Clubs, extra.LedSuit, "and the suit that was led still reads correctly")
 
-	// The winner leads the next trick. A won trick is not one in progress, so an
-	// off-suit lead is a lead, not a failure to follow suit.
 	next := deck.Card{Rank: deck.Nine, Suit: deck.Diamonds}
 	require.NoError(t, rules.ValidateAction(state, ActionPlayCard{Card: next}))
 	rules.ApplyAction(state, ActionPlayCard{Card: next})
@@ -433,8 +420,6 @@ func TestRules_OnPlayerLeave_EndsMatch(t *testing.T) {
 		"the match ended on a leave, not on the score")
 }
 
-// Hearts cannot go on three-handed, so one leave ends the match for everyone. That is
-// not a result the seats still playing earned, and the engine has to say so.
 func TestRules_LeaveEndsTheMatchAsInterrupted(t *testing.T) {
 	t.Parallel()
 	players := []*game.Player{{ID: "p1"}, {ID: "p2"}, {ID: "p3"}, {ID: "p4"}}
@@ -462,7 +447,6 @@ func TestSmoke_FullHandConservesTheDeck(t *testing.T) {
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
 
-	// Drive the opening pass (or skip if hand 1 somehow had PassNone - it won't).
 	for {
 		var phase Phase
 		engine.WithState(func(s *game.State) {
@@ -507,7 +491,7 @@ func TestSmoke_FullHandConservesTheDeck(t *testing.T) {
 		for _, pts := range extra.HandPoints {
 			total += pts
 		}
-		assert.Equal(t, penaltyPointsTotal, total)
+		assert.Equal(t, PointsPerHand, total)
 		inHands := 0
 		for _, p := range s.Players {
 			inHands += len(p.Cards)
@@ -516,15 +500,12 @@ func TestSmoke_FullHandConservesTheDeck(t *testing.T) {
 	})
 }
 
-// Only PassLeft was wired through applyAllPasses, and every direction is one modulo
-// away from another: an inverted right or a misplaced across would ship green.
-func TestApplyAllPasses_DeliversInEveryDirection(t *testing.T) {
+func TestDeliverPasses_DeliversInEveryDirection(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
 		dir  PassDirection
-		// want[seat] is the seat whose cards land in seat's hand.
 		want [playerCount]int
 	}{
 		{name: "left", dir: PassLeft, want: [playerCount]int{3, 0, 1, 2}},
@@ -539,7 +520,6 @@ func TestApplyAllPasses_DeliversInEveryDirection(t *testing.T) {
 			extra := gametest.Extra[*State](t, state)
 			extra.PassDirection = tt.dir
 			extra.PendingPasses = make(map[string][]deck.Card, playerCount)
-			// One card per seat, its rank naming the seat it came from.
 			for seat, p := range state.Players {
 				p.Cards = nil
 				extra.PendingPasses[p.ID] = []deck.Card{
@@ -547,7 +527,7 @@ func TestApplyAllPasses_DeliversInEveryDirection(t *testing.T) {
 				}
 			}
 
-			applyAllPasses(state, extra)
+			deliverPasses(state, extra)
 
 			for seat, p := range state.Players {
 				require.Len(t, p.Cards, 1, "seat %d", seat)
@@ -558,9 +538,6 @@ func TestApplyAllPasses_DeliversInEveryDirection(t *testing.T) {
 	}
 }
 
-// The moon has to be reachable from real trick play, not only from a HandPoints map
-// set by hand: one seat holding every club takes all thirteen tricks, and every heart
-// and the queen land in them.
 func TestMatch_MoonFromRealTrickPlay(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -572,12 +549,11 @@ func TestMatch_MoonFromRealTrickPlay(t *testing.T) {
 		}
 		return append(cards, deck.Card{Rank: deck.Ace, Suit: s})
 	}
-	// p1 holds every club: they lead the 2 of clubs and nobody can ever follow suit.
 	state := createTestState(
 		suitOf(deck.Clubs), suitOf(deck.Spades), suitOf(deck.Hearts), suitOf(deck.Diamonds),
 	)
 	extra := gametest.Extra[*State](t, state)
-	extra.TargetScore = penaltyPointsTotal
+	extra.TargetScore = PointsPerHand
 
 	for trick := range cardsPerHand {
 		for seat := range playerCount {
@@ -591,18 +567,15 @@ func TestMatch_MoonFromRealTrickPlay(t *testing.T) {
 		require.Equal(t, "p1", extra.LastTrickWinner, "trick %d", trick)
 	}
 
-	assert.Equal(t, penaltyPointsTotal, extra.HandPoints["p1"], "every point landed in p1's tricks")
+	assert.Equal(t, PointsPerHand, extra.HandPoints["p1"], "every point landed in p1's tricks")
 	assert.Equal(t, 0, extra.CumulativeScores["p1"], "the shooter takes nothing")
 	for _, id := range []string{"p2", "p3", "p4"} {
-		assert.Equal(t, penaltyPointsTotal, extra.CumulativeScores[id], id)
+		assert.Equal(t, PointsPerHand, extra.CumulativeScores[id], id)
 	}
 	assert.True(t, extra.MatchComplete, "the moon pushed the other three over the target")
 	assert.True(t, rules.CheckWinCondition(state))
 }
 
-// Both first-trick restrictions have an exemption for a hand with nothing else to
-// play. Only the refusals were tested, so an exemption that never fired would have
-// left those hands with no legal move at all.
 func TestRules_ValidateAction_FirstTrickExemptions(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -635,8 +608,6 @@ func TestRules_ValidateAction_FirstTrickExemptions(t *testing.T) {
 	})
 }
 
-// Trick play is the stage an absent player spends twelve of thirteen turns in, and
-// the move has to be one ValidateAction accepts or the engine takes the seat.
 func TestRules_TimeoutAction_TrickPlay(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -644,7 +615,7 @@ func TestRules_TimeoutAction_TrickPlay(t *testing.T) {
 	t.Run("plays the first legal card", func(t *testing.T) {
 		t.Parallel()
 		state := createTestState([]deck.Card{
-			{Rank: deck.King, Suit: deck.Hearts}, // illegal: cannot dump points on trick 1
+			{Rank: deck.King, Suit: deck.Hearts},
 			{Rank: deck.Nine, Suit: deck.Diamonds},
 		})
 		extra := gametest.Extra[*State](t, state)
@@ -681,13 +652,11 @@ func TestRules_TimeoutAction_TrickPlay(t *testing.T) {
 	})
 }
 
-// The fourth hand of a match is held, not passed. It still has to open on the 2 of
-// clubs, which is a different code path from the one the passing hands take.
 func TestRules_BeginHand_HoldHandSeatsTheTwoOfClubs(t *testing.T) {
 	t.Parallel()
 	state := createTestState()
 	extra := gametest.Extra[*State](t, state)
-	extra.HandNumber = 3 // the next hand is the fourth: PassNone
+	extra.HandNumber = 3
 
 	require.NoError(t, beginHand(state, extra, 2))
 
@@ -699,8 +668,6 @@ func TestRules_BeginHand_HoldHandSeatsTheTwoOfClubs(t *testing.T) {
 	assert.Contains(t, state.Players[state.CurrentTurn].Cards, twoOfClubs)
 }
 
-// The queen of spades is a point card but not a heart: playing her must not unlock
-// leading hearts a trick early.
 func TestRules_ApplyAction_QueenOfSpadesDoesNotBreakHearts(t *testing.T) {
 	t.Parallel()
 	state := createTestState([]deck.Card{queenOfSpades})
@@ -714,8 +681,6 @@ func TestRules_ApplyAction_QueenOfSpadesDoesNotBreakHearts(t *testing.T) {
 	assert.False(t, extra.HeartsBroken, "the queen is a point card, not a heart")
 }
 
-// A genuine draw shares a place, or the seat that sorted first takes rating off the
-// seat that did not.
 func TestRules_Standings_TiedSeatsShareAPlace(t *testing.T) {
 	t.Parallel()
 	engine := game.NewEngine(&Rules{}, fourPlayers())
@@ -733,9 +698,6 @@ func TestRules_Standings_TiedSeatsShareAPlace(t *testing.T) {
 	assert.Equal(t, []int{1, 2, 2, 4}, gametest.Places(standings), "equal totals are one place, not two")
 }
 
-// A table that ends mid-hand on a disconnect has a live hand nobody has scored yet.
-// Those points decide the winner; once scoreHand folds them into the totals they must
-// not be counted a second time, or every completed match doubles its last hand.
 func TestRules_Standings_CountTheLiveHandExactlyOnce(t *testing.T) {
 	t.Parallel()
 	engine := game.NewEngine(&Rules{}, fourPlayers())
@@ -751,7 +713,6 @@ func TestRules_Standings_CountTheLiveHandExactlyOnce(t *testing.T) {
 		assert.Equal(t, 25, standingScore(extra, s.Players[3]), "mid-hand, the live hand counts")
 		assert.Equal(t, 0, standingScore(extra, s.Players[0]))
 
-		// scoreHand has run: totals now hold the hand, and HandPoints still does too.
 		extra.CumulativeScores["p4"] = 25
 		extra.Phase = PhaseHandOver
 		assert.Equal(t, 25, standingScore(extra, s.Players[3]), "scored once, not twice")
@@ -767,10 +728,6 @@ func TestRules_TableSize(t *testing.T) {
 	assert.Equal(t, "hearts.NextHand", ActionNextHand{}.Name())
 }
 
-// Two stages need longer than a play: choosing three cards to give away, and the
-// between-hands prompt, which is a decision rather than a move. Zero everywhere else
-// means "engine default", not "no clock" - returning a real duration there would
-// quietly redefine the turn length for every trick.
 func TestRules_TurnDuration(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -792,10 +749,6 @@ func TestRules_TurnDuration(t *testing.T) {
 	}
 }
 
-// A hearts match that ends on a disconnect is scored where it stood, and where it stood
-// includes the hand in progress: the totals alone would rank four seats that have all
-// played twelve tricks purely by who sat first. The seat that walked out ranks last
-// whatever they were holding.
 func TestStandings_MidHandLeaveCountsTheLiveHand(t *testing.T) {
 	t.Parallel()
 	players := []*game.Player{{ID: "p1"}, {ID: "p2"}, {ID: "p3"}, {ID: "p4"}}
@@ -807,8 +760,6 @@ func TestStandings_MidHandLeaveCountsTheLiveHand(t *testing.T) {
 		extra := gametest.Extra[*State](t, s)
 		extra.Phase = PhaseTrickPlay
 		extra.CumulativeScores = map[string]int{"p1": 10, "p2": 0, "p3": 10, "p4": 10}
-		// p3 took the queen this hand, so on the totals alone they would tie p1 and p4
-		// and place ahead of both on seat order.
 		extra.HandPoints = map[string]int{"p1": 0, "p2": 5, "p3": 13, "p4": 1}
 	})
 
@@ -826,7 +777,6 @@ func TestStandings_MidHandLeaveCountsTheLiveHand(t *testing.T) {
 		"p2 left on 5 points and must not tie anyone still at the table")
 }
 
-// The stage machine is what stops a client replaying a move from a phase that is over.
 func TestRules_ValidateAction_StageGates(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -843,7 +793,7 @@ func TestRules_ValidateAction_StageGates(t *testing.T) {
 		},
 		{
 			name: "a pass during trick play", phase: PhaseTrickPlay,
-			action:  ActionPassCards{Cards: make([]deck.Card, cardsToPass)},
+			action:  ActionPassCards{Cards: make([]deck.Card, CardsToPass)},
 			wantErr: "must play a card during trick play",
 		},
 		{
@@ -882,11 +832,8 @@ func TestRules_ValidateAction_StageGates(t *testing.T) {
 		extra.MatchComplete = true
 		assert.ErrorContains(t, rules.ValidateAction(state, ActionNextHand{}), "the match is over")
 	})
-
 }
 
-// PassDirection.String is the one label table the logs and the TUI banner share, so a
-// value neither of them expects still has to name itself.
 func TestPassDirection_String(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "left", PassLeft.String())
@@ -896,12 +843,78 @@ func TestPassDirection_String(t *testing.T) {
 	assert.Equal(t, "unknown", PassDirection(9).String())
 }
 
-// The lobby enforces MinPlayers, but OnGameStart is what the deal depends on: thirteen
-// cards to each of four seats is the whole deck, so any other table is refused.
 func TestRules_OnGameStart_RefusesAnyTableButFour(t *testing.T) {
 	t.Parallel()
 	state := game.NewState(&Rules{}, fourPlayers()[:3], nil)
 
 	require.ErrorContains(t, (&Rules{}).OnGameStart(state), "exactly 4 players")
 	assert.Nil(t, state.Extra, "a refused table keeps no half-built state")
+}
+
+func sortedBySuitThenAceHighRank(hand []deck.Card) bool {
+	return slices.IsSortedFunc(hand, func(a, b deck.Card) int {
+		return cmp.Or(cmp.Compare(a.Suit, b.Suit), cmp.Compare(deck.RankValue(a.Rank), deck.RankValue(b.Rank)))
+	})
+}
+
+func TestHands_AreSortedAfterTheDealAndAfterThePass(t *testing.T) {
+	t.Parallel()
+	rules := &Rules{}
+	state := game.NewState(rules, fourPlayers(), nil)
+	require.NoError(t, rules.OnGameStart(state))
+	extra := gametest.Extra[*State](t, state)
+	require.Equal(t, PhasePassing, extra.Phase)
+
+	for _, p := range state.Players {
+		require.True(t, sortedBySuitThenAceHighRank(p.Cards), "dealt to %s: %v", p.ID, p.Cards)
+	}
+
+	for range playerCount {
+		state.CurrentTurn = *state.OverrideNextTurn
+		hero := state.Players[state.CurrentTurn]
+		require.NoError(t, rules.ApplyAction(state, ActionPassCards{Cards: slices.Clone(hero.Cards[:CardsToPass])}))
+	}
+
+	require.Equal(t, PhaseTrickPlay, extra.Phase)
+	for _, p := range state.Players {
+		require.Len(t, p.Cards, cardsPerHand)
+		assert.True(t, sortedBySuitThenAceHighRank(p.Cards), "after the pass, %s: %v", p.ID, p.Cards)
+	}
+}
+
+func TestScoreHand_RecordsTheMoonShooterUntilTheNextHand(t *testing.T) {
+	t.Parallel()
+	state := createTestState()
+	extra := gametest.Extra[*State](t, state)
+	extra.HandPoints["p3"] = PointsPerHand
+
+	scoreHand(state, extra)
+
+	assert.Equal(t, "p3", extra.MoonShooter)
+	assert.Equal(t, map[string]int{"p1": PointsPerHand, "p2": PointsPerHand, "p3": 0, "p4": PointsPerHand},
+		extra.ChargedPoints())
+
+	require.NoError(t, beginHand(state, extra, 0))
+	assert.Empty(t, extra.MoonShooter)
+}
+
+func TestScoreHand_AnOrdinaryHandChargesWhatEachSeatTook(t *testing.T) {
+	t.Parallel()
+	state := createTestState()
+	extra := gametest.Extra[*State](t, state)
+	extra.HandPoints = map[string]int{"p1": 13, "p2": 0, "p3": 6, "p4": 7}
+
+	scoreHand(state, extra)
+
+	assert.Empty(t, extra.MoonShooter)
+	assert.Equal(t, map[string]int{"p1": 13, "p2": 0, "p3": 6, "p4": 7}, extra.ChargedPoints())
+}
+
+func TestTrickTaker_NamesTheWinnerOnlyWhileTheWonTrickIsOnTheTable(t *testing.T) {
+	t.Parallel()
+	extra := &State{LastTrickWinner: "p2", TrickComplete: true}
+	assert.Equal(t, "p2", extra.TrickTaker())
+
+	extra.TrickComplete = false
+	assert.Empty(t, extra.TrickTaker())
 }

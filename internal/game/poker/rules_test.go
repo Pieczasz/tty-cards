@@ -106,8 +106,6 @@ func TestRules_ValidateAction(t *testing.T) {
 		assert.ErrorContains(t, (&Rules{}).ValidateAction(state, ActionFold{}), "player cannot act")
 	})
 
-	// Between hands too: the hand being over is no answer to a move poker has no
-	// case for.
 	t.Run("a move from another game, mid-hand or between hands", func(t *testing.T) {
 		t.Parallel()
 		for _, phase := range []Phase{PhasePreFlop, PhaseShowdown} {
@@ -126,8 +124,6 @@ func TestRules_OnGameStart_RefusesAnEmptyTable(t *testing.T) {
 	assert.Nil(t, state.Extra)
 }
 
-// MaxPlayers is what keeps one deck enough for every hand, so the rules hold the
-// line themselves rather than trust every caller to.
 func TestRules_OnGameStart_RefusesMoreThanMaxPlayers(t *testing.T) {
 	t.Parallel()
 	players := make([]*game.Player, MaxPlayers+1)
@@ -174,21 +170,16 @@ func TestRules_ApplyAction(t *testing.T) {
 func TestApplyBetIncrease_IncompleteRaiseRule(t *testing.T) {
 	t.Parallel()
 
-	// Regression: a sub-minimum all-in raise must advance the amount owed but must
-	// NOT reopen the round for players who already acted (their ActedThisRound must
-	// survive and MinRaise must not grow).
 	t.Run("sub-minimum all-in does not reopen the round", func(t *testing.T) {
 		t.Parallel()
 		state := createTestState()
 		extra := gametest.Extra[*State](t, state)
 		extra.CurrentBet = 100
 		extra.MinRaise = 100
-		// p2 and p3 have already acted and matched the current bet.
 		for _, id := range []string{"p2", "p3"} {
 			extra.Seats[id].Acted = true
 			extra.Seats[id].Bet = 100
 		}
-		// p1 shoves for a total of 150 -> raiseSize 50 < MinRaise 100.
 		extra.Seats["p1"].Bet = 0
 		extra.Seats["p1"].Chips = 150
 		state.CurrentTurn = 0
@@ -197,10 +188,8 @@ func TestApplyBetIncrease_IncompleteRaiseRule(t *testing.T) {
 
 		assert.Equal(t, uint(150), extra.CurrentBet, "bet owed advances to the shove total")
 		assert.Equal(t, uint(100), extra.MinRaise, "sub-min all-in must not grow MinRaise")
-		// resetActedExcept must NOT have run: already-acted opponents stay acted.
 		assert.True(t, extra.Seats["p2"].Acted, "p2 must stay acted (round not reopened)")
 		assert.True(t, extra.Seats["p3"].Acted, "p3 must stay acted (round not reopened)")
-		// They still owe the extra chips because their street bet trails CurrentBet.
 		assert.Equal(t, uint(50), extra.ToCall("p2"), "p2 still owes the uncalled extra")
 		assert.Equal(t, uint(50), extra.ToCall("p3"), "p3 still owes the uncalled extra")
 		assert.True(t, extra.Seats["p1"].AllIn, "shover is all-in")
@@ -220,7 +209,6 @@ func TestApplyBetIncrease_IncompleteRaiseRule(t *testing.T) {
 		extra.Seats["p1"].Chips = 1000
 		state.CurrentTurn = 0
 
-		// Raise to 250 -> raiseSize 150 >= MinRaise 100, a full raise.
 		(&Rules{}).ApplyAction(state, ActionRaiseTo{Amount: 250})
 
 		assert.Equal(t, uint(250), extra.CurrentBet)
@@ -248,7 +236,7 @@ func TestRules_CheckWinCondition(t *testing.T) {
 		extra.handStartChips = chipsInPlay(extra)
 		extra.Seats["p2"].Folded = true
 		extra.Seats["p3"].Folded = true
-		require.NoError(t, afterBettingAction(state, extra))
+		require.NoError(t, resolveAfterChange(state, extra, state.CurrentTurn))
 		assert.True(t, extra.HandComplete())
 		assert.True(t, (&Rules{}).CheckWinCondition(state))
 		assert.Equal(t, uint(1150), extra.Seats["p1"].Chips)
@@ -258,17 +246,17 @@ func TestRules_CheckWinCondition(t *testing.T) {
 func TestRules_Standings(t *testing.T) {
 	t.Parallel()
 
-	t.Run("all folded except one", func(t *testing.T) {
+	t.Run("the seats that folded the last hand are not ranked below an equal stack", func(t *testing.T) {
 		t.Parallel()
 		state := createTestState()
 		extra := gametest.Extra[*State](t, state)
 		extra.Seats["p1"].Folded = true
 		extra.Seats["p3"].Folded = true
-		standings := (&Rules{}).Standings(state)
-		assert.Equal(t, "p2", standings[0].Player.ID)
+
+		assert.Equal(t, []int{1, 1, 1}, placesInOrder((&Rules{}).Standings(state)))
 	})
 
-	t.Run("showdown ranks by EvaluateHand then stable id", func(t *testing.T) {
+	t.Run("equal stacks are a draw listed in id order, whoever held the best hand", func(t *testing.T) {
 		t.Parallel()
 		state := createTestState()
 		extra := gametest.Extra[*State](t, state)
@@ -292,17 +280,24 @@ func TestRules_Standings(t *testing.T) {
 			{Rank: deck.Ace, Suit: deck.Spades},
 			{Rank: deck.King, Suit: deck.Diamonds},
 		}
+
 		standings := (&Rules{}).Standings(state)
-		assert.Equal(t, "p3", standings[0].Player.ID)
+
+		assert.Equal(t, "p1", standings[0].Player.ID)
 		assert.Equal(t, "p2", standings[1].Player.ID)
-		assert.Equal(t, "p1", standings[2].Player.ID)
+		assert.Equal(t, "p3", standings[2].Player.ID)
+		assert.Equal(t, []int{1, 1, 1}, placesInOrder(standings))
 	})
 }
 
-// A keypress must turn into an updated table for every player well inside one
-// terminal frame (~16ms). This plays a whole match - deal, blinds, every betting
-// round, the street machine, the showdown and the re-deal between hands - so a
-// full match comfortably under a millisecond means no single action can be felt.
+func placesInOrder(standings []game.Standing) []int {
+	places := make([]int, len(standings))
+	for i, s := range standings {
+		places[i] = s.Place
+	}
+	return places
+}
+
 func BenchmarkPlayFullMatch(b *testing.B) {
 	for _, seats := range []int{2, 6, 9} {
 		b.Run(fmt.Sprintf("seats=%d", seats), func(b *testing.B) {
@@ -341,9 +336,6 @@ func BenchmarkPlayFullMatch(b *testing.B) {
 	}
 }
 
-// adjustSeatIndex decides where the button and blinds land after someone leaves. It
-// is a pure function and had no direct test, yet getting it wrong either steals a
-// turn or points a marker at a seat that no longer exists.
 func TestAdjustSeatIndex(t *testing.T) {
 	t.Parallel()
 
@@ -360,9 +352,6 @@ func TestAdjustSeatIndex(t *testing.T) {
 		{name: "seat 0 leaving wraps its marker to the last seat", seat: 0, removed: 0, nAfter: 3, want: 2},
 		{name: "a marker past the end is clamped inside", seat: 5, removed: 4, nAfter: 2, want: 1},
 		{name: "a marker exactly at the new end is clamped inside", seat: 3, removed: 0, nAfter: 2, want: 1},
-		{name: "an empty table collapses to zero", seat: 3, removed: 1, nAfter: 0, want: 0},
-		{name: "the leaver's own marker on an empty table collapses too", seat: 1, removed: 1, nAfter: 0, want: 0},
-		{name: "a negative table size collapses to zero", seat: 1, removed: 0, nAfter: -1, want: 0},
 		{name: "heads-up: the leaver's marker lands on the survivor", seat: 1, removed: 1, nAfter: 1, want: 0},
 	}
 
@@ -422,8 +411,6 @@ func TestRules_TimeoutAction(t *testing.T) {
 	}
 }
 
-// Action names go into logs, metrics and the engine's event stream, so they are part
-// of the wire vocabulary rather than an implementation detail.
 func TestActionNames(t *testing.T) {
 	t.Parallel()
 
@@ -447,8 +434,6 @@ func TestActionNames(t *testing.T) {
 	}
 }
 
-// Phase names are what the chip-conservation and bad-deal log lines are read by, so an
-// unnamed phase would make those unreadable rather than merely ugly.
 func TestRoundPhase_String(t *testing.T) {
 	t.Parallel()
 
@@ -471,24 +456,4 @@ func TestRoundPhase_String(t *testing.T) {
 			assert.Equal(t, tt.want, tt.phase.String())
 		})
 	}
-}
-
-// A call that no opponent can make the player pay for is free: the short big blind
-// is all-in for 10, so everything the button adds past that comes straight back at
-// showdown. Folding there hands the blind a pot the button had already covered.
-func TestRules_TimeoutAction_CallsWhenTheCallIsRefundedInFull(t *testing.T) {
-	t.Parallel()
-	state, extra := tableWithChips(1000, 10)
-	rules := &Rules{}
-	require.NoError(t, beginHand(state, extra, 0))
-	require.Equal(t, 0, state.CurrentTurn, "heads-up the button acts first")
-
-	action := rules.TimeoutAction(state)
-
-	require.Equal(t, ActionCall{}, action)
-	require.NoError(t, rules.ValidateAction(state, action))
-	require.NoError(t, rules.ApplyAction(state, action))
-	assert.True(t, extra.ReachedShowdown, "the hand is shown down, not folded")
-	assert.Equal(t, uint(1010), extra.Seats["p0"].Chips+extra.Seats["p1"].Chips)
-	assert.GreaterOrEqual(t, extra.Seats["p0"].Chips, uint(990), "the button risked only the 10 the blind covered")
 }

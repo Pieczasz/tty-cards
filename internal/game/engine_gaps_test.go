@@ -60,7 +60,6 @@ func TestEngine_TurnTimeout_CursorOffTheTableIsIgnored(t *testing.T) {
 	assert.False(t, engine.IsFinished())
 }
 
-// interruptingRules ends the match for everyone when any seat leaves, as hearts does.
 type interruptingRules struct{ *timeoutRules }
 
 func (*interruptingRules) OnPlayerLeave(*State, string) {}
@@ -68,8 +67,6 @@ func (*interruptingRules) AfterPlayerRemoved(*State, int) LeaveOutcome {
 	return LeaveInterruptsMatch
 }
 
-// LeaveInterruptsMatch is what keeps a leave that ended the match from being recorded
-// as the remaining seats' win: finalize charges only the leavers.
 func TestEngine_RemovePlayer_InterruptedLeaveIsNotAWin(t *testing.T) {
 	t.Parallel()
 	engine := newTimeoutEngine(t, &interruptingRules{&timeoutRules{}}, "a", "b", "c")
@@ -82,7 +79,6 @@ func TestEngine_RemovePlayer_InterruptedLeaveIsNotAWin(t *testing.T) {
 	assert.Equal(t, EndReasonInterrupted, endedEvent(t, drainEvents(events)).Reason)
 }
 
-// sharedFirstRules ends the match on any move with the first two seats sharing first.
 type sharedFirstRules struct{ *timeoutRules }
 
 func (*sharedFirstRules) CheckWinCondition(*State) bool { return true }
@@ -92,8 +88,6 @@ func (*sharedFirstRules) Standings(s *State) []Standing {
 	return out
 }
 
-// PT-07: two seats sharing first place is a draw, and the database records it as one.
-// The engine used to name the first of them as the match's sole winner.
 func TestEngine_SharedFirstPlaceNamesNoSingleWinner(t *testing.T) {
 	t.Parallel()
 	engine := newTimeoutEngine(t, &sharedFirstRules{&timeoutRules{}}, "a", "b", "c")
