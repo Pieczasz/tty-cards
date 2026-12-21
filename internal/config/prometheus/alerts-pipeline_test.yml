@@ -121,6 +121,44 @@ tests:
 
   - interval: 1m
     input_series:
+      - series: 'node_vmstat_oom_kill{job="integrations/unix", instance="alloy"}'
+        values: "3x10 4x30"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: OOMKill
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: OOMKill
+        exp_alerts:
+          - exp_labels: {severity: page, job: integrations/unix, instance: alloy}
+            exp_annotations: {summary: "the kernel killed a process for lack of memory"}
+      # One kill, not a state: fifteen minutes later the window no longer holds it.
+      - eval_time: 30m
+        alertname: OOMKill
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="integrations/unix", instance="alloy"}'
+        values: "50x5 5x30"
+      - series: 'node_memory_MemTotal_bytes{job="integrations/unix", instance="alloy"}'
+        values: "100x35"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HostMemoryLow
+        exp_alerts: []
+      # Low since 6m, but `for` wants ten minutes of it.
+      - eval_time: 12m
+        alertname: HostMemoryLow
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: HostMemoryLow
+        exp_alerts:
+          - exp_labels: {severity: warn, job: integrations/unix, instance: alloy}
+            exp_annotations: {summary: "the host has 5% of its memory available"}
+
+  - interval: 1m
+    input_series:
       - series: 'prometheus_tsdb_size_retentions_total{job="prometheus"}'
         values: "0x30 1x30"
     alert_rule_test:

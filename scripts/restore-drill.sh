@@ -6,9 +6,10 @@
 #
 #   scripts/restore-drill.sh [backups/tty-cards-<stamp>.tar]
 #
-# Fails unless: the dump restores with no error; schema_migrations is clean and no
-# newer than this checkout's migrations; users holds at least DRILL_MIN_USERS rows
-# (1 - an empty dump restores cleanly too); and the archive carries the ssh host key.
+# Fails unless: the dump restores with no error, as a role that is not a superuser,
+# the way scripts/restore.sh does it; schema_migrations is clean and no newer than
+# this checkout's migrations; users holds at least DRILL_MIN_USERS rows (1 - an empty
+# dump restores cleanly too); and the archive carries the ssh host key.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
@@ -43,10 +44,13 @@ for _ in $(seq 60); do
 done
 docker exec "$name" pg_isready -q -h 127.0.0.1 -U postgres || die "the drill database never came up"
 
-docker exec -i "$name" pg_restore --exit-on-error --no-owner -U postgres -d drill <"$work/db.dump" ||
-	die "pg_restore failed"
-
 sql() { docker exec "$name" psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d drill -c "$1"; }
+
+sql 'CREATE ROLE drill_app NOSUPERUSER; ALTER DATABASE drill OWNER TO drill_app'
+docker exec -i "$name" pg_restore --exit-on-error --no-owner --role=drill_app -U postgres -d drill <"$work/db.dump" ||
+	die "pg_restore failed"
+stray=$(sql "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tableowner <> 'drill_app'")
+[ "$stray" -eq 0 ] || die "$stray restored tables are not owned by the restoring role"
 
 IFS='|' read -r version dirty <<<"$(sql 'SELECT version, dirty FROM schema_migrations')"
 latest=$(find internal/db/migrations -name '*.up.sql' | sed 's|.*/0*\([0-9][0-9]*\)_.*|\1|' | sort -n | tail -n 1)

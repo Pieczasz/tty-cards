@@ -2,7 +2,7 @@
 # Backs up what a new host cannot recreate: the database, and the ssh host key the
 # backend presents (lose it and every returning player gets a host-key-changed
 # warning, which is indistinguishable from an attack). Run against the running
-# compose stack; scheduling, restore and the drill are in README.md "Backups".
+# compose stack; scheduling, restore and the drill are in docs/operations.md, "Backups".
 #
 #   BACKUP_DIR     where archives go, relative to the repo root   (backups)
 #   BACKUP_KEEP    how many archives to keep, here and remotely   (14)
@@ -32,8 +32,8 @@ name=tty-cards-$(date -u +%Y%m%dT%H%M%SZ).tar
 work=$(mktemp -d "$dir/.work.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-# Inside the db container, so its own POSTGRES_* say which database and role: no
-# password and no .env parsing on this side.
+# Inside the db container, over its socket as the superuser, so its own POSTGRES_*
+# say which database and role: no password and no .env parsing on this side.
 docker compose exec -T db sh -c 'exec pg_dump --format=custom -U "$POSTGRES_USER" "$POSTGRES_DB"' >"$work/db.dump"
 
 # The backend image is FROM scratch - no shell, no tar - but docker cp reads a
@@ -41,7 +41,7 @@ docker compose exec -T db sh -c 'exec pg_dump --format=custom -U "$POSTGRES_USER
 backend=$(docker compose ps -aq backend)
 [ -n "$backend" ] || die "no backend container, so no ssh host key to back up"
 docker cp "$backend:/data/ssh/." - >"$work/ssh-keys.tar"
-tar -tf "$work/ssh-keys.tar" | grep -qx './server' || die "the ssh-keys volume holds no host key (server)"
+tar -tf "$work/ssh-keys.tar" ./server >/dev/null 2>&1 || die "the ssh-keys volume holds no host key (server)"
 
 # Built in the work directory and renamed into place: an interrupted run leaves
 # nothing that looks like a good archive to retention, restore or the drill.

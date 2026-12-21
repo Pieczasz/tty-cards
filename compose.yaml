@@ -1,10 +1,10 @@
-# Sizing target: this whole stack fits in 8 GiB and 4 cores of a 12 GiB / 6-core VPS,
-# leaving the rest to the host. Every service therefore carries an explicit mem_limit,
-# and they add up on purpose:
+# Sizing target: this whole stack fits in 8.1 GiB of a 12 GiB / 6-core VPS, leaving
+# the rest to the host. Every service therefore carries an explicit mem_limit, and
+# they add up on purpose:
 #
-#   backend 4096 + db 1536 + prometheus 512 + loki 512 + tempo 384
-#   + alloy 256 + grafana 320 + proxy 128 + certbot 128 + docker-socket-proxy 32
-#   + alertmanager 32                                     = 7936 MiB (~7.75 GiB)
+#   backend 4096 + db 1536 + prometheus 512 + loki 512 + grafana 512 + tempo 384
+#   + alloy 256 + proxy 256 + certbot 128 + alertmanager 64
+#   + docker-socket-proxy 32                              = 8288 MiB (~8.1 GiB)
 #
 # migrate, db-certs and proxy-certs are not in that sum: they run to completion before
 # the backend starts, so they never hold memory at the same time as anything they are
@@ -12,8 +12,11 @@
 #
 # CPU works the other way round. `cpus` is a ceiling, not a reservation, and only two
 # services here can sustain load: backend (3.0) and db (1.0) = 4.0 of 6 cores. The
-# observability sidecars are capped tight (2.0 total, ~0.2 in practice) purely so that
-# none of them can ever compete with a game in progress.
+# proxy, certbot and the observability sidecars are capped tight (2.3 total, ~0.2 in
+# practice) purely so that none of them can ever compete with a game in progress.
+#
+# oom_score_adj: when the host itself runs out of memory, the kernel kills a sidecar
+# (500) before the backend or db (-500).
 #
 # Every image is pinned by digest as well as tag: a tag is republished whenever its
 # base is rebuilt, so the tag alone does not say what runs. Dependabot
@@ -31,6 +34,8 @@ x-defaults: &defaults
   # in any image from being a way up. CI asserts every service carries it.
   security_opt:
     - no-new-privileges:true
+  # Threads count against it, and a Go runtime dies when it cannot start one.
+  pids_limit: 512
 
 services:
   # The backend refuses a plaintext database outside ENV=development, so the bundled
@@ -38,7 +43,7 @@ services:
   # sslmode=require encrypts without verifying the certificate, which is what a
   # private network with no CA can offer. Remove the db-tls volume to rotate it.
   db-certs:
-    image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
+    image: alpine/openssl:3.5.10@sha256:72ac6c059a033219aa3360ed623af5f77e875f03e8ed652c6a122b40c940e272
     <<: *defaults
     mem_limit: 32m
     cpus: 0.5
@@ -56,7 +61,7 @@ services:
         mv /tls/server.key.tmp /tls/server.key
 
   migrate:
-    image: migrate/migrate:v4.18.3@sha256:39b59b389634e43bb3f2d4e94bc1edef0775ec2a9a3540ce6a2cf330e5daae55
+    image: migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7
     <<: *defaults
     mem_limit: 128m
     cpus: 0.5
@@ -70,13 +75,14 @@ services:
     command:
       [
         "-path=/migrations",
-        "-database=postgres://${DB_USER:-postgres}@db:5432/${DB_NAME:-terminal_card}?sslmode=require",
+        "-database=postgres://tty_cards@db:5432/${DB_NAME:-tty_cards}?sslmode=require",
         "up",
       ]
+    networks: [db]
     depends_on:
       db:
         condition: service_healthy
-    restart: "on-failure"
+    restart: "on-failure:5"
 
   # Wish SSH backend. Do NOT add a host port: mapping for 6969 - PROXY protocol
   # trusts the client address in the header; only the nginx proxy service may reach
@@ -105,8 +111,9 @@ services:
       - API_TRUST_PROXY=true
       - DB_HOST=db
       - DB_PORT=5432
-      - DB_USER=${DB_USER:-postgres}
-      - DB_NAME=${DB_NAME:-terminal_card}
+      # Not .env's DB_USER, which .env.example long shipped as postgres, the superuser.
+      - DB_USER=tty_cards
+      - DB_NAME=${DB_NAME:-tty_cards}
       - DB_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD in .env}
       - DB_SSLMODE=require
       # Must stay at or under the db service's max_connections (50) minus migrate's
@@ -141,11 +148,13 @@ services:
       # A session costs ~1.3MiB of heap at the 120x40 floor tier (internal/ssh
       # termsize.go), so 1250 of them need ~1.6GiB live (2.8GiB resident at 1250
       # measured), plus up to ~330MiB for terminals granted more than the floor
-      # (extraCellBudget, decision #61): raise this with MAX_CONNECTIONS, never alone.
+      # (extraCellBudget, docs/architecture.md invariant 19): raise this with MAX_CONNECTIONS, never alone.
       - GOMEMLIMIT=2560MiB
     # The hard ceiling the kernel enforces; GOMEMLIMIT above is sized against it.
     mem_limit: 4g
     cpus: 3.0
+    pids_limit: 2048
+    oom_score_adj: -500
     volumes:
       - ssh-keys:/data/ssh
     # A card server needs no privileges and writes nothing outside its volume.
@@ -153,7 +162,7 @@ services:
     # which is what keygen needs for /data/ssh.
     read_only: true
     cap_drop: [ALL]
-    networks: [default, edge]
+    networks: [default, edge, db]
     healthcheck:
       # The image is FROM scratch - there is no shell and no wget - so the server
       # binary probes its own stats API (-healthcheck -> GET /healthz, which pings the
@@ -179,13 +188,15 @@ services:
         condition: service_completed_successfully
 
   db:
-    image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: always
     <<: *defaults
     mem_limit: 1536m
     # Measured under 1000 players: under 1% of a core and ~70MiB. A cap, not a
     # reservation; with the backend's 3.0 it keeps sustained load within 4 cores.
     cpus: 1.0
+    oom_score_adj: -500
+    networks: [db]
     depends_on:
       db-certs:
         condition: service_completed_successfully
@@ -224,14 +235,23 @@ services:
       - db-data:/var/lib/postgresql
       - db-tls:/etc/postgresql/tls:ro
       - ./internal/config/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      # Runs only when the data directory is created; for an existing one see
+      # docs/operations.md, "The application's database role".
+      - ./internal/config/postgres/init-app-role.sh:/docker-entrypoint-initdb.d/init-app-role.sh:ro
+    # postgres, the superuser, is reachable over the socket in this container only
+    # (pg_hba.conf). The image insists on POSTGRES_PASSWORD: init-app-role.sh gives
+    # it to DB_USER, the role the backend logs in as, and leaves postgres with none.
     environment:
-      - POSTGRES_DB=${DB_NAME:-terminal_card}
-      - POSTGRES_USER=${DB_USER:-postgres}
+      - POSTGRES_DB=${DB_NAME:-tty_cards}
+      - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD in .env}
+      - DB_USER=tty_cards
     expose:
       - 5432
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      # Over TCP: the first start runs a socket-only server while it initialises,
+      # which a socket probe would call healthy.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$DB_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -242,7 +262,7 @@ services:
   # overwrites with the real certificate once issued. Browsers reject the
   # placeholder, which is the honest answer until then.
   proxy-certs:
-    image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
+    image: alpine/openssl:3.5.10@sha256:72ac6c059a033219aa3360ed623af5f77e875f03e8ed652c6a122b40c940e272
     <<: *defaults
     mem_limit: 32m
     cpus: 0.5
@@ -261,11 +281,17 @@ services:
         mv /tls/fullchain.pem.tmp /tls/fullchain.pem
 
   proxy:
-    image: nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
     restart: unless-stopped
     <<: *defaults
-    mem_limit: 128m
+    mem_limit: 256m
     cpus: 0.5
+    # A proxied session holds two descriptors and Docker's soft limit is 1024.
+    # Equal to worker_rlimit_nofile in nginx.conf, which CI asserts.
+    ulimits:
+      nofile:
+        soft: 16384
+        hard: 16384
     volumes:
       - type: bind
         source: ./internal/config/nginx.conf
@@ -303,6 +329,10 @@ services:
     # Only the edge network: nginx needs the backend and nothing else, and the
     # backend trusts PROXY headers from this network alone.
     networks: [edge]
+    read_only: true
+    tmpfs:
+      - /run
+      - /var/cache/nginx
     # The master process starts as root to bind 22/80 and then drops to the nginx
     # user; these four are exactly what that takes (bind, chown its temp dirs,
     # setuid/setgid to the worker user). Everything else root would carry is gone.
@@ -328,7 +358,7 @@ services:
   # to this host, grey-clouded, with port 80 open; until then it retries hourly and
   # nginx keeps the placeholder. ACME_EMAIL is optional.
   certbot:
-    image: certbot/certbot:v5.8.0@sha256:f70ad0adbb7e117f0fe42a63c553f28ea451edabc0148757b6efcd9735acaa20
+    image: certbot/certbot:v5.12.1@sha256:413b8d8eecba42541b89c2e0fa9bcc858ac110447371a7f4fd79b789283344dc
     restart: unless-stopped
     <<: *defaults
     mem_limit: 128m
@@ -362,7 +392,7 @@ services:
   # service rather than a `docker run` in the script so the digest pin is checked
   # by CI and moved by Dependabot like every other image.
   rclone:
-    image: rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
+    image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
     profiles: [backup]
     <<: *defaults
     mem_limit: 256m
@@ -375,13 +405,14 @@ services:
   # publish a port: Grafana is the only one an operator ever opens, and it is reached
   # on loopback (below) through an SSH tunnel to the host.
   alloy:
-    image: grafana/alloy:v1.8.3@sha256:ab04df3936e4d71d31b6f55e0c58a7e749091f59635dd8c2bc731ba1b6c93701
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     restart: unless-stopped
     mem_limit: 256m
     cpus: 0.4
+    oom_score_adj: 500
     <<: *defaults
-    # Dropping NET_RAW and the rest keeps a compromised sidecar from spoofing db on
-    # the default network. Alloy runs as root over a data directory the image gives
+    # Dropping NET_RAW and the rest keeps a compromised sidecar from spoofing another
+    # service on its network. Alloy runs as root over a data directory the image gives
     # to its alloy user (473, mode 770), so root needs DAC_OVERRIDE to reach it, and
     # nothing more: Docker is reached over TCP through the socket proxy. The other
     # sidecars below run as their own non-root users and need no capability.
@@ -403,6 +434,7 @@ services:
     # ~80% of mem_limit; config.alloy's memory_limiter refuses data below it.
     environment:
       - GOMEMLIMIT=204MiB
+      - COMPOSE_PROJECT=${COMPOSE_PROJECT_NAME}
     # The backend reaches these over the compose network as alloy:4317.
     expose:
       - 4317
@@ -426,10 +458,11 @@ services:
   # internal and it answers Alloy alone, because container inspect includes every
   # container's environment, DB_PASSWORD among it.
   docker-socket-proxy:
-    image: wollomatic/socket-proxy:1.13.1@sha256:3935b709275e4ec35d6ed5a5c4a1f0d01ed31eec5e7234efc3357ecd47689002
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     restart: unless-stopped
     mem_limit: 32m
     cpus: 0.1
+    oom_score_adj: 500
     <<: *defaults
     # Root rather than the image's 65534, because the docker group's id differs per
     # host. With no capabilities, root here opens the socket it owns and nothing else.
@@ -449,10 +482,11 @@ services:
       - 2375
 
   loki:
-    image: grafana/loki:3.4.2@sha256:58a6c186ce78ba04d58bfe2a927eff296ba733a430df09645d56cdc158f3ba08
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     restart: unless-stopped
     mem_limit: 512m
     cpus: 0.3
+    oom_score_adj: 500
     <<: *defaults
     cap_drop: [ALL]
     command: -config.file=/etc/loki/loki.yaml
@@ -467,18 +501,14 @@ services:
       - loki-data:/loki
     expose:
       - 3100
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3100/ready"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
+    # No healthcheck, for alloy's reason above: distroless. The same holds for tempo.
 
   tempo:
-    image: grafana/tempo:2.7.1@sha256:4443be217c396b065ee34845534199c36fdba4dc619cb96550e228d73fba6e69
+    image: grafana/tempo:2.10.11@sha256:e9b87299373f864bcab2ec24e7c65a02569128587f7db375fd2f6d7a0cd2a745
     restart: unless-stopped
     mem_limit: 384m
     cpus: 0.2
+    oom_score_adj: 500
     <<: *defaults
     cap_drop: [ALL]
     command: -config.file=/etc/tempo/tempo.yaml
@@ -490,18 +520,13 @@ services:
     expose:
       - 3200
       - 4317
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3200/ready"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
 
   prometheus:
-    image: prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     restart: unless-stopped
     mem_limit: 512m
     cpus: 0.3
+    oom_score_adj: 500
     <<: *defaults
     cap_drop: [ALL]
     command:
@@ -532,10 +557,11 @@ services:
   # Routes what Prometheus fires to Telegram (internal/config/alertmanager/alertmanager.yml;
   # setup in docs/SECURITY.md, "Alert delivery").
   alertmanager:
-    image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     restart: unless-stopped
-    mem_limit: 32m
+    mem_limit: 64m
     cpus: 0.1
+    oom_score_adj: 500
     <<: *defaults
     cap_drop: [ALL]
     command:
@@ -560,12 +586,11 @@ services:
       retries: 3
 
   grafana:
-    image: grafana/grafana:11.6.16@sha256:d67af92050b8d93b393dc741864752a69c9da1ffa39c1bb9af49ad5d9e47d2c3
+    image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
     restart: unless-stopped
-    # Measured at 253 of 256m idle (page cache included), so any dashboard load
-    # risked the kernel's OOM kill.
-    mem_limit: 320m
+    mem_limit: 512m
     cpus: 0.2
+    oom_score_adj: 500
     <<: *defaults
     cap_drop: [ALL]
     volumes:
@@ -574,30 +599,26 @@ services:
       - ./internal/config/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     environment:
-      # Anonymous Admin, no login form, no password: the gate is the VPS. This port is
-      # published on loopback only (below, and asserted in CI), so reaching Grafana at
-      # all means an SSH session on the host - and anyone with that already owns the
-      # database, the volumes and every secret in this file. A password here would
-      # protect nothing and add one more credential to rotate and forget. Never widen
-      # the binding without adding real authentication first.
-      - GF_AUTH_ANONYMOUS_ENABLED=true
-      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
-      - GF_AUTH_DISABLE_LOGIN_FORM=true
+      # Read only when grafana-data is first created; later changes go through
+      # `grafana cli admin reset-admin-password` (docs/operations.md).
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      - GF_AUTH_ANONYMOUS_ENABLED=false
       - GF_AUTH_BASIC_ENABLED=false
       - GF_USERS_ALLOW_SIGN_UP=false
       - GF_ANALYTICS_REPORTING_ENABLED=false
       - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+      # Grafana 12 otherwise downloads its default plugins at start.
+      - GF_PLUGINS_PREINSTALL_DISABLED=true
       # Its info level was the noisiest stream in Loki (~1500 lines/h idle).
       - GF_LOG_LEVEL=warn
       # DNS rebinding: a web page the operator visits can point its own hostname at
-      # 127.0.0.1 and, through the ssh tunnel, reach this anonymous Admin from the
-      # browser. Refusing any Host but localhost closes that; open it as
+      # 127.0.0.1 and, through the ssh tunnel, reach Grafana from the browser. Refusing any Host but localhost closes that; open it as
       # http://localhost:3000.
       - GF_SERVER_DOMAIN=localhost
       - GF_SERVER_ENFORCE_DOMAIN=true
     # Loopback only, and the one exception to "nothing but the proxy publishes a
     # port": reach it with `ssh -L 3000:127.0.0.1:3000 <host>`. It is never bound to
-    # 0.0.0.0 - the anonymous Admin above assumes exactly this, and CI asserts it.
+    # 0.0.0.0, and CI asserts it.
     ports:
       - "127.0.0.1:3000:3000"
     healthcheck:
@@ -629,6 +650,9 @@ networks:
         - subnet: fd6b:1e37:9a52:6969::/64
   # Alloy <-> docker-socket-proxy. internal: no route out, and nothing else on it.
   docker-api:
+    internal: true
+  # Keeps every sidecar, certbot and rclone off Postgres.
+  db:
     internal: true
 
 volumes:

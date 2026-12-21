@@ -106,6 +106,13 @@ discovery.docker "containers" {
 discovery.relabel "containers" {
   targets = discovery.docker.containers.targets
 
+  // Other containers on the same Docker host are not ours to collect.
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = sys.env("COMPOSE_PROJECT")
+    action        = "keep"
+  }
+
   // Loki's own name for a stream's source; without it every container is
   // "unknown_service".
   rule {

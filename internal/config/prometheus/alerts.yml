@@ -10,7 +10,8 @@
 #
 # Unit tests: alerts_test.yml, with the image compose pins:
 #   docker run --rm --entrypoint promtool -v "$PWD/internal/config/prometheus:/rules:ro" \
-#     -w /rules prom/prometheus:v3.1.0 test rules alerts_test.yml
+#     -w /rules "$(docker compose config --format json | jq -r .services.prometheus.image)" \
+#     test rules alerts_test.yml
 groups:
   - name: tty-cards
     rules:
