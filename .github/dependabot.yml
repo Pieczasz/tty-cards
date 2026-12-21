@@ -31,3 +31,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+
+  # web/: the Astro site. Dependabot's npm ecosystem reads pnpm-lock.yaml.
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      web:
+        patterns: ["*"]
