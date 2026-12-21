@@ -1,10 +1,8 @@
-# syntax=docker/dockerfile:1.4
-
-# Pinned by digest, not just by tag: `golang:1.27.3-alpine` is republished whenever
+# Pinned by digest, not just by tag: `golang:1.27.5-alpine` is republished whenever
 # its Alpine base is rebuilt, so the tag alone does not describe what was built. The
 # tag is kept alongside for readability - update both together, with
 # `docker buildx imagetools inspect golang:<tag> --format '{{.Manifest.Digest}}'`.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine@sha256:d200d2dd76b03a99b52651fd1325aff7dcd35422c35c01bac56571b0507f3deb AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 WORKDIR /code
 
@@ -35,7 +33,7 @@ RUN --mount=type=cache,target=/go/pkg/mod/cache \
 
 # certs, zoneinfo, /etc/passwd and /data are the same on every architecture, so this
 # stage runs on the build host too: a cross-build then needs no emulator for its RUN.
-FROM --platform=$BUILDPLATFORM alpine:3.22@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8 AS certs
+FROM --platform=$BUILDPLATFORM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS certs
 RUN apk add --no-cache ca-certificates tzdata \
     && adduser -D -u 65532 -H -s /sbin/nologin nonroot \
     && mkdir -p /data/ssh \
