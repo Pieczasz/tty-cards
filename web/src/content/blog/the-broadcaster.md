@@ -6,18 +6,19 @@ draft: false
 ---
 
 When the game needed a way to tell every player at a table that something had
-happened, a library felt like the wrong shape. What the problem actually wanted was a
-fan-out with a per-subscriber buffer and an explicit drop policy, which is small enough
-to own outright.
+happened, a library felt like the wrong shape. What the problem wanted was a fan-out
+with a buffer per subscriber and an explicit drop policy. That is small enough to own
+outright.
 
-## What it actually is
+## What it is
 
-`internal/broadcaster/broadcaster.go` is about 140 lines and generic over the message
-type:
+`internal/broadcaster/broadcaster.go` is under 140 lines and generic over the
+message type:
 
 ```go
 // internal/broadcaster/broadcaster.go
 type Broadcaster[T any] struct {
+	// Every send holds mu, or Unsubscribe's close races a send and two broadcasts drain one full channel.
 	mu             sync.Mutex
 	subscribers    map[<-chan T]*subscriber[T]
 	nextID         int
@@ -28,56 +29,94 @@ type Broadcaster[T any] struct {
 ```
 
 `Subscribe()` hands back a `<-chan T` with a 256-slot buffer. `Broadcast(msg)` walks
-the map and sends to each one. `Unsubscribe(ch)` finds it, deletes it, closes it. The
-lobby uses it for `lobby.Event`, the game engine uses it for `game.Event`. Same type,
-two instantiations.
-
-That is the whole thing. No topics, no routing keys, no ack.
+the map and sends to each subscriber. `Unsubscribe(ch)` finds the channel, deletes it
+and closes it. The lobby uses it for `lobby.Event` and the game engine for
+`game.Event`: one type, two instantiations. No topics, no routing keys, no acks.
 
 ## What happens when a reader falls behind
 
-The interesting decision is what happens when a subscriber is not draining fast
-enough. The obvious options are block or drop, and blocking is out: `Broadcast` runs
-while the engine holds its mutex, so one slow reader would stall the entire table.
+The interesting decision is what to do when a subscriber is not draining fast enough.
+The obvious options are block or drop, and blocking is out: the engine broadcasts
+while it holds its table mutex, so one slow reader would stall the whole table.
 
-So it drops. But the direction matters:
+So it drops. The first version dropped the *new* message when a buffer was full. It
+now drops the oldest one instead:
 
 ```go
 // internal/broadcaster/broadcaster.go
-select {
-case sub.ch <- msg:
-default:
-	// Buffer full: drop the oldest and enqueue the newest (latest-wins)
-	// so slow subscribers don't get stuck on stale state.
+func (b *Broadcaster[T]) Broadcast(msg T) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if b.closed {
+		return
+	}
+
+	for _, sub := range b.subscribers {
+		if sub.trySend(msg) {
+			continue
+		}
+		b.dropped.Add(1)
+		sub.replaceOldest(msg)
+	}
+}
+
+func (s *subscriber[T]) replaceOldest(msg T) {
+	if !s.warnedFull {
+		s.warnedFull = true
+		slog.Warn("broadcaster channel is full, dropping oldest messages", "subscriber_id", s.id)
+	}
 	select {
-	case <-sub.ch:
+	case <-s.ch:
 	default:
 	}
-	sub.ch <- msg
+	s.ch <- msg
 }
 ```
 
-Dropping the *newest* message is the easy version and it is wrong here. A card game
-view only ever wants the current state of the table. If a client stalls for two
-seconds, the thing it needs on waking is the newest snapshot, not the one from two
-seconds ago followed by a queue it has to chew through. So the full-buffer path
-discards the head and pushes the tail. Latest-wins.
+`trySend` is a `select` with a `default`: it reports whether the message fit.
 
-It is the same trade a shallow receive buffer makes: fresh data over complete data.
+The direction matters because of what a `game.Event` is. It carries no table state,
+only a type, a player ID and an end reason. When a game view receives one, it reads
+the current state from the engine and redraws. So an old event is worth almost nothing
+once a newer one is queued behind it. The event the lobby waits for to record a match,
+`EventGameEnded`, is the last one a table sends, so keeping the newest also keeps that.
 
-## Subscribe returns an error, and that was a bug fix
+It is not free. `EventPlayerIdle` is what sends a player who missed three turns back to
+the home screen, and a view that fell 256 events behind could lose it. That is the
+price of a table that never waits for its slowest terminal.
 
-The first version returned a closed channel when the broadcaster was full or shut
-down. That reads fine until you look at it from the caller's side:
+## The send that cannot block
+
+The last line of `replaceOldest` is a bare `s.ch <- msg`, no `select`, on a channel
+that was full a moment ago. That looks like it could block.
+
+It cannot, because of the comment on `mu`. Every send happens with the broadcaster's
+mutex held, so between taking one item out and putting one in, nothing else can
+refill the slot. The receiver can only make more room. The same lock is why
+`Unsubscribe` can close a channel safely: no send can be running at that moment, so
+there is no "send on closed channel" panic.
+
+This used to be a `sync.RWMutex`, with `Broadcast` taking the read lock. That was
+fine while a full buffer simply dropped the message. Once a full buffer meant "take
+one out, put one in", two broadcasts running at once could each drain the same
+channel and steal each other's messages, so `Broadcast` now takes the lock
+exclusively. Drops are counted in an atomic, and the lobby's watcher reports the
+total as a metric when the game ends.
+
+## Subscribe returns an error
+
+`Subscribe` used to return an already-closed channel when the broadcaster was full
+or shut down. That reads fine until you look at it from the caller's side:
 
 ```go
 ch := b.Subscribe()
 for ev := range ch { ... }   // exits immediately. why?
 ```
 
-A closed channel and a finished game are indistinguishable from inside a `range`. A
-view handed one would sit there having silently received nothing, with no way to say
-whether the game ended or it never got attached. So now:
+Inside a `range`, a closed channel looks exactly like a game that ended. A view
+given one would sit there having received nothing, with no way to tell whether the
+game was over or it never got attached. So now:
 
 ```go
 // internal/broadcaster/broadcaster.go
@@ -87,27 +126,42 @@ var (
 )
 ```
 
-The caller has to look. The lobby view puts the error on screen
-(`internal/tui/views/lobbyview/lobby.go`), which is how you find out that the capacity is
-too low instead of wondering why the roster stopped updating.
+The caller has to look. The lobby and game views log the error and put a line on
+screen (`internal/tui/views/lobbyview/lobby.go`), so a capacity that is too low shows
+up as a message rather than a roster that silently stops updating. The lobby also
+refuses to start a game if its own watcher cannot subscribe to it.
 
-## Capacity is `2*len(players) + 8`
+## Capacity is two feeds per seat plus eight
 
-Engines size their broadcaster at two feeds per seat plus eight
-(`internal/game/engine.go`). One feed is the live seat; the second covers a reconnect
-that still overlaps the old session's teardown. The eight is for non-player
-subscribers - the lobby's watcher goroutine that waits for the game to end so it can
-write the ranked result - plus a little spare.
+Engines size their broadcaster with a function whose constant names explain the
+numbers (`internal/game/engine.go`):
 
-Get that number wrong and a real player is the one who gets refused, which is the worst
-possible thing to run out of.
+```go
+// internal/game/engine.go
+const (
+	feedsPerSeatWithReconnect  = 2
+	spareFeedsWithLobbyWatcher = 8
+)
+
+func feedCapacity(seats int) int {
+	return feedsPerSeatWithReconnect*seats + spareFeedsWithLobbyWatcher
+}
+```
+
+One feed is the live seat. The second covers a reconnect that overlaps the old
+session's teardown. The spare eight hold the lobby's watcher, the goroutine that waits
+for the game to end so it can record the result, plus some headroom. Lobbies use the
+same formula, `2*MaxPlayers + 8`.
+
+Get that number wrong and a real player is the one who gets refused, which is the
+worst thing to run out of.
 
 ## What it does not do
 
-One process, one node. There is no cross-machine story here at all: subscribers are
-map entries in memory, and if you wanted two servers you would replace this with real
-pub/sub and nothing else about it would survive. The package comment says so out loud
-rather than pretending it is more than it is.
+One process, one node. Subscribers are map entries in memory. If tty.cards ever runs
+on two servers, this gets replaced by a real pub/sub (`docs/deferred.md` names
+Watermill over Redis), and nothing of this file survives. The package comment says
+"in-process" up front.
 
-For a game where a session is a few minutes and everyone at a table is attached to the
-same process anyway, that is a fine place to stop.
+For a game where a session lasts a few minutes and everyone at a table is attached to
+the same process anyway, that is a fine place to stop.
