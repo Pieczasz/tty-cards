@@ -17,25 +17,22 @@ behind it and no data protection officer, because processing at this scale does 
 require one. If a postal address is needed for a formal request, ask by email and one
 will be provided.
 
-The project is far below the thresholds that require a Data Protection Officer, so
-there is none. Write to the address above.
-
 ---
 
 ## 2. What we store, in one box
 
 | What | Where | Why | How long |
 |---|---|---|---|
-| Username (1-16 characters, `A-Z a-z 0-9 _`), chosen by you | Database | It is your identity at the table and on the leaderboard | Until the account is deleted |
+| Username (2-16 characters, `A-Z a-z 0-9 _`), chosen by you | Database | It is your identity at the table and on the leaderboard | Until the account is deleted |
 | SHA256 fingerprint of your SSH public key | Database | Logging you back in. **The key itself is never stored** | Until the account is deleted |
-| Account created | Database | Support and abuse handling | Until the account is deleted; `created_at` stays on the anonymised row |
+| Account created | Database | Support, abuse handling, and the 72-hour provisional rating period (section 11) | Until the account is deleted; `created_at` stays on the anonymised row |
 | Last seen / key last used | Database | Support and abuse handling | Last seen is cleared on deletion; keys are hard-deleted |
 | Elo rating and matches played, per game | Database | Ranked play and the leaderboard | Until the account is deleted |
 | Match history: game, ranked or casual, your placement, your Elo change, timestamps | Database | Your profile, and recomputing ratings if something goes wrong | Kept after deletion, anonymised (section 10) |
-| Your IP address | In memory only | Rate limiting, so one network cannot flood the server | One window: 1 second for SSH auth, 1 hour for new-account registration, 60 seconds for the API |
+| Your IP address | In memory only | Rate limiting, so one network cannot flood the server | One window: 1 second for SSH logins and sessions, 1 hour for new-account registration, 60 seconds for the API |
 | Which accounts have a live session right now | In memory only | The connection cap, and letting you reconnect to your seat | Until you disconnect |
-| Server logs and traces (network prefix - full IP only when a connection is refused - player id, lobby codes; traces carry the username on the session span, not the address) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours |
-| Backups of the database (everything above stored in it) | Archive files on the server | Restoring the service after a disk failure or a mistake | 14 days |
+| Server logs and traces (your network on every connect and disconnect - an IPv4 address in full, an IPv6 address reduced to its /64 prefix, and the full address in either case when a connection is refused - SSH client version, player id (a random UUID), lobby codes; traces carry the username on the session span, not the address) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours |
+| Backups of the database (everything above stored in it) | Archive files on the server, and an encrypted copy with a storage provider in the EU | Restoring the service after a disk failure or a mistake | 14 days |
 
 We do not store your email address, your real name, your SSH private key, your
 passwords (there are none), your chat messages (there is no chat), or any payment
@@ -43,7 +40,7 @@ details (the service is free).
 
 ---
 
-## 3. The website (www.tty.cards)
+## 3. The website (https://www.tty.cards)
 
 The website is a set of static pages served by GitHub Pages behind Cloudflare.
 
@@ -72,7 +69,7 @@ There is no sign-up form. Your SSH key is your account.
 
 On your first connection the server stores the **SHA256 fingerprint** of the public
 key your client offered, together with the **username** you connected as. The
-username must be 1-16 characters from `A-Z`, `a-z`, `0-9` and `_`; you choose it, and
+username must be 2-16 characters from `A-Z`, `a-z`, `0-9` and `_`; you choose it, and
 nothing checks whether it resembles your real name - a pseudonym is fine and
 recommended. Your private key never leaves your machine, and the public key itself is
 not stored either: only its fingerprint, which is what later connections are matched
@@ -93,8 +90,8 @@ game.
 - **Your IP address**, in the rate limiter: sliding-window counters keyed by your
   network (IPv6 addresses are collapsed to their /64, because a single subscriber is
   routinely handed 2^64 addresses). Each entry lasts one window (1 second for SSH
-  auth, 1 hour for new-account registration, 60 seconds for the API) and everything
-  is lost on restart.
+  logins and sessions, 1 hour for new-account registration, 60 seconds for the API)
+  and everything is lost on restart.
 - **Who is connected**: a map of which account IDs currently have a live session. It
   exists so the server can enforce its connection cap and so that a reconnect finds
   your seat instead of forfeiting your match. It stores nothing besides that - no
@@ -108,9 +105,12 @@ The server emits structured logs and OpenTelemetry traces to a self-hosted
 Loki/Tempo/Prometheus stack on the same machine. These are for finding bugs and
 abuse, and they are not published.
 
-- **Logs** can contain your network prefix (the full address only when a connection
-  is refused), a numeric player id, lobby codes, and what your session did. They do
-  not contain your username or SSH fingerprint.
+- **Logs** record your network on every connect and disconnect: an IPv4 address in
+  full, an IPv6 address reduced to its /64 prefix (and in full when a connection is
+  refused). They can also contain your SSH client's version string, your player id (a
+  random UUID that identifies the account, not you), lobby codes, and what your
+  session did. They do not contain your username or
+  SSH fingerprint.
 - **Traces** carry the SSH client version, terminal size, and the username on the
   session span. They do not carry your IP address.
 - **Metrics** are aggregate counters only (games started, sessions active, errors per
@@ -162,6 +162,10 @@ We do not sell personal data, and we do not share it for advertising. It reaches
 - **GitHub, Inc.** - hosts the static website (GitHub Pages) and the source code.
 - **Cloudflare, Inc.** - DNS and CDN in front of the website.
 
+- **An off-site backup storage provider** inside the EU - holds the encrypted
+  database backups described in section 9. The archives are encrypted on the server
+  before upload, and the provider does not hold the key.
+
 The database, the logs and the traces all run on that one server. No third-party
 analytics or monitoring service receives them.
 
@@ -173,8 +177,8 @@ GitHub and Cloudflare are US companies and may process the request data describe
 section 3 outside the EEA. Both offer data processing terms incorporating the European
 Commission's **Standard Contractual Clauses**, which is the transfer mechanism we rely
 on, alongside their own supplementary measures. No game data - accounts, matches,
-ratings, logs - is transferred to them; it stays on the server in Germany and never
-leaves the EU.
+ratings, logs - is transferred to them. It stays in the EU: on the server in Germany,
+and as encrypted backups with the EU storage provider in section 7.
 
 ---
 
@@ -185,10 +189,10 @@ leaves the EU.
 | Account, ratings, keys | Until you delete the account (section 10), or the service shuts down |
 | Match history | Kept after deletion, anonymised: it is the other players' history too |
 | Server logs | 14 days |
-| Database backups | 14 days: one is taken a day and the newest 14 are kept. A deleted account stays in older ones until they rotate out (section 10) |
+| Database backups | 14 days, on the server and off-site alike: one is taken a day and the newest 14 are kept. A deleted account stays in older ones until they rotate out (section 10) |
 | Traces | 48 hours |
 | Aggregate metrics (no personal data) | 30 days |
-| Rate-limiter counters | One window in memory: 1 second SSH auth, 1 hour registration, 60 seconds API |
+| Rate-limiter counters | One window in memory: 1 second SSH logins and sessions, 1 hour registration, 60 seconds API |
 | Live session and game state | Until you disconnect / the match ends |
 
 If the service is shut down for good, the database is deleted.
@@ -251,13 +255,21 @@ The one automated calculation is your **Elo rating**, and it is worth stating pl
 - Every account starts at **1500** per game.
 - Only **ranked** lobbies move it. New lobbies are casual by default, and casual
   matches never change a rating.
-- When a ranked match ends, players are ordered by placement and each neighbouring
-  pair is scored against each other with the standard Elo formula (K-factor 32). The
-  rating is clamped to the range 100-4000.
-- An account with very few ranked matches is treated as **provisional**: beating one
-  earns an established player nothing, because a fresh SSH keypair is free and would
-  otherwise be a free source of rating points. A provisional account's own rating
-  still moves, so it settles onto a real number as it plays.
+- When a ranked match ends, every pair of players at the table is scored against
+  each other with the standard Elo formula, the player who placed higher counting as
+  the winner of that pair. The K-factor of 32 is shared out over the pairs, so a big
+  table moves a rating about as much as a heads-up match. Shared places count as a
+  draw. The rating is clamped to the range 100-4000.
+- A player who **leaves** a ranked match before it ends never gains rating from it,
+  and loses to every player who stayed.
+- An account with fewer than **5 ranked matches** in that game, or created less than
+  **72 hours** ago, is **provisional**: beating one earns an established player
+  nothing, because a fresh SSH keypair is free and would otherwise be a free source of
+  rating points. A provisional account's own rating still moves, so it settles onto a
+  real number as it plays.
+- The same two players can move each other's ratings in at most **3** ranked matches
+  in 24 hours. Past that, their result against each other counts for nothing until a
+  day has passed, so two friends cannot farm points from each other.
 
 That is the whole of it. There is no scoring of you as a person, no advertising
 profile, and no sharing of your rating beyond the public leaderboard.
@@ -280,8 +292,9 @@ observability stack are not reachable from the internet; only the SSH port and t
 read-only JSON API are exposed. Being a hobby project run by one person, this is a
 best-effort promise and not a warranty - see the [Terms of Service](https://www.tty.cards/terms/).
 
-If you find a vulnerability, please report it privately to the address above rather
-than demonstrating it at a table.
+If you find a vulnerability, please report it privately through GitHub
+(<https://github.com/Pieczasz/tty-cards/security/advisories/new>), or by email to the
+address in section 1, rather than demonstrating it at a table.
 
 ---
 
@@ -293,6 +306,5 @@ after a change means the new version applies.
 
 ---
 
-*This document is a careful, good-faith description of what the software does. It is
-not legal advice. If you operate this service, have it reviewed by a lawyer in your
-jurisdiction before relying on it.*
+*This policy covers tty.cards as run by the operator named in section 1. If you run
+your own copy of the open-source server, it does not cover your server.*
