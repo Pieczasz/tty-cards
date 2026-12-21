@@ -17,10 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The whole composition root against a real database: it has to come up healthy,
-// answer the container healthcheck, and drain cleanly on each shutdown signal - and a boot that
-// cannot finish wiring has to release what it already opened.
-//
 //nolint:paralleltest // run installs the process-wide slog default and otel providers
 func TestRun_AgainstPostgres(t *testing.T) {
 	dsn, err := url.Parse(testutil.PostgresDSN(t))
@@ -36,15 +32,11 @@ func TestRun_AgainstPostgres(t *testing.T) {
 		t.Setenv("DB_SSLMODE", "disable")
 	}
 
-	// SIGHUP too: a process manager or a closed terminal sends it, and Go's default
-	// for it ended the process at once, with no drain and no match history.
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP} {
 		t.Run("serves until "+sig.String(), func(t *testing.T) {
 			serverEnv(t, fakeCollector(t))
 			databaseEnv(t)
 			captureLogs(t)
-			// Held for the whole subtest, so a signal run does not take fails below
-			// rather than ending the test binary.
 			held := make(chan os.Signal, 1)
 			signal.Notify(held, sig)
 			defer signal.Stop(held)
@@ -78,8 +70,6 @@ func TestRun_AgainstPostgres(t *testing.T) {
 	})
 }
 
-// awaitHealthy polls the same healthcheck the container runs until it passes, failing
-// fast if run gives up first.
 func awaitHealthy(t *testing.T, exited <-chan error) {
 	t.Helper()
 	deadline := time.After(15 * time.Second)

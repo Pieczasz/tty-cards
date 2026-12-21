@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"sync"
 	"testing"
@@ -21,8 +22,6 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 )
 
-// logSink records every slog record, Debug included, while a test runs. It swaps
-// the process-global default, so the tests using it do not run in parallel.
 type logSink struct {
 	mu      sync.Mutex
 	records []slog.Record
@@ -39,7 +38,6 @@ func (s *logSink) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
-// levels is how many times msg was logged at each level.
 func (s *logSink) levels(msg string) map[slog.Level]int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -52,7 +50,6 @@ func (s *logSink) levels(msg string) map[slog.Level]int {
 	return got
 }
 
-// snapshot is every record so far.
 func (s *logSink) snapshot() []slog.Record {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -68,10 +65,6 @@ func captureLogs(t *testing.T) *logSink {
 	return sink
 }
 
-// An ssh-agent offers every key it holds, and each offer is one call to the auth
-// handler: counted per call, one throttled client read as a burst of refusals. A
-// refusal at auth is not a session either, so it stays out of ttycards.ssh.sessions.
-//
 //nolint:paralleltest // reads process-global metrics
 func TestRateLimitAuth_CountsARefusedConnectionOnce(t *testing.T) {
 	const rejects = "ttycards.ssh.auth.rejects"
@@ -98,16 +91,12 @@ func TestRateLimitAuth_CountsARefusedConnectionOnce(t *testing.T) {
 	assert.Equal(t, int64(1), metricTotal(t, rejects, "reason", "unkeyable")-unkeyableBefore)
 }
 
-// A flood of throttled attempts used to write one warn line each, with the address,
-// into a store kept for 14 days. One per /48 per window is enough to see it.
-//
 //nolint:paralleltest // swaps the process-global logger
 func TestRateLimitAuth_WarnsOncePerNetworkPerWindow(t *testing.T) {
 	logs := captureLogs(t)
 	handler := rateLimitAuth(ratelimit.New(1, time.Minute), ratelimit.New(100, time.Minute), ratelimit.New(1, time.Minute),
 		func(ssh.Context, ssh.PublicKey) bool { return true })
 
-	// Ten /64s of one /48, each spending its budget and then refused.
 	for _, net := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "a"} {
 		addr := stubAddr{"[2001:db8:7:" + net + "::1]:22"}
 		require.True(t, handler(newStubSSHContext(addr), nil))
@@ -119,9 +108,6 @@ func TestRateLimitAuth_WarnsOncePerNetworkPerWindow(t *testing.T) {
 	assert.Equal(t, 9, got[slog.LevelDebug], "the rest are still there at debug")
 }
 
-// A taken name or an already-registered key is the player's situation, not the
-// server's failure: logged at error it paged on every typo.
-//
 //nolint:paralleltest // swaps the process-global logger
 func TestLoadOrRegisterUser_LogsUserConditionsBelowError(t *testing.T) {
 	tests := []struct {
@@ -141,7 +127,7 @@ func TestLoadOrRegisterUser_LogsUserConditionsBelowError(t *testing.T) {
 			repo.On("LoadUserByFingerprint", mock.Anything, "fp").Return(nil, nil, nil)
 			repo.On("RegisterUserWithSSHKey", mock.Anything, "user", "fp").Return(nil, nil, tt.cause)
 
-			_, err := LoadOrRegisterUser(t.Context(), repo, "user", "fp", nil)
+			_, err := loadOrRegisterUser(t.Context(), repo, "user", "fp", unbudgeted)
 			require.Error(t, err)
 
 			assert.Equal(t, map[slog.Level]int{tt.want: 1}, logs.levels("failed to register new user"))
@@ -149,10 +135,6 @@ func TestLoadOrRegisterUser_LogsUserConditionsBelowError(t *testing.T) {
 	}
 }
 
-// The duration histogram is labelled with how a session ended. Every refusal used to
-// land in it as "normal", so a burst of full-server refusals read as a wave of very
-// short, perfectly healthy sessions.
-//
 //nolint:paralleltest // reads process-global metrics
 func TestFinishSession_RecordsHowTheSessionEnded(t *testing.T) {
 	const durations = "ttycards.ssh.session.duration"
@@ -204,25 +186,18 @@ func TestFinishSession_RecordsHowTheSessionEnded(t *testing.T) {
 	}
 }
 
-// A session refused because the server is draining returned before the session span
-// and the counters, so a shutdown that turned players away left no count of them.
-//
 //nolint:paralleltest // reads process-global metrics
 func TestSessionLifecycle_ARefusalWhileDrainingIsCounted(t *testing.T) {
 	before := metricTotal(t, "ttycards.ssh.sessions", "outcome", "rejected_draining")
 	reg := &sessionRegistry{}
 	require.NoError(t, (&Server{sessions: reg}).WaitSessions(t.Context()))
 
-	srv := &ssh.Server{Handler: sessionLifecycle(Deps{}, reg)(func(ssh.Session) {})}
+	srv := &ssh.Server{Handler: sessionLifecycle(Deps{}, reg, unlimitedStarts())(func(ssh.Session) {})}
 	_, _ = testsession.New(t, srv, nil).CombinedOutput("")
 
 	assert.Equal(t, int64(1), metricTotal(t, "ttycards.ssh.sessions", "outcome", "rejected_draining")-before)
 }
 
-// A program's error is logged once, through slog: not when the input guard or
-// reportPanic has already said why the session ended, and not when a newer session
-// displacing it cancelled the program's context.
-//
 //nolint:paralleltest // swaps the slog default
 func TestReportProgramExit(t *testing.T) {
 	const msg = "session program ended with an error"
@@ -231,17 +206,31 @@ func TestReportProgramExit(t *testing.T) {
 		err      error
 		panicked bool
 		ended    bool
+		gone     bool
 		want     map[slog.Level]int
 	}{
 		{name: "a displacement", err: fmt.Errorf("%w: %w", tea.ErrProgramKilled, context.Canceled), ended: true, want: map[slog.Level]int{}},
 		{name: "an input trip", err: fmt.Errorf("%w: %w", tea.ErrProgramKilled, errInputOverBudget), want: map[slog.Level]int{}},
 		{name: "a reported panic", err: tea.ErrProgramPanic, panicked: true, want: map[slog.Level]int{}},
-		{name: "anything else", err: tea.ErrProgramKilled, want: map[slog.Level]int{slog.LevelError: 1}},
+		{name: "a write to a client that left", err: fmt.Errorf("flushing update to the writer: %w", io.EOF), want: map[slog.Level]int{}},
+		{name: "anything once the connection is gone", err: errors.New("write: broken pipe"), gone: true, want: map[slog.Level]int{}},
+		{name: "a kill", err: tea.ErrProgramKilled, want: map[slog.Level]int{slog.LevelError: 1}},
+		{name: "an interrupt", err: tea.ErrInterrupted, want: map[slog.Level]int{slog.LevelError: 1}},
+		{
+			name: "a write that failed while the client was still there",
+			err:  fmt.Errorf("error writing to output: %w", errors.New("short write")),
+			want: map[slog.Level]int{slog.LevelError: 1},
+		},
+		{
+			name: "a cancelled program nothing displaced",
+			err:  fmt.Errorf("%w: %w", tea.ErrProgramKilled, context.Canceled),
+			want: map[slog.Level]int{slog.LevelError: 1},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := captureLogs(t)
-			s := &stubSession{addr: stubAddr{"10.0.0.31:1"}}
+			s := &stubSession{addr: stubAddr{"10.0.0.31:1"}, gone: tt.gone}
 			reg := &sessionRegistry{}
 			st := &sessionState{traceCtx: t.Context(), panicked: tt.panicked}
 			st.run, st.endRun = context.WithCancel(t.Context())

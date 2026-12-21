@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// sendProxyHeader dials the listener and claims to be forwarding 203.0.113.7.
 func sendProxyHeader(t *testing.T, addr string) net.Conn {
 	t.Helper()
 	conn, err := net.Dial("tcp", addr)
@@ -25,9 +24,6 @@ func sendProxyHeader(t *testing.T, addr string) net.Conn {
 	return conn
 }
 
-// The PROXY header names the address every limiter keys on, so honoring it from any
-// peer lets any peer pick its own address. With trusted networks configured, a header
-// from anywhere else has to cost the sender its connection.
 func TestProxyListener_RefusesAHeaderFromOutsideTheTrustedNetworks(t *testing.T) {
 	t.Parallel()
 	inner, err := net.Listen("tcp", "127.0.0.1:0")

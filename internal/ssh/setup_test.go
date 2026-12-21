@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/config"
@@ -44,8 +46,6 @@ func TestNewServer_Errors(t *testing.T) {
 	assert.ErrorContains(t, err, "write host key")
 }
 
-// The tracker is shared with the stats API, which counts who is online from it. A
-// server that quietly built its own would leave that count at zero forever.
 func TestNewServer_RequiresATracker(t *testing.T) {
 	t.Parallel()
 
@@ -74,7 +74,6 @@ func TestNewServer_SetsConnectionTimeouts(t *testing.T) {
 	assert.Equal(t, 30*time.Minute, server.IdleTimeout, "a connection that vanished without a FIN must be reaped")
 }
 
-// A host key any other account on the box can read lets them impersonate the server.
 func TestEnsureHostKeyPermissions(t *testing.T) {
 	t.Parallel()
 
@@ -111,16 +110,11 @@ func TestEnsureHostKeyPermissions(t *testing.T) {
 	})
 }
 
-// stubAddr is an address whose String() is whatever the test needs, including forms
-// net.SplitHostPort refuses.
 type stubAddr struct{ s string }
 
 func (a stubAddr) Network() string { return "tcp" }
 func (a stubAddr) String() string  { return a.s }
 
-// stubSSHContext is enough ssh.Context for the auth handlers and the teardown: they
-// read the remote address, session id and client version, keep per-connection values
-// and log against the context.
 type stubSSHContext struct {
 	ssh.Context
 	ctx  context.Context
@@ -141,18 +135,14 @@ func newStubSSHContext(addr net.Addr) *stubSSHContext {
 	return &stubSSHContext{ctx: context.Background(), addr: addr}
 }
 
-// An unkeyable address must be refused, not admitted: "host:port" as a bucket key
-// gives every attempt its own window and silently turns the limiter off.
 func TestRateLimitAuth(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		addr      net.Addr
-		attempts  int
-		wantAllow bool
-		// wantNextCalls is how often the wrapped handler ran: the limiter's job is to
-		// stop reaching it, and an unkeyable address must never reach it at all.
+		name          string
+		addr          net.Addr
+		attempts      int
+		wantAllow     bool
 		wantNextCalls int
 	}{
 		{
@@ -186,8 +176,6 @@ func TestRateLimitAuth(t *testing.T) {
 	}
 }
 
-// The two IPv6 addresses share a /64, so they share a bucket: keying on the full
-// address is meaningless when one customer is handed 2^64 of them.
 func TestRateLimitAuth_CollapsesIPv6ToItsPrefix(t *testing.T) {
 	t.Parallel()
 
@@ -201,9 +189,6 @@ func TestRateLimitAuth_CollapsesIPv6ToItsPrefix(t *testing.T) {
 		"a second address in the same /64 spent someone else's budget")
 }
 
-// A free tunnel is a /48: 65,536 /64s, each a fresh per-network bucket. Without a
-// /48 budget, one tunnel started sessions - each a database lookup and a TUI - as
-// fast as it could finish handshakes.
 func TestRateLimitAuth_ATunnelSharesOneWideBudget(t *testing.T) {
 	t.Parallel()
 	narrow := ratelimit.New(1, time.Minute)
@@ -247,8 +232,6 @@ func TestAllowRegistration(t *testing.T) {
 			addrs: []string{"10.0.0.3:1", "10.0.0.3:1", "10.0.0.3:1"}, want: false,
 		},
 		{
-			// A free tunnel is a /48: without the wide budget each of its 65,536 /64s
-			// would get a fresh one.
 			name: "a /48 shares one budget across its /64s", budget: testBudget(2, 3, 10),
 			addrs: []string{"[2001:db8:1:1::1]:1", "[2001:db8:1:2::1]:1", "[2001:db8:1:3::1]:1", "[2001:db8:1:4::1]:1"},
 			want:  false,
@@ -279,9 +262,6 @@ func TestAllowRegistration(t *testing.T) {
 	}
 }
 
-// A registration refused by a wider budget did not happen, so it must not spend the
-// narrower ones: under a flood that fills the server-wide ceiling, a real player who
-// retries would otherwise find their own network locked out for the hour after.
 func TestAllowRegistration_ARefusalSpendsNothing(t *testing.T) {
 	t.Parallel()
 	budget := testBudget(1, 1, 5)
@@ -300,10 +280,6 @@ func TestAllowRegistration_ARefusalSpendsNothing(t *testing.T) {
 	assert.False(t, budget.global.Allow(""))
 }
 
-// stubSession is the one ssh.Session double: enough for sessionModel's refusal paths
-// (wish.Fatalf writes to Stderr, then exits and closes) and for the teardown helpers,
-// which only look the session up in the registry. Embedding the interface leaves every
-// other method nil on purpose: calling one is a bug in the test, not a silent pass.
 type stubSession struct {
 	ssh.Session
 	pubKey ssh.PublicKey
@@ -312,6 +288,7 @@ type stubSession struct {
 	errOut bytes.Buffer
 	exited int
 	closed bool
+	gone   bool
 }
 
 func (s *stubSession) PublicKey() ssh.PublicKey { return s.pubKey }
@@ -320,9 +297,17 @@ func (s *stubSession) RemoteAddr() net.Addr     { return s.addr }
 func (s *stubSession) Stderr() io.ReadWriter    { return &s.errOut }
 func (s *stubSession) Exit(code int) error      { s.exited = code; return nil }
 func (s *stubSession) Close() error             { s.closed = true; return nil }
-func (s *stubSession) Context() ssh.Context     { return newStubSSHContext(s.addr) }
 
-// stubUserRepo answers only what sessionModel asks of it.
+func (s *stubSession) Context() ssh.Context {
+	ctx := newStubSSHContext(s.addr)
+	if s.gone {
+		ended, end := context.WithCancel(ctx.ctx)
+		end()
+		ctx.ctx = ended
+	}
+	return ctx
+}
+
 type stubUserRepo struct {
 	db.Authenticator
 	user *db.User
@@ -338,6 +323,13 @@ func (r stubUserRepo) LoadUserByFingerprint(context.Context, string) (*db.User, 
 
 func (stubUserRepo) UpdateUserActivity(context.Context, uuid.UUID, uint) error { return nil }
 
+func unlimitedStarts() sessionStarts {
+	return sessionStarts{
+		perNetwork: ratelimit.New(math.MaxInt32, time.Minute),
+		warned:     ratelimit.New(1, time.Minute),
+	}
+}
+
 func newSessionDeps(tb testing.TB, repo db.Authenticator) Deps {
 	tb.Helper()
 	return Deps{
@@ -347,9 +339,6 @@ func newSessionDeps(tb testing.TB, repo db.Authenticator) Deps {
 	}
 }
 
-// Every refusal has to end the session with a message rather than hand bubbletea a
-// nil model and hope, and none of them may leave a tracker slot claimed: the slot is
-// per account, so a stranded one locks that player out until the process restarts.
 func TestSessionModel_RefusalPaths(t *testing.T) {
 	t.Parallel()
 
@@ -386,10 +375,8 @@ func TestSessionModel_RefusalPaths(t *testing.T) {
 			wantOutput: "The server is full",
 		},
 		{
-			name:    "the session state was already torn down",
-			session: &stubSession{addr: stubAddr{"10.0.0.4:1"}, pubKey: testPublicKey(t), user: "ghost"},
-			// No expectations: any lookup fails the test. A session that is going to be
-			// refused must not first register an account and spend the network's budget.
+			name:       "the session state was already torn down",
+			session:    &stubSession{addr: stubAddr{"10.0.0.4:1"}, pubKey: testPublicKey(t), user: "ghost"},
 			repo:       new(MockUserRepository),
 			tracker:    NewSessionTracker(0),
 			storeState: false,
@@ -419,8 +406,6 @@ func TestSessionModel_RefusalPaths(t *testing.T) {
 	}
 }
 
-// A refusal has to land on the session span as well as the client's screen, or a
-// trace shows a session that simply ended without saying why.
 func TestFailSessionf_MarksTheSessionSpan(t *testing.T) {
 	t.Parallel()
 
@@ -443,9 +428,6 @@ func TestFailSessionf_MarksTheSessionSpan(t *testing.T) {
 	assert.Equal(t, 1, s.exited)
 }
 
-// Routine connect/disconnect logs carry the network the limiter counts, never the
-// address; the warn-level refusals carry the address. Neither may fail on a session
-// that has no usable address.
 func TestLoggedAddresses(t *testing.T) {
 	t.Parallel()
 
@@ -470,7 +452,6 @@ func TestLoggedAddresses(t *testing.T) {
 	}
 }
 
-// testPublicKey is any valid key: nothing under test inspects it beyond fingerprinting.
 func testPublicKey(t *testing.T) ssh.PublicKey {
 	t.Helper()
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
@@ -480,7 +461,6 @@ func testPublicKey(t *testing.T) ssh.PublicKey {
 	return key
 }
 
-// fullTracker is a one-slot tracker with its slot already taken by another account.
 func fullTracker(t *testing.T) *SessionTracker {
 	t.Helper()
 	tracker := NewSessionTracker(1)
@@ -489,8 +469,6 @@ func fullTracker(t *testing.T) *SessionTracker {
 	return tracker
 }
 
-// The accepted path is where the tracker slot, the lobby seat and the view all get
-// tied to one session; every teardown defer reads them back out of sessionState.
 func TestSessionModel_AcceptedSessionIsFullyRegistered(t *testing.T) {
 	t.Parallel()
 
@@ -544,8 +522,6 @@ func TestSessionModel_ResumePanicStillPublishesTheSlot(t *testing.T) {
 	assert.True(t, released, "the slot claimed before ResumeSeat must still be releasable")
 }
 
-// sessionProgram is what wish calls; handing it a refused session must produce no
-// program rather than a bubbletea run over a nil model.
 func TestSessionProgram_RefusedSessionGetsNoProgram(t *testing.T) {
 	t.Parallel()
 
@@ -561,9 +537,6 @@ func TestSessionProgram_RefusedSessionGetsNoProgram(t *testing.T) {
 	assert.Nil(t, program(s), "a refused session must not get a bubbletea program")
 }
 
-// bubbletea's own recover writes the stack to the *server's* stderr and ends the
-// program, so recoverSession never fires and the client is left staring at a frozen
-// screen that then disconnects. The notice is the only thing it ever sees.
 func TestReportingModel_TellsTheClientAboutThePanic(t *testing.T) {
 	t.Parallel()
 
@@ -588,6 +561,56 @@ func TestReportingModel_TellsTheClientAboutThePanic(t *testing.T) {
 
 			assert.Contains(t, s.errOut.String(), "An unexpected internal error occurred",
 				"the panic reached the logs and the span but never the player")
+		})
+	}
+}
+
+type stalledRepo struct {
+	db.Authenticator
+	known bool
+}
+
+func (r stalledRepo) LoadUserByFingerprint(ctx context.Context, _ string) (*db.User, *db.PublicSSHKey, error) {
+	if !r.known {
+		return nil, nil, nil
+	}
+	<-ctx.Done()
+	return nil, nil, ctx.Err()
+}
+
+func (stalledRepo) RegisterUserWithSSHKey(ctx context.Context, _, _ string) (*db.User, *db.PublicSSHKey, error) {
+	<-ctx.Done()
+	return nil, nil, ctx.Err()
+}
+
+func TestSessionModel_ALoginTheDatabaseNeverAnswersIsRefusedAtItsDeadline(t *testing.T) {
+	t.Parallel()
+
+	for name, repo := range map[string]stalledRepo{
+		"loading the account":     {known: true},
+		"registering the account": {known: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s := &stubSession{addr: stubAddr{"10.0.0.13:1"}, pubKey: testPublicKey(t), user: "patient"}
+				st := &sessionState{traceCtx: t.Context()}
+				reg := &sessionRegistry{}
+				reg.store(s, st)
+				tracker := NewSessionTracker(0)
+				budget := testBudget(1, 1, 1)
+				started := time.Now()
+
+				model := sessionModel(Deps{Config: &config.Config{}, Auth: repo, Tracker: tracker}, reg, budget)(s)
+
+				assert.Nil(t, model)
+				assert.Equal(t, loginTimeout, time.Since(started))
+				assert.Contains(t, s.errOut.String(), "please try again in a moment")
+				assert.Equal(t, 1, s.exited)
+				assert.Equal(t, "rejected_login_timeout", st.outcome)
+				assert.Zero(t, tracker.Count())
+				assert.True(t, budget.net.Allow(ratelimit.NetKey("10.0.0.13")), "the login that never happened spent a registration")
+			})
 		})
 	}
 }

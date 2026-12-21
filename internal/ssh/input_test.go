@@ -20,15 +20,11 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
-// inputChunk is one Read's worth of a scripted client: wait is how long the read
-// blocks on the network before data arrives.
 type inputChunk struct {
 	data string
 	wait time.Duration
 }
 
-// scriptedInput replays chunks against a fake clock, so an hour of typing runs in
-// microseconds and the quiet gaps are exact.
 type scriptedInput struct {
 	chunks []inputChunk
 	clock  time.Time
@@ -52,7 +48,6 @@ func guardOver(in *scriptedInput) (*inputGuard, *int) {
 	return g, &trips
 }
 
-// drainGuard reads until the guard or the script stops, returning what got through.
 func drainGuard(g *inputGuard) (string, error) {
 	var got bytes.Buffer
 	buf := make([]byte, 4096)
@@ -76,8 +71,6 @@ func repeatChunks(n int, c inputChunk) []inputChunk {
 func TestInputGuard(t *testing.T) {
 	t.Parallel()
 
-	// Two hours of play: bursts of fast typing, arrow keys held down for a minute on
-	// key repeat, and the pauses a person takes to think.
 	var human []inputChunk
 	for range 120 {
 		for _, key := range []string{"a", "\x1b[A", "\x1b[99;5u", "\r"} {
@@ -105,8 +98,6 @@ func TestInputGuard(t *testing.T) {
 			wantTrip: true, maxPassed: inputBurstBytes + 4096,
 		},
 		{
-			// Under the rate budget, but never pausing: bubbletea holds all of it
-			// behind the unparseable first byte.
 			name: "a drip that never pauses is cut off at the hold limit",
 			chunks: append([]inputChunk{{data: "\xff"}},
 				repeatChunks(10_000, inputChunk{data: strings.Repeat("1", 64), wait: 100 * time.Millisecond})...),
@@ -155,8 +146,6 @@ func TestInputGuard(t *testing.T) {
 	}
 }
 
-// The guard learns about pastes from bubbletea's own messages rather than a second
-// parser of its own, and passes every message on to the session's filter.
 func TestInputGuard_FilterTracksThePaste(t *testing.T) {
 	t.Parallel()
 	g := newInputGuard(nil, nil)
@@ -173,9 +162,6 @@ func TestInputGuard_FilterTracksThePaste(t *testing.T) {
 	assert.Equal(t, tea.ResumeMsg{}, g.filter(nil, tea.SuspendMsg{}), "the session's own filter no longer runs")
 }
 
-// recordingModel keeps the messages a player's input produces. It never quits: the
-// program ends when its input does, which is also the only ending that lets
-// bubbletea's decoder hand over every event it still holds.
 type recordingModel struct{ got *[]tea.Msg }
 
 func (m recordingModel) Init() tea.Cmd { return nil }
@@ -192,8 +178,6 @@ func (m recordingModel) View() tea.View { return tea.NewView("") }
 
 var errInputEnded = errors.New("client hung up")
 
-// runGuarded runs a real bubbletea program over the guard, as a session does, feeds
-// it input and then hangs up. It returns what the model saw and how the program ended.
 func runGuarded(t *testing.T, input func(w io.Writer)) ([]tea.Msg, error) {
 	t.Helper()
 	pr, pw := io.Pipe()
@@ -219,7 +203,6 @@ func runGuarded(t *testing.T, input func(w io.Writer)) ([]tea.Msg, error) {
 		<-done
 		t.Fatal("the program never ended")
 	}
-	// Unblocks a writer the guard stopped reading for.
 	_ = pr.CloseWithError(io.ErrClosedPipe)
 	return got, err
 }
@@ -272,18 +255,12 @@ func TestSessionInput_ThroughBubbletea(t *testing.T) {
 	})
 }
 
-// The whole path over a real ssh connection: the flood has to close the session and
-// tell the player why, not leave a frozen screen.
 func TestNewServer_UnterminatedPasteClosesTheSession(t *testing.T) {
 	t.Parallel()
 	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(40), Username: "paster"})
 	assert.Contains(t, floodPaste(t, addr, "paster"), "Too much input too fast", "the player was not told why")
 }
 
-// A trip is an expected, client-caused end, and the session's one structured WARN
-// says so. wish's middleware also wrote a plain-text ERROR for it through the charm
-// logger, which bypasses slog and with it the JSON log and OTLP.
-//
 //nolint:paralleltest // swaps the process-wide slog and charm loggers
 func TestNewServer_AnInputTripLogsOnlyItsWarning(t *testing.T) {
 	charm := &screen{}
@@ -294,7 +271,6 @@ func TestNewServer_AnInputTripLogsOnlyItsWarning(t *testing.T) {
 	addr, tracker := startInProcessServer(t, &db.User{ID: testutil.UID(41), Username: "paster"})
 
 	floodPaste(t, addr, "paster")
-	// The program's exit is reported before the teardown frees the slot.
 	require.Eventually(t, func() bool { return tracker.Count() == 0 }, 5*time.Second, 10*time.Millisecond)
 
 	assert.Empty(t, charm.visible(), "a line bypassed slog")
@@ -304,8 +280,6 @@ func TestNewServer_AnInputTripLogsOnlyItsWarning(t *testing.T) {
 	}
 }
 
-// floodPaste opens a session and pastes 10 MiB with no end marker, and returns what
-// the server wrote to stderr once it has closed the session.
 func floodPaste(t *testing.T, addr, user string) string {
 	t.Helper()
 	client := dialInProcess(t, addr, user)

@@ -13,8 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// startedTable seats host and guest at a two-player match that is already playing,
-// which is the only state in which a dropped session keeps its seat on a grace timer.
 func startedTable(t *testing.T, manager *lobby.Manager, host, guest *game.Player) *lobby.Lobby {
 	t.Helper()
 	table, err := manager.CreateLobby(host, lobby.WithCardGame(catalog.Games[0].Slug), lobby.WithMaxPlayers(2))
@@ -27,11 +25,6 @@ func startedTable(t *testing.T, manager *lobby.Manager, host, guest *game.Player
 	return table
 }
 
-// A reconnect racing the old session's teardown must never end with a grace timer
-// armed on the seat the new session holds: when it fires, 90 seconds later, the
-// player who came back forfeits the match they are playing. The teardown that saw
-// itself as owner used to disarm nothing and arm the timer after the reconnect had
-// already resumed.
 func TestReleaseSession_RacingReconnectNeverLeavesTheSeatOnATimer(t *testing.T) {
 	t.Parallel()
 
@@ -66,8 +59,6 @@ func TestReleaseSession_RacingReconnectNeverLeavesTheSeatOnATimer(t *testing.T) 
 		require.NotNil(t, freshState.model, "the reconnect was refused")
 		freshState.model.Close()
 
-		// BeginShutdown gives up every seat still held on a grace timer, so a seat that
-		// survives it had none armed.
 		manager.BeginShutdown()
 		require.True(t, table.HasPlayer(player), "the reconnected player's seat was left on a grace timer")
 		manager.LeaveLobby(player)
@@ -75,9 +66,6 @@ func TestReleaseSession_RacingReconnectNeverLeavesTheSeatOnATimer(t *testing.T) 
 	}
 }
 
-// A session the server refuses never becomes the player's, so it must not touch the
-// seat held for them: cancelling the grace timer there left the seat held with no
-// session and no timer, until the engine's idle removal took it.
 func TestSessionModel_ARefusedReconnectLeavesTheGraceTimerArmed(t *testing.T) {
 	t.Parallel()
 
@@ -98,7 +86,6 @@ func TestSessionModel_ARefusedReconnectLeavesTheGraceTimerArmed(t *testing.T) {
 	model := sessionModel(deps, reg, testBudget(100, 100, 100))(s)
 	require.Nil(t, model, "the full server admitted the session")
 
-	// BeginShutdown gives up every seat still on a grace timer.
 	manager.BeginShutdown()
 	require.False(t, table.HasPlayer(player), "the refused session cancelled the grace timer")
 	manager.LeaveLobby(host)

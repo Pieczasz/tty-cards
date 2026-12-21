@@ -180,9 +180,6 @@ func TestServer_SecondSessionDisplaces(t *testing.T) {
 	err = session2.Shell()
 	require.NoError(t, err, "a second session displaces the first instead of being refused")
 
-	// Displacing has to hang up on the first session, not merely forget it: a zombie
-	// keeps its TUI, its lobby subscription and a tracker slot alive until its TCP
-	// dies. Wait returns once the server closes the channel.
 	closed := make(chan error, 1)
 	go func() { closed <- session1.Wait() }()
 	select {

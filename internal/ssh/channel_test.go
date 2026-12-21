@@ -5,7 +5,9 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,13 +15,13 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	gossh "golang.org/x/crypto/ssh"
 )
 
-// startInProcessServer runs the real NewServer over a loopback listener, with a
-// user repository that answers every fingerprint with user.
 func startInProcessServer(t *testing.T, user *db.User) (string, *SessionTracker) {
 	t.Helper()
 	return startServerWith(t, stubUserRepo{user: user})
@@ -30,14 +32,12 @@ func startServerWith(tb testing.TB, repo db.Authenticator) (string, *SessionTrac
 	return startServerWithRegistry(tb, repo, newSessionRegistry(cellBudget, extraCellBudget))
 }
 
-// startServerWithRegistry is startServerWith over a registry the test sized.
 func startServerWithRegistry(tb testing.TB, repo db.Authenticator, reg *sessionRegistry) (string, *SessionTracker) {
 	tb.Helper()
 	_, addr, tracker := startServer(tb, repo, reg)
 	return addr, tracker
 }
 
-// startServer is startServerWithRegistry for a test that drives the server itself.
 func startServer(tb testing.TB, repo db.Authenticator, reg *sessionRegistry) (*Server, string, *SessionTracker) {
 	tb.Helper()
 	deps := newSessionDeps(tb, repo)
@@ -47,6 +47,12 @@ func startServer(tb testing.TB, repo db.Authenticator, reg *sessionRegistry) (*S
 		RateLimitWindow: time.Minute,
 	}
 	deps.Tracker = NewSessionTracker(0)
+	server, addr := serveDeps(tb, deps, reg)
+	return server, addr, deps.Tracker
+}
+
+func serveDeps(tb testing.TB, deps Deps, reg *sessionRegistry) (*Server, string) {
+	tb.Helper()
 	server, err := newServer(deps, reg)
 	require.NoError(tb, err)
 
@@ -61,7 +67,7 @@ func startServer(tb testing.TB, repo db.Authenticator, reg *sessionRegistry) (*S
 		_ = server.Close()
 		<-served
 	})
-	return server, listener.Addr().String(), deps.Tracker
+	return server, listener.Addr().String()
 }
 
 func dialInProcess(tb testing.TB, addr, user string) *gossh.Client {
@@ -78,9 +84,6 @@ func dialInProcess(tb testing.TB, addr, user string) *gossh.Client {
 	return client
 }
 
-// A channel that never asks for a shell never reaches the middleware, so a cap
-// enforced there bounds nothing: one connection could hold channels open without
-// limit, each with its own request goroutine and buffers.
 func TestNewServer_CapsSessionChannelsBeforeAccept(t *testing.T) {
 	t.Parallel()
 	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(1), Username: "flooder"})
@@ -98,8 +101,6 @@ func TestNewServer_CapsSessionChannelsBeforeAccept(t *testing.T) {
 	assert.Equal(t, gossh.ResourceShortage, open.Reason)
 }
 
-// Closing a channel has to give its slot back, or a client that reconnects its
-// session channel a few times locks itself out of its own connection.
 func TestNewServer_ClosedChannelFreesItsSlot(t *testing.T) {
 	t.Parallel()
 	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(2), Username: "cycler"})
@@ -117,8 +118,6 @@ func TestNewServer_ClosedChannelFreesItsSlot(t *testing.T) {
 	}
 }
 
-// Every accepted env request is appended to the session for its whole life, so an
-// unbounded stream of them is unbounded memory from one channel.
 func TestNewServer_CapsEnvRequests(t *testing.T) {
 	t.Parallel()
 	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(3), Username: "envy"})
@@ -159,16 +158,42 @@ func testPrivateKey(tb testing.TB) ed25519.PrivateKey {
 
 func openShell(t *testing.T, client *gossh.Client) {
 	t.Helper()
-	s, err := client.NewSession()
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = s.Close() })
-	require.NoError(t, s.RequestPty("xterm", 40, 80, gossh.TerminalModes{}))
-	require.NoError(t, s.Shell())
+	startShell(t, client)
 }
 
-// Displacement has to hang up on the old connection, not just its channel: closing
-// the channel leaves the TCP connection, and any other channel on it, open until the
-// peer goes away on its own.
+func startShell(t *testing.T, client *gossh.Client) *gossh.Session {
+	t.Helper()
+	s := newSession(t, client)
+	require.NoError(t, s.RequestPty("xterm", 40, 80, gossh.TerminalModes{}))
+	require.NoError(t, s.Shell())
+	return s
+}
+
+func newSession(t *testing.T, client *gossh.Client) *gossh.Session {
+	t.Helper()
+	var s *gossh.Session
+	require.Eventually(t, func() bool {
+		opened, err := client.NewSession()
+		s = opened
+		return err == nil
+	}, 5*time.Second, 10*time.Millisecond, "the connection refused a session channel")
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+type countingRepo struct {
+	db.Authenticator
+	user  *db.User
+	loads atomic.Int64
+}
+
+func (r *countingRepo) LoadUserByFingerprint(context.Context, string) (*db.User, *db.PublicSSHKey, error) {
+	r.loads.Add(1)
+	return r.user, &db.PublicSSHKey{}, nil
+}
+
+func (*countingRepo) UpdateUserActivity(context.Context, uuid.UUID, uint) error { return nil }
+
 func TestNewServer_DisplacementClosesTheOldConnection(t *testing.T) {
 	t.Parallel()
 	user := &db.User{ID: testutil.UID(4), Username: "twice"}
@@ -201,12 +226,10 @@ func (unopenableChannel) Accept() (gossh.Channel, <-chan *gossh.Request, error) 
 	return nil, nil, errUnopenable
 }
 
-// A channel that never opened has no request stream to filter: the caller gets the
-// cause and nothing to read from, and no filtering goroutine is left behind.
-func TestEnvCappedChannel_AcceptFailureIsReturned(t *testing.T) {
+func TestSessionChannel_AcceptFailureIsReturned(t *testing.T) {
 	t.Parallel()
 
-	ch, reqs, err := envCappedChannel{NewChannel: unopenableChannel{}}.Accept()
+	ch, reqs, err := sessionChannel{NewChannel: unopenableChannel{}}.Accept()
 
 	require.ErrorIs(t, err, errUnopenable)
 	assert.Nil(t, ch)
@@ -225,8 +248,6 @@ func windowChangePayload(w, h uint32) []byte {
 	return gossh.Marshal(struct{ Columns, Rows, PxW, PxH uint32 }{w, h, 0, 0})
 }
 
-// openRawSession opens a session channel with a pty and nothing else, so the test
-// sends every request that follows itself.
 func openRawSession(t *testing.T, client *gossh.Client) gossh.Channel {
 	t.Helper()
 	ch, reqs, err := client.OpenChannel("session", nil)
@@ -245,8 +266,6 @@ func sendWindowChanges(ch gossh.Channel, n int) {
 	}
 }
 
-// within fails the test unless fn returns inside five seconds: room for a loaded
-// -race run, and a wedged connection never answers at all.
 func within(t *testing.T, what string, fn func()) {
 	t.Helper()
 	done := make(chan struct{})
@@ -261,8 +280,6 @@ func within(t *testing.T, what string, fn func()) {
 	}
 }
 
-// openAnotherChannel is the probe for a wedged connection: the request mux that
-// would answer it is the one a blocked request stream backs up.
 func openAnotherChannel(client *gossh.Client) {
 	ch, reqs, err := client.OpenChannel("session", nil)
 	if err == nil {
@@ -271,11 +288,6 @@ func openAnotherChannel(client *gossh.Client) {
 	}
 }
 
-// charm ssh hands each window-change to a one-slot channel with a blocking send from
-// the goroutine reading the channel's requests, and the pty-req already filled the
-// slot. Before the shell nothing reads it, so a second resize stopped that goroutine
-// for good, the connection's request mux backed up behind it, and the connection was
-// never read again: no idle timeout, no teardown, and a listener slot gone for good.
 func TestNewServer_WindowChangeBeforeShellDoesNotWedge(t *testing.T) {
 	t.Parallel()
 	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(91), Username: "wedge"})
@@ -288,8 +300,6 @@ func TestNewServer_WindowChangeBeforeShellDoesNotWedge(t *testing.T) {
 	within(t, "a second channel", func() { openAnotherChannel(client) })
 }
 
-// heldRepo refuses every lookup, but only once the test lets it: until then the
-// session handler is parked inside sessionModel, past every read of the pty.
 type heldRepo struct {
 	stubUserRepo
 	entered, release chan struct{}
@@ -301,8 +311,6 @@ func (r heldRepo) LoadUserByFingerprint(ctx context.Context, fp string) (*db.Use
 	return r.stubUserRepo.LoadUserByFingerprint(ctx, fp)
 }
 
-// A refused session's handler returns while its request stream is still open, and
-// nothing read the window changes it got on the way to the refusal.
 func TestNewServer_WindowChangeDuringRefusalDoesNotWedge(t *testing.T) {
 	t.Parallel()
 	repo := heldRepo{
@@ -323,15 +331,9 @@ func TestNewServer_WindowChangeDuringRefusalDoesNotWedge(t *testing.T) {
 	within(t, "a second channel", func() { openAnotherChannel(client) })
 }
 
-// An authenticated connection that opens no session (`ssh -N`) held a listener slot
-// for the whole idle timeout, never counted and never logged. A connection with a
-// session open is not affected, and one whose sessions have all closed is held to
-// the same bound again.
 func TestNewServer_ClosesAConnectionWithNoSessionOpen(t *testing.T) {
 	t.Parallel()
 	reg := newSessionRegistry(cellBudget, extraCellBudget)
-	// Counted from accept, so it has to outlast a handshake and the second subtest's
-	// NewSession on a loaded -race run; within's 5s still bounds the close.
 	reg.sessionless = 2 * time.Second
 	addr, _ := startServerWithRegistry(t, stubUserRepo{user: &db.User{ID: testutil.UID(96), Username: "idler"}}, reg)
 	closed := func(client *gossh.Client) <-chan struct{} {
@@ -349,26 +351,140 @@ func TestNewServer_ClosesAConnectionWithNoSessionOpen(t *testing.T) {
 		within(t, "closing the sessionless connection", func() { <-gone })
 	})
 
-	t.Run("with one open, then after it closes", func(t *testing.T) {
+	t.Run("with one running, then after it closes", func(t *testing.T) {
 		t.Parallel()
 		client := dialInProcess(t, addr, "idler")
 		gone := closed(client)
-		s, err := client.NewSession()
-		require.NoError(t, err)
+		s := startShell(t, client)
 
 		select {
 		case <-gone:
-			t.Fatal("a connection with a session open was closed")
+			t.Fatal("a connection with a session running was closed")
 		case <-time.After(2 * reg.sessionless):
 		}
 		require.NoError(t, s.Close())
 		within(t, "closing the connection its last session left", func() { <-gone })
 	})
+
+	t.Run("a channel that never asks for a shell does not hold it", func(t *testing.T) {
+		t.Parallel()
+		client := dialInProcess(t, addr, "idler")
+		gone := closed(client)
+		_, err := client.NewSession()
+		require.NoError(t, err)
+
+		within(t, "closing the connection behind a shell-less channel", func() { <-gone })
+	})
 }
 
-// OpenSSH's ControlMaster runs a second `ssh` as a second session channel on the
-// connection the first one opened. Displacing the first session hung up that shared
-// connection, and with it the session that had just arrived.
+func TestNewServer_ClosesAChannelThatNeverAsksForAShell(t *testing.T) {
+	t.Parallel()
+	reg := newSessionRegistry(cellBudget, extraCellBudget)
+	reg.sessionless = 2 * time.Second
+	addr, tracker := startServerWithRegistry(t, stubUserRepo{user: &db.User{ID: testutil.UID(97), Username: "idler"}}, reg)
+	client := dialInProcess(t, addr, "idler")
+	connectionGone := make(chan struct{})
+	go func() {
+		_ = client.Wait()
+		close(connectionGone)
+	}()
+	startShell(t, client)
+	require.Eventually(t, func() bool { return tracker.Count() == 1 }, 5*time.Second, 10*time.Millisecond)
+
+	idle := openRawSession(t, client)
+	within(t, "closing the shell-less channel", func() { _, _ = io.Copy(io.Discard, idle) })
+
+	select {
+	case <-connectionGone:
+		t.Fatal("the running session's connection was closed with the idle channel")
+	default:
+	}
+	assert.Equal(t, 1, tracker.Count(), "the running session lost its slot")
+}
+
+func TestNewServer_ClosesAConnectionThatKeepsOpeningSessionChannels(t *testing.T) {
+	t.Parallel()
+	repo := &countingRepo{user: &db.User{ID: testutil.UID(98), Username: "churner"}}
+	addr, _ := startServerWith(t, repo)
+	client := dialInProcess(t, addr, "churner")
+	gone := make(chan struct{})
+	go func() {
+		_ = client.Wait()
+		close(gone)
+	}()
+
+	opened := 0
+	for range 100 * maxChannelsPerConnection {
+		ch, reqs, err := client.OpenChannel("session", nil)
+		if err != nil {
+			continue
+		}
+		opened++
+		go gossh.DiscardRequests(reqs)
+		_, _ = ch.SendRequest("pty-req", true, ptyReqPayload(120, 40))
+		_, _ = ch.SendRequest("shell", true, nil)
+		_ = ch.Close()
+	}
+
+	within(t, "closing the churning connection", func() { <-gone })
+	assert.LessOrEqual(t, opened, maxChannelsPerConnection)
+	assert.LessOrEqual(t, repo.loads.Load(), int64(maxChannelsPerConnection), "the churn reached the database")
+}
+
+func TestNewServer_AFewReconnectsOnOneConnectionAreAllServed(t *testing.T) {
+	t.Parallel()
+	repo := &countingRepo{user: &db.User{ID: testutil.UID(99), Username: "muxer"}}
+	addr, tracker := startServerWith(t, repo)
+	client := dialInProcess(t, addr, "muxer")
+	gone := make(chan struct{})
+	go func() {
+		_ = client.Wait()
+		close(gone)
+	}()
+
+	for reconnect := range int64(6) {
+		s := startShell(t, client)
+		require.Eventually(t, func() bool { return repo.loads.Load() == reconnect+1 && tracker.Count() == 1 },
+			5*time.Second, 10*time.Millisecond, "a reconnect on the multiplexed connection was not served")
+		require.NoError(t, s.Close())
+	}
+
+	select {
+	case <-gone:
+		t.Fatal("the multiplexed connection was closed")
+	default:
+	}
+}
+
+func TestNewServer_SessionStartsAreLimitedPerNetworkBeforeTheDatabase(t *testing.T) {
+	t.Parallel()
+	const perWindow, refused = 3, 4
+	repo := &countingRepo{user: &db.User{ID: testutil.UID(100), Username: "starter"}}
+	deps := newSessionDeps(t, repo)
+	deps.Config = &config.Config{SSHKeyPath: t.TempDir() + "/id_ed25519", RateLimitCount: perWindow, RateLimitWindow: time.Hour}
+	deps.Tracker = NewSessionTracker(0)
+	_, addr := serveDeps(t, deps, newSessionRegistry(cellBudget, extraCellBudget))
+	client := dialInProcess(t, addr, "starter")
+
+	for started := range int64(perWindow) {
+		s := startShell(t, client)
+		require.Eventually(t, func() bool { return repo.loads.Load() == started+1 }, 5*time.Second, 10*time.Millisecond,
+			"a session inside the budget was not started")
+		require.NoError(t, s.Close())
+	}
+	for range refused {
+		s := newSession(t, client)
+		var stderr lockedBuffer
+		s.Stderr = &stderr
+		require.NoError(t, s.RequestPty("xterm", 40, 80, gossh.TerminalModes{}))
+		require.NoError(t, s.Shell())
+		within(t, "refusing the session", func() { _ = s.Wait() })
+		assert.Contains(t, stderr.String(), "Too many sessions", "the refused player was not told why")
+	}
+
+	assert.Equal(t, int64(perWindow), repo.loads.Load(), "a refused session start reached the database")
+}
+
 func TestNewServer_SecondChannelOnTheSameConnectionDisplacesOnlyTheFirst(t *testing.T) {
 	t.Parallel()
 	addr, tracker := startInProcessServer(t, &db.User{ID: testutil.UID(94), Username: "muxer"})
@@ -394,11 +510,6 @@ func TestNewServer_SecondChannelOnTheSameConnectionDisplacesOnlyTheFirst(t *test
 	assert.Equal(t, 1, tracker.Count())
 }
 
-// Closing a displaced session's channel alone ends nothing on the server: wish
-// quits its program only when the session's context ends, which charm ssh shares
-// across the connection, and the channel cap frees the slot as soon as the channel
-// closes. One connection looping shells would otherwise keep a live TUI per shell,
-// each holding its size budget and its lobby feed.
 func TestNewServer_SameConnectionDisplacementEndsTheOldSession(t *testing.T) {
 	t.Parallel()
 	reg := newSessionRegistry(cellBudget, extraCellBudget)
@@ -411,8 +522,6 @@ func TestNewServer_SameConnectionDisplacementEndsTheOldSession(t *testing.T) {
 	}
 
 	for range 2 * maxSessionsPerConnection {
-		// The displaced channel closes only once its program has quit, so its slot
-		// under the per-connection cap frees a little after the next shell starts.
 		var s *gossh.Session
 		require.Eventually(t, func() bool {
 			var err error
@@ -424,7 +533,6 @@ func TestNewServer_SameConnectionDisplacementEndsTheOldSession(t *testing.T) {
 		require.NoError(t, s.Shell())
 		require.Eventually(t, func() bool { return tracker.Count() == 1 && live() >= 1 },
 			3*time.Second, 10*time.Millisecond)
-		// Long enough for the program to be running before the next shell displaces it.
 		time.Sleep(200 * time.Millisecond)
 	}
 
@@ -432,10 +540,19 @@ func TestNewServer_SameConnectionDisplacementEndsTheOldSession(t *testing.T) {
 		"displaced sessions still running")
 }
 
-// A displaced session's program has to quit before its channel closes: bubbletea's
-// teardown is what leaves the alt screen and pops the keyboard mode, and it was
-// cancelled and hung up on in the same breath, so its restore never reached the
-// client.
+func TestNewServer_DisplacementFromAnotherConnectionRestoresTheOldTerminalAndSaysWhy(t *testing.T) {
+	t.Parallel()
+	addr, tracker := startInProcessServer(t, &db.User{ID: testutil.UID(98), Username: "roamer"})
+	first, out := shellRecording(t, dialInProcess(t, addr, "roamer"))
+	require.Eventually(t, func() bool { return tracker.Count() == 1 }, 3*time.Second, 10*time.Millisecond)
+
+	openShell(t, dialInProcess(t, addr, "roamer"))
+
+	within(t, "the displaced session's end", func() { _ = first.Wait() })
+	assertRestored(t, out.String())
+	assert.Contains(t, out.String(), displacedNotice, "the old terminal was never told why it closed")
+}
+
 func TestNewServer_SameConnectionDisplacementRestoresTheOldTerminal(t *testing.T) {
 	t.Parallel()
 	addr, tracker := startInProcessServer(t, &db.User{ID: testutil.UID(97), Username: "restorer"})
@@ -447,4 +564,5 @@ func TestNewServer_SameConnectionDisplacementRestoresTheOldTerminal(t *testing.T
 
 	within(t, "the displaced session's end", func() { _ = first.Wait() })
 	assertRestored(t, out.String())
+	assert.Contains(t, out.String(), displacedNotice)
 }
