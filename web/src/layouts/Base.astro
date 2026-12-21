@@ -4,13 +4,9 @@ import "../styles/global.css";
 interface Props {
   title: string;
   description: string;
-  /** Omit on the home page; set to the route path elsewhere, e.g. "/blog/". */
   path?: string;
-  /** Emitted only on the home page, where the claim is about the product itself. */
   appSchema?: boolean;
-  /** Set on blog posts: switches og:type to article and adds article metadata. */
   article?: { published: Date; modified?: Date };
-  /** Utility routes (404) that must stay out of the index. */
   noindex?: boolean;
 }
 
@@ -36,16 +32,11 @@ const nav = [
 
 const footLinks = [
   { href: "/blog/", label: "blog" },
-  { href: "https://github.com/Pieczasz/tty-cards", label: "github" },
+  { href: "https://github.com/Pieczasz/tty-cards", label: "source" },
   { href: "/privacy/", label: "privacy" },
   { href: "/terms/", label: "terms" },
 ];
 
-/*
- * WebSite sits alongside SoftwareApplication on the home page. It is what search
- * engines read for the site-level name that feeds a sitelinks block;
- * SoftwareApplication alone does not supply one.
- */
 const schemas: object[] = [];
 
 if (appSchema) {
@@ -83,8 +74,6 @@ if (appSchema) {
     <title>{title}</title>
     <meta name="description" content={description} />
 
-    {/* max-image-preview:large opts into full-size images in results and Discover.
-        Without it Google may only ever show a thumbnail. */}
     <meta
       name="robots"
       content={
@@ -101,7 +90,6 @@ if (appSchema) {
     <meta property="og:site_name" content="tty.cards" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:image" content={ogImage} />
-    {/* Some scrapers refuse to render a card without explicit dimensions. */}
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
@@ -131,9 +119,6 @@ if (appSchema) {
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
 
-    {/* The icons are cropped to the framed spade rather than the full logo. The
-        whole composition - outer margin, the >_ prompt, the small card marks - is
-        illegible below about 64px; the panel alone still reads at 32. */}
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -157,13 +142,11 @@ if (appSchema) {
       ))
     }
 
-    <!-- Pages inject per-route <head> tags here (e.g. BlogPosting JSON-LD).
-         Without this named slot, slot="head" content is dropped silently. -->
     <slot name="head" />
   </head>
 
-  <body>
-    <div class="scanlines motion-reduce:animate-none" aria-hidden="true"></div>
+  <body class="flex min-h-svh flex-col">
+    <div class="scanlines" aria-hidden="true"></div>
 
     <a
       href="#main"
@@ -179,7 +162,7 @@ if (appSchema) {
       >
         <a href="/" class="font-bold text-fg">tty.cards</a>
         <nav aria-label="Primary">
-          <ul class="flex flex-wrap gap-x-panel gap-y-cell text-[0.9rem]">
+          <ul class="flex flex-wrap gap-x-panel gap-y-cell text-small">
             {
               nav.map((l) => (
                 <li>
@@ -197,18 +180,18 @@ if (appSchema) {
       </div>
     </header>
 
-    <main id="main">
+    <main id="main" class="flex-1">
       <slot />
     </main>
 
-    <footer class="mt-[12ch] border-t border-frame text-[0.85rem]">
+    <footer class="mt-[12ch] border-t border-frame">
       <div
         class="shell flex flex-wrap items-center justify-between gap-x-panel gap-y-cell py-panel"
       >
-        <p class="text-dim">
+        <p class="text-small text-dim">
           <span class="text-accent">tty.cards</span> - cards over ssh
         </p>
-        <ul class="flex flex-wrap gap-x-panel gap-y-cell">
+        <ul class="flex flex-wrap gap-x-panel gap-y-cell text-small">
           {
             footLinks.map((l) => (
               <li>

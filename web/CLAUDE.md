@@ -12,13 +12,22 @@ Manage it with `astro dev stop`, `astro dev status`, and `astro dev logs`.
 
 ```
 pnpm build     # astro build -> dist/
-pnpm check     # astro check (needs typescript 6.x; 7.x lacks the API it uses)
+pnpm check     # astro check (needs typescript 6.x: @astrojs/check refuses 7.x)
 pnpm lint      # biome check .
 pnpm fmt       # biome check --write .
 ```
 
 Run Biome from this directory, not the repo root. Invoked from above, it reports
 `web/biome.json` as a nested config and exits.
+
+Node is the `.nvmrc` major (26) and pnpm is the `packageManager` pin (12.x); CI reads
+both. pnpm 12 needs `pnpm/action-setup` v6.1.0 or newer in
+`.github/workflows/web.yml`.
+
+`typescript` stays on 6.x on purpose. `astro check` exits with "does not currently
+support TypeScript 7.0" and `@astrojs/check` peers on `^5 || ^6`. The way to 7.x is
+`@astrojs/ts-content-mapper` plus `tsc --noEmit --runExternalCode`, which Astro still
+calls experimental; it type-checked this tree cleanly when tried (2026-12).
 
 ## Conventions
 
@@ -32,6 +41,12 @@ Run Biome from this directory, not the repo root. Invoked from above, it reports
   strings). Measures like `max-w-[62ch]` and card geometry like `w-[6ch]` are not
   spacing and stay literal; the card values are mirrored by `CARD_W`/`OVERLAP` in
   `CardFan.astro`.
+- Type sizes are tokens on the same rule: `text-display` (the ssh command),
+  `text-title` (page h1), `text-section` (home h2), `text-lead`, `text-body`,
+  `text-small`, `text-micro` (labels, with `tracking-label`), `text-term` (the demo
+  terminal). A size between two of these is drift, not a new step.
+- Motion is one moment per page (the typed hero, cards dealt and sections risen
+  once). No ambient loops, and nothing animates in answer to a key press.
 - Content sections are wrapped in `TerminalWindow.astro`. Its frame is a CSS border
   with a notched title, not box-drawing glyphs - do not "fix" that back to
   characters. `╭───╮` is five glyph advances but a box-drawing glyph's advance is
@@ -43,12 +58,14 @@ Run Biome from this directory, not the repo root. Invoked from above, it reports
   bleed past any border. Both heroes are the exception to the rule above, not an
   oversight.
 - Animation lives in `src/scripts/motion.ts`, driven by `data-typewriter`,
-  `data-reveal`, `data-rise` and `data-deal` attributes. The hero types its command
-  out, then `data-reveal` elements fade up behind it. Import from `motion/mini`, not
-  `motion` - the full entry costs ~20KB brotli for `inView` and `stagger`, both of
-  which are reimplemented in that file in a few lines.
+  `data-rise` and `data-deal` attributes. The hero types its command out; the copy
+  under it is present at first paint and is not animated. Entrances use the native
+  `element.animate` with `fill: "backwards"`, so a staggered card is hidden during its
+  delay without a library; the `motion` package is no longer imported.
+  Entrances use one curve, `cubic-bezier(0.23, 1, 0.32, 1)` (`--ease-out` in CSS),
+  travel at most ~12px and never overshoot.
 - Reveals set `opacity: 0` from JS, never from CSS, so a failed bundle leaves the
-  page visible rather than blank. There is a 4s failsafe that clears any hide the
+  page visible rather than blank. There is a 5s failsafe that clears any hide the
   observer never got to.
 - `output: 'static'`. No adapter, no server runtime, no API routes. Live numbers
   come from the Go server at runtime via `LiveStats.astro`, not at build time.

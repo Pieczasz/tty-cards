@@ -7,12 +7,10 @@ const posts = (await getCollection("blog", ({ data }) => !data.draft)).sort(
   (a, b) => b.data.date.valueOf() - a.data.date.valueOf(),
 );
 
-const fmt = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, ".");
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
 const base = Astro.site ?? new URL("https://www.tty.cards");
 
-// A Blog node lets the index be understood as a feed of the posts below it, rather
-// than as an unrelated page that happens to contain links.
 const schema = {
   "@context": "https://schema.org",
   "@type": "Blog",
@@ -40,13 +38,13 @@ const schema = {
     set:html={JSON.stringify(schema)}
     slot="head"
   />
-  <section class="shell pt-[clamp(5ch,7vw,10ch)]" data-hero>
+  <section class="shell pt-page">
     <h1
-      class="mb-gutter text-[clamp(1.4rem,3vw+0.6rem,2.4rem)] leading-[1.2] font-bold text-balance"
+      class="mb-gutter text-title font-bold text-balance"
     >
       How this thing is built.
     </h1>
-    <p class="max-w-[62ch] text-[clamp(1rem,1.1vw+0.7rem,1.3rem)] text-muted text-pretty">
+    <p class="max-w-[62ch] text-lead text-muted text-pretty">
       Some random notes about the project, if you are interested.
     </p>
   </section>
@@ -73,13 +71,16 @@ const schema = {
                   href={`/blog/${p.id}/`}
                   class="group/post grid gap-x-gutter gap-y-[0.4ch] py-gutter max-sm:grid-cols-1 sm:grid-cols-[minmax(0,12ch)_minmax(0,1fr)]"
                 >
-                  <span class="text-[0.9rem] tabular-nums text-dim">
-                    {fmt(p.data.date)}
-                  </span>
+                  <time
+                    class="text-small tabular-nums text-dim"
+                    datetime={isoDay(p.data.date)}
+                  >
+                    {isoDay(p.data.date)}
+                  </time>
                   <span class="font-bold text-fg transition-colors group-hover/post:text-accent">
                     {p.data.title}
                   </span>
-                  <span class="text-[0.93rem] text-dim text-pretty sm:col-start-2">
+                  <span class="text-small text-dim text-pretty sm:col-start-2">
                     {p.data.description}
                   </span>
                 </a>

@@ -10,13 +10,13 @@ export const getStaticPaths: GetStaticPaths = async () => {
   return posts.map((post) => ({ params: { id: post.id }, props: { post } }));
 };
 
-// getStaticPaths cannot infer prop types back into the component, so declare them.
 interface Props {
   post: CollectionEntry<"blog">;
 }
 
 const { post } = Astro.props as Props;
 const { Content } = await render(post);
+const published = post.data.date.toISOString().slice(0, 10);
 
 const url = new URL(`/blog/${post.id}/`, Astro.site ?? "https://www.tty.cards")
   .href;
@@ -27,8 +27,6 @@ const schema = {
   headline: post.data.title,
   description: post.data.description,
   datePublished: post.data.date.toISOString(),
-  // Google treats a BlogPosting without dateModified as never updated. Until posts
-  // carry an explicit updated date, published is the honest answer.
   dateModified: post.data.date.toISOString(),
   author: { "@type": "Person", name: "Pieczasz" },
   publisher: { "@type": "Organization", name: "tty.cards" },
@@ -38,7 +36,6 @@ const schema = {
   inLanguage: "en",
 };
 
-// Breadcrumbs give the result a "tty.cards > blog > post" trail instead of a raw URL.
 const crumbs = {
   "@context": "https://schema.org",
   "@type": "BreadcrumbList",
@@ -79,19 +76,16 @@ const crumbs = {
     slot="head"
   />
 
-  <article class="shell max-w-[82ch] pt-[clamp(5ch,7vw,9ch)]" data-hero>
-    {/* A flex row rather than a sentence with a link in it: the arrow already gives
-        the link a non-colour cue, and keeping it out of a text block is what stops
-        axe's link-in-text-block rule (WCAG 1.4.1) from applying at all. */}
+  <article class="shell max-w-[82ch] pt-page">
     <div
-      class="flex flex-wrap items-center gap-x-panel gap-y-cell text-[0.8rem] tracking-[0.18em] uppercase"
+      class="flex flex-wrap items-center gap-x-panel gap-y-cell text-micro tracking-label uppercase"
     >
       <BackLink href="/blog/" label="blog" />
-      <span class="text-dim">{post.data.date.toISOString().slice(0, 10)}</span>
+      <time class="text-dim" datetime={published}>{published}</time>
     </div>
 
     <h1
-      class="mt-gutter mb-[5ch] text-[clamp(1.4rem,3vw+0.6rem,2.3rem)] leading-[1.25] font-bold text-balance"
+      class="mt-gutter mb-gap text-title font-bold text-balance"
     >
       {post.data.title}
     </h1>

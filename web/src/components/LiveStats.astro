@@ -1,35 +1,26 @@
 ---
-/*
- * Live server state: who is online, how many hands are in progress, and the top of
- * the leaderboard.
- *
- * The site itself stays static. This fetches from the Go server's read-only JSON
- * endpoint at runtime, so the numbers are real without the site needing a runtime of
- * its own. PUBLIC_API_BASE lets a local dev point at a local server.
- *
- * Everything server-renders with placeholders and degrades quietly: if the endpoint
- * is unreachable (offline, first deploy, server down) the panel says so instead of
- * showing zeros, which would read as "nobody plays this".
- */
 const apiBase = import.meta.env.PUBLIC_API_BASE ?? "https://tty.cards/api";
+
+const stats = [
+  ["players", "online"],
+  ["hands", "in play"],
+  ["tables", "open"],
+];
+const placeholderRows = [0, 1, 2, 3, 4];
 ---
 
 <div data-live-stats data-api={apiBase}>
   <div class="grid grid-cols-3 gap-gutter border-b border-frame pb-panel">
     {
-      [
-        ["players", "online"],
-        ["hands", "in play"],
-        ["tables", "open"],
-      ].map(([key, label]) => (
+      stats.map(([key, label]) => (
         <div>
           <p
             class="text-[clamp(1.4rem,3.5vw,2.2rem)] leading-none font-bold tabular-nums text-accent"
             data-stat={key}
           >
-            <span class="text-frame-lit">--</span>
+            <span class="text-dim">--</span>
           </p>
-          <p class="mt-cell text-[0.78rem] tracking-[0.12em] text-dim uppercase">
+          <p class="mt-cell text-micro tracking-label text-dim uppercase">
             {label}
           </p>
         </div>
@@ -37,27 +28,29 @@ const apiBase = import.meta.env.PUBLIC_API_BASE ?? "https://tty.cards/api";
     }
   </div>
 
-  <ol class="mt-panel text-[0.95rem]" data-board>
+  <ol class="mt-panel" data-board>
     {
-      [0, 1, 2, 3, 4].map((i) => (
+      placeholderRows.map((i) => (
         <li
           class:list={[
             "flex items-baseline gap-gutter py-row",
             i > 0 && "border-t border-dotted border-frame",
           ]}
         >
-          <span class="shrink-0 font-bold whitespace-pre text-frame-lit">
+          <span class="shrink-0 font-bold whitespace-pre text-dim">
             {`${i + 1}`.padStart(2, " ")}.
           </span>
-          <span class="min-w-0 flex-1 truncate text-frame-lit">-</span>
-          <span class="shrink-0 tabular-nums text-frame-lit">----</span>
+          <span class="min-w-0 flex-1 truncate text-dim">-</span>
+          <span class="min-w-[4ch] shrink-0 text-right tabular-nums text-dim">----</span>
         </li>
       ))
     }
   </ol>
 
-  <p class="mt-panel text-[0.8rem] text-dim" data-note>
-    <span class="text-frame-lit">connecting...</span>
+  <p class="mt-panel min-h-[3.2em] text-micro text-dim sm:min-h-[1.6em]" data-note>
+    <noscript>
+      Live numbers need JavaScript. The game does not: ssh tty.cards
+    </noscript>
   </p>
 </div>
 
@@ -67,108 +60,142 @@ const apiBase = import.meta.env.PUBLIC_API_BASE ?? "https://tty.cards/api";
     hands_in_play: number;
     tables_open: number;
   };
-  type Entry = { rank: number; username: string; elo: number };
+  type Entry = { rank: number; username: string; game: string; elo: number };
 
-  const MEDAL = ["text-gold", "text-silver", "text-bronze"];
+  const MEDAL_CLASSES = ["text-gold", "text-silver", "text-bronze"];
+  const BOARD_SIZE = 5;
+  const REQUEST_TIMEOUT_MS = 4000;
+  const REFRESH_EVERY_MS = 30_000;
+  const COUNT_UP_STEPS = 14;
+  const COUNT_UP_TICK_MS = 45;
+
+  const NOTE_CONNECTING = "connecting…";
+  const NOTE_LIVE = `<span class="text-ok">*</span> live from the server, refreshed every 30s`;
+  const NOTE_UNREACHABLE = `server unreachable - the numbers are shy right now. The game still works: <span class="text-accent">ssh tty.cards</span>`;
+  const EMPTY_BOARD = `<li class="py-row text-dim">No ranked games played yet. Be first.</li>`;
+
+  const HTML_ENTITIES: Record<string, string> = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  };
+
+  const escapeHtml = (value: unknown) =>
+    String(value ?? "").replace(/[&<>"']/g, (c) => HTML_ENTITIES[c] as string);
+
+  const countsMayAnimate = !matchMedia("(prefers-reduced-motion: reduce)")
+    .matches;
+  const formatCount = new Intl.NumberFormat().format;
+
+  function countUpTo(el: HTMLElement, target: number) {
+    const steps = Math.min(target, COUNT_UP_STEPS);
+    if (steps < 2) {
+      el.textContent = formatCount(target);
+      return;
+    }
+    let step = 0;
+    const tick = setInterval(() => {
+      step += 1;
+      el.textContent = formatCount(Math.round((target * step) / steps));
+      if (step >= steps) clearInterval(tick);
+    }, COUNT_UP_TICK_MS);
+  }
+
+  function paintStats(root: HTMLElement, stats: Stats) {
+    const firstPaint = !root.hasAttribute("data-painted");
+    root.setAttribute("data-painted", "");
+    const values: Record<string, number> = {
+      players: stats.players_online,
+      hands: stats.hands_in_play,
+      tables: stats.tables_open,
+    };
+    for (const [key, value] of Object.entries(values)) {
+      const el = root.querySelector<HTMLElement>(`[data-stat="${key}"]`);
+      if (!el) continue;
+      const count = Number(value) || 0;
+      if (firstPaint && countsMayAnimate) countUpTo(el, count);
+      else el.textContent = formatCount(count);
+    }
+  }
+
+  function boardRow(entry: Entry, index: number) {
+    const medal = MEDAL_CLASSES[index] ?? "text-dim";
+    const separator = index > 0 ? "border-t border-dotted border-frame" : "";
+    const place = String(index + 1).padStart(2, " ");
+    return `<li class="flex items-baseline gap-gutter py-row ${separator}">
+            <span class="shrink-0 font-bold whitespace-pre ${medal}">${place}.</span>
+            <span class="min-w-0 flex-1 truncate" title="${escapeHtml(entry.username)}">${escapeHtml(entry.username)}</span>
+            <span class="shrink-0 text-[0.85em] text-dim lowercase">${escapeHtml(entry.game)}</span>
+            <span class="min-w-[4ch] shrink-0 text-right tabular-nums text-dim">${Number(entry.elo) || 0}</span>
+          </li>`;
+  }
+
+  function paintBoard(root: HTMLElement, entries: Entry[]) {
+    const board = root.querySelector<HTMLElement>("[data-board]");
+    if (!board) return;
+    board.innerHTML = entries.length
+      ? entries.slice(0, BOARD_SIZE).map(boardRow).join("")
+      : EMPTY_BOARD;
+  }
+
+  function setNote(root: HTMLElement, html: string) {
+    const note = root.querySelector<HTMLElement>("[data-note]");
+    if (note) note.innerHTML = html;
+  }
+
+  async function fetchLiveState(api: string, signal: AbortSignal) {
+    const [statsRes, boardRes] = await Promise.all([
+      fetch(`${api}/v1/stats`, { signal }),
+      fetch(`${api}/v1/leaderboard?limit=${BOARD_SIZE}`, { signal }),
+    ]);
+    if (!statsRes.ok || !boardRes.ok) throw new Error("bad status");
+
+    const stats = (await statsRes.json()) as Stats;
+    const entries = (await boardRes.json()) as Entry[];
+    const wellFormed =
+      stats && typeof stats === "object" && Array.isArray(entries);
+    if (!wellFormed) throw new Error("bad shape");
+    return { stats, entries };
+  }
+
+  async function refresh(root: HTMLElement) {
+    const abort = new AbortController();
+    const timeout = setTimeout(() => abort.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const api = root.dataset.api ?? "";
+      const { stats, entries } = await fetchLiveState(api, abort.signal);
+      paintStats(root, stats);
+      paintBoard(root, entries);
+      setNote(root, NOTE_LIVE);
+    } catch {
+      setNote(root, NOTE_UNREACHABLE);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function pollWhileTabIsVisible(root: HTMLElement) {
+    refresh(root);
+    setInterval(() => {
+      if (!document.hidden) refresh(root);
+    }, REFRESH_EVERY_MS);
+  }
+
+  function startOnceScrolledIntoView(root: HTMLElement) {
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      pollWhileTabIsVisible(root);
+    });
+    observer.observe(root);
+  }
 
   for (const root of document.querySelectorAll<HTMLElement>(
     "[data-live-stats]",
   )) {
-    const api = root.dataset.api ?? "";
-    const note = root.querySelector<HTMLElement>("[data-note]");
-    const board = root.querySelector<HTMLElement>("[data-board]");
-
-    const setNote = (html: string) => {
-      if (note) note.innerHTML = html;
-    };
-
-    const paintStats = (s: Stats) => {
-      const map: Record<string, number> = {
-        players: s.players_online,
-        hands: s.hands_in_play,
-        tables: s.tables_open,
-      };
-      for (const [key, value] of Object.entries(map)) {
-        const el = root.querySelector<HTMLElement>(`[data-stat="${key}"]`);
-        if (!el) continue;
-        // Count up, so a live number feels live rather than just appearing.
-        const target = Number(value) || 0;
-        const steps = Math.min(target, 14);
-        if (steps < 2) {
-          el.textContent = String(target);
-          continue;
-        }
-        let i = 0;
-        const tick = setInterval(() => {
-          i += 1;
-          el.textContent = String(Math.round((target * i) / steps));
-          if (i >= steps) clearInterval(tick);
-        }, 45);
-      }
-    };
-
-    const paintBoard = (rows: Entry[]) => {
-      if (!board) return;
-      if (!rows.length) {
-        board.innerHTML = `<li class="py-row text-dim">No ranked games played yet. Be first.</li>`;
-        return;
-      }
-      board.innerHTML = rows
-        .slice(0, 5)
-        .map((r, i) => {
-          const medal = MEDAL[i] ?? "text-dim";
-          const sep = i > 0 ? "border-t border-dotted border-frame" : "";
-          const name = r.username
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;");
-          return `<li class="flex items-baseline gap-gutter py-row ${sep}">
-            <span class="shrink-0 font-bold whitespace-pre ${medal}">${String(i + 1).padStart(2, " ")}.</span>
-            <span class="min-w-0 flex-1 truncate">${name}</span>
-            <span class="shrink-0 tabular-nums text-dim">${Number(r.elo) || 0}</span>
-          </li>`;
-        })
-        .join("");
-    };
-
-    const load = async () => {
-      try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 4000);
-        const [statsRes, boardRes] = await Promise.all([
-          fetch(`${api}/v1/stats`, { signal: ctrl.signal }),
-          fetch(`${api}/v1/leaderboard?limit=5`, { signal: ctrl.signal }),
-        ]);
-        clearTimeout(timer);
-        if (!statsRes.ok || !boardRes.ok) throw new Error("bad status");
-
-        const stats = (await statsRes.json()) as Stats;
-        const rows = (await boardRes.json()) as Entry[];
-
-        paintStats(stats);
-        paintBoard(rows);
-        setNote(
-          `<span class="text-ok">*</span> live from the server, refreshed every 30s`,
-        );
-      } catch {
-        // Deliberately not zeros: an unreachable server is not an empty server.
-        setNote(
-          `<span class="text-dim">server unreachable - the numbers are shy right now. The game still works: <span class="text-accent">ssh tty.cards</span></span>`,
-        );
-      }
-    };
-
-    // Only start once visible, and stop polling when the tab is hidden.
-    const io = new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        io.disconnect();
-        load();
-        setInterval(() => {
-          if (!document.hidden) load();
-        }, 30_000);
-      }
-    });
-    io.observe(root);
+    setNote(root, NOTE_CONNECTING);
+    startOnceScrolledIntoView(root);
   }
 </script>
