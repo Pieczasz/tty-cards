@@ -43,7 +43,6 @@ func TestUserRepository_RegisterUserWithSSHKey(t *testing.T) {
 		require.ErrorContains(t, err, "username already taken")
 	})
 
-	// D-4: "Alice" and "alice" read as one player on a leaderboard.
 	t.Run("a case variant of a taken name is taken", func(t *testing.T) {
 		t.Parallel()
 		first, _, err := repo.RegisterUserWithSSHKey(t.Context(), "Case_Name", "fp_case_1")
@@ -128,8 +127,6 @@ func TestUserRepository_LoadUserByFingerprint(t *testing.T) {
 		require.NotNil(t, user)
 		require.NotNil(t, key)
 		assert.Equal(t, "player_two", user.Username)
-		// One nested Preload loads every level of the chain: this is what the session
-		// seats the player with.
 		require.Len(t, user.Rankings, 1)
 		assert.Equal(t, "LoadGame", user.Rankings[0].Game.Name)
 	})
@@ -151,8 +148,6 @@ func TestUserRepository_UpdateUserActivity(t *testing.T) {
 	user, key, err := repo.RegisterUserWithSSHKey(t.Context(), "player_three", "fingerprint_xyz")
 	require.NoError(t, err)
 
-	// Backdate both timestamps. Asserting only "After or Equal" would pass even if
-	// UpdateUserActivity did nothing at all, since Equal covers the no-op.
 	stale := time.Now().Add(-24 * time.Hour).UTC()
 	require.NoError(t, database.Model(&db.User{}).Where("id = ?", user.ID.String()).
 		Update("last_seen_at", stale).Error)
@@ -170,8 +165,6 @@ func TestUserRepository_UpdateUserActivity(t *testing.T) {
 		"last_used_at must move forward: got %v, seeded %v", updatedKey.LastUsedAt, stale)
 }
 
-// A displacing login during GDPR erase must not restore last_seen_at on the
-// anonymised row: the null is what "never seen" means after erasure.
 func TestUserRepository_UpdateUserActivitySkipsAnAnonymisedAccount(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -190,10 +183,6 @@ func TestUserRepository_UpdateUserActivitySkipsAnAnonymisedAccount(t *testing.T)
 	assert.True(t, row.LastSeenAt.IsZero(), "activity after erase must not resurrect last_seen_at")
 }
 
-// Reproduction: soft-deleting a user leaves its public_keys row matching, and the
-// Preload"s deleted_at IS NULL only empties the association. The old code returned
-// &dbKey.User unconditionally, so the ssh auth path saw a non-nil user with ID 0 and
-// logged the deleted account in as user zero.
 func TestUserRepository_SoftDeletedUserDoesNotAuthenticate(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -204,7 +193,6 @@ func TestUserRepository_SoftDeletedUserDoesNotAuthenticate(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, database.Delete(&db.User{}, "id = ?", created.ID.String()).Error)
 
-	// The key row is deliberately left behind: that is the state the fix is about.
 	var key db.PublicSSHKey
 	require.NoError(t, database.First(&key, createdKey.ID).Error)
 
@@ -219,8 +207,6 @@ func TestUserRepository_SoftDeletedUserDoesNotAuthenticate(t *testing.T) {
 	assert.True(t, users[0].DeletedAt.Valid, "a deleted user must not come back on login")
 }
 
-// The public key carries a preloaded User, which GORM would happily upsert
-// alongside the timestamp - so every login became a write to the users table.
 func TestUserRepository_UpdateUserActivityDoesNotWriteUsers(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -264,7 +250,6 @@ func TestUserRepository_UserMatchHistoryRejectsNegativeLimit(t *testing.T) {
 	require.NoError(t, database.Create(match).Error)
 	require.NoError(t, database.Create(&db.MatchParticipant{MatchID: match.ID, UserID: u.ID, Placement: 1}).Error)
 
-	// GORM treats a negative Limit as "no limit", which would stream the whole table.
 	history, err := repo.UserMatchHistory(ctx, u.ID, -1)
 	require.NoError(t, err)
 	assert.Empty(t, history)
@@ -286,8 +271,6 @@ func TestUserRepository_BestPlayersCachesShortTables(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, best, 1)
 
-	// Fewer rankings than the limit still counts as a warm cache, so pulling the
-	// rows out from under it must not change the answer.
 	require.NoError(t, database.Where("1 = 1").Delete(&db.Ranking{}).Error)
 
 	cached, err := repo.BestPlayers(ctx, "", 25)
@@ -295,9 +278,6 @@ func TestUserRepository_BestPlayersCachesShortTables(t *testing.T) {
 	assert.Len(t, cached, 1, "a table shorter than the limit must still be cached")
 }
 
-// A limit above bestPlayersCacheSize (200) cannot be answered from an entry that
-// only holds 200 rows, so it must bypass the cache in both directions rather than
-// serve - or store - a silently truncated board.
 func TestUserRepository_BestPlayersBypassesCacheAboveItsSize(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -316,7 +296,6 @@ func TestUserRepository_BestPlayersBypassesCacheAboveItsSize(t *testing.T) {
 
 	require.NoError(t, database.Where("1 = 1").Delete(&db.Ranking{}).Error)
 
-	// Had the oversized ask been cached, this would still answer 1.
 	again, err := repo.BestPlayers(ctx, "", 201)
 	require.NoError(t, err)
 	assert.Empty(t, again, "an oversized limit must not be served from the cache")
@@ -408,9 +387,6 @@ func TestUserRepository_BestPlayers_FiltersBySlugAfterRename(t *testing.T) {
 	assert.Empty(t, byName, "the display name is not the filter identity")
 }
 
-// An operator soft-delete hides a users or games row from the default scope but leaves
-// the rankings hanging off it, so the Preload came back empty and the public board
-// showed a nameless row still holding that account's rating.
 func TestUserRepository_BestPlayersSkipsSoftDeletedOwners(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -434,7 +410,6 @@ func TestUserRepository_BestPlayersSkipsSoftDeletedOwners(t *testing.T) {
 	require.NoError(t, database.Delete(gone).Error)
 
 	for _, slug := range []string{"", "live"} {
-		// A fresh repository per board, so each is a real query rather than the cache.
 		best, err := repository.NewUserRepository(database).BestPlayers(ctx, slug, 10)
 		require.NoError(t, err)
 		require.Len(t, best, 1, "board %q", slug)
@@ -490,9 +465,6 @@ func TestUserRepository_UserMatchHistory(t *testing.T) {
 	assert.Equal(t, "HistoryGame", history[0].Match.Game.Name)
 }
 
-// Equal Elo is the common case at the starting rating. Without a tiebreaker Postgres
-// may return those rows in any order, so the board visibly reshuffles every time the
-// cache expires and nobody can tell which rank is theirs.
 func TestUserRepository_BestPlayersOrderIsStableAcrossEqualRatings(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -508,7 +480,6 @@ func TestUserRepository_BestPlayersOrderIsStableAcrossEqualRatings(t *testing.T)
 		}).Error)
 	}
 
-	// A fresh repository per read, so each one is a real query rather than the cache.
 	first, err := repository.NewUserRepository(database).BestPlayers(ctx, "tiebreak", 20)
 	require.NoError(t, err)
 	require.Len(t, first, 20)
@@ -529,9 +500,6 @@ func usernamesOf(rankings []db.Ranking) []string {
 	return names
 }
 
-// A login must touch exactly two rows. The preloads hang Rankings (and their Games)
-// off the user and a User off the key, and GORM's save hooks upsert every association
-// they can see - so a timestamp write used to rewrite the player's whole rating set.
 func TestUserRepository_UpdateUserActivityWritesNoAssociations(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -570,8 +538,6 @@ func TestUserRepository_UpdateUserActivityWritesNoAssociations(t *testing.T) {
 	_ = key
 }
 
-// deletionFixture seats two players at one recorded ranked match, so what erasing one
-// of them removes can be checked against what the other keeps.
 type deletionFixture struct {
 	leaver *db.User
 	other  *db.User
@@ -611,8 +577,6 @@ func seedDeletionFixture(t *testing.T, database *gorm.DB, repo db.UserRepository
 func assertIdentityErased(t *testing.T, database *gorm.DB, f deletionFixture) {
 	t.Helper()
 
-	// Unscoped on both counts: a soft delete would leave the row - and with it the
-	// unique fingerprint and the (user_id, game_id) ranking key - in place.
 	var keys, rankings int64
 	require.NoError(t, database.Unscoped().Model(&db.PublicSSHKey{}).
 		Where("user_id = ?", f.leaver.ID.String()).Count(&keys).Error)
@@ -644,14 +608,12 @@ func assertHistorySurvives(t *testing.T, database *gorm.DB, repo db.UserReposito
 	require.Len(t, history, 1, "the other player's history is their data, not the leaver's")
 	assert.Equal(t, 2, history[0].Placement)
 
-	// The erased seat is still in the match and still resolves - to the anonymised name.
 	var seat db.MatchParticipant
 	require.NoError(t, database.Preload("User").
 		Where("match_id = ? AND user_id = ?", f.match.ID, f.leaver.ID.String()).First(&seat).Error)
 	assert.Equal(t, db.AnonymisedUsername(f.leaver.ID), seat.User.Username)
 	assert.Equal(t, 12, seat.EloDelta, "the Elo already paid out stays paid out")
 
-	// Reading the row back is also what proves a NULL last_seen_at scans.
 	profile, err := repo.UserProfile(ctx, f.leaver.ID)
 	require.NoError(t, err)
 	assert.Equal(t, db.AnonymisedUsername(f.leaver.ID), profile.Username)
@@ -659,8 +621,6 @@ func assertHistorySurvives(t *testing.T, database *gorm.DB, repo db.UserReposito
 	assert.Empty(t, profile.Rankings)
 }
 
-// Self-service erasure (GDPR art. 17). The account has to stop existing as an identity
-// while the matches other players played against it keep resolving to a name.
 func TestUserRepository_DeleteAccount(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -668,8 +628,6 @@ func TestUserRepository_DeleteAccount(t *testing.T) {
 	ctx := t.Context()
 	f := seedDeletionFixture(t, database, repo)
 
-	// Warming the cache first is the point: the erased name has to go within the
-	// request rather than whenever the five-minute TTL happens to lapse.
 	before, err := repo.BestPlayers(ctx, "", 10)
 	require.NoError(t, err)
 	require.Len(t, before, 2, "both players start on the board")
@@ -686,15 +644,11 @@ func TestUserRepository_DeleteAccount(t *testing.T) {
 
 	require.NoError(t, repo.DeleteAccount(ctx, f.leaver.ID), "erasure repeats without failing")
 
-	// The fingerprint is free again, and what it opens is a different account.
 	returning, _, err := repo.RegisterUserWithSSHKey(ctx, "returning", "fp_leaver")
 	require.NoError(t, err)
 	assert.NotEqual(t, f.leaver.ID, returning.ID, "a returning key must not reopen the erased account")
 }
 
-// An operator soft-delete hides the row from the default scope, and the anonymising
-// UPDATE is default-scoped: it matched nothing, so erasure reported ErrUserNotFound for
-// an account that still holds its name.
 func TestUserRepository_DeleteAccountErasesASoftDeletedUser(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -712,8 +666,6 @@ func TestUserRepository_DeleteAccountErasesASoftDeletedUser(t *testing.T) {
 	assert.Equal(t, db.AnonymisedUsername(user.ID), username, "the soft-deleted account kept its name")
 }
 
-// An id that was never a user is not a silent success: the caller asked to erase
-// something specific and nothing was erased.
 func TestUserRepository_DeleteAccountUnknownUser(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)

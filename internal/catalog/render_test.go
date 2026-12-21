@@ -23,17 +23,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Every game view is checked here rather than in its own package because the bug this
-// pins is shared: nothing in the layout enforces its own budget. PadCenter and Place
-// both hand overwide content straight through, so a hand or a stack of card backs that
-// does not fit is passed to the terminal to wrap, and one wrapped row shifts every row
-// under it. Golden files would pin the pixels; this pins the only property that has to
-// hold at every size.
 func TestGameViews_RenderInsideTheTerminal(t *testing.T) {
 	t.Parallel()
 
 	sizes := []struct{ w, h int }{
-		{styles.MinWidth, styles.MinHeight}, // the smallest terminal the router admits
+		{styles.MinWidth, styles.MinHeight},
 		{80, 24},
 		{100, 30},
 		{120, 40},
@@ -62,10 +56,6 @@ func TestGameViews_RenderInsideTheTerminal(t *testing.T) {
 	}
 }
 
-// A view for player A must never print another seat's card faces at a freshly dealt
-// table. Poker's showdown reveals by design, which poker.SeatsFor's own tests pin;
-// before it, poker shows nobody else's hole cards either, so every game is checked
-// for no other seat's cards anywhere in the frame.
 func TestGameViews_NeverShowAnotherSeatsCards(t *testing.T) {
 	t.Parallel()
 
@@ -91,7 +81,7 @@ func TestGameViews_NeverShowAnotherSeatsCards(t *testing.T) {
 
 			for _, card := range others {
 				if containsCard(hero, card) {
-					continue // the hero holds one like it; its glyphs are theirs to show
+					continue
 				}
 				assert.NotContains(t, out, cardGlyphs(card),
 					"%v belongs to another seat", card)
@@ -100,9 +90,6 @@ func TestGameViews_NeverShowAnotherSeatsCards(t *testing.T) {
 	}
 }
 
-// cardGlyphs is the rank-and-suit pair a card is recognisable by in a rendered frame:
-// the compact strip and the mini cards both print exactly this, so it is read off a
-// mini card with its brackets and padding trimmed.
 func cardGlyphs(c deck.Card) string {
 	return strings.Trim(tuitest.StripANSI(components.RenderMiniCard(styles.NewTheme(true), c)), "[ ]")
 }
@@ -128,7 +115,6 @@ func seatedView(t *testing.T, entry Entry, seats, width, height int) tea.Model {
 	return m
 }
 
-// seatedEngineAndView starts a real table of the given size and binds a view to seat 0.
 func seatedEngineAndView(t *testing.T, entry Entry, seats, width, height int) (*game.Engine, tea.Model) {
 	t.Helper()
 
@@ -148,12 +134,6 @@ func seatedEngineAndView(t *testing.T, entry Entry, seats, width, height int) (*
 	return engine, model
 }
 
-// requireSameGame is the one check that catches a catalog entry whose Rules and View
-// belong to different games. Copy the Hearts entry, change only Rules, and every
-// other test still passes: the view renders a table it has no state for, so it prints
-// almost nothing and asserts nothing. The packages are named for the game on both
-// sides of the tree (internal/game/<g> and internal/tui/views/gameview/<g>), so comparing
-// the leaf is enough - and it is the convention a new game has to follow anyway.
 func requireSameGame(t *testing.T, rules game.Rules, model tea.Model) {
 	t.Helper()
 	rulesPkg := path.Base(reflect.TypeOf(rules).Elem().PkgPath())
@@ -163,10 +143,6 @@ func requireSameGame(t *testing.T, rules game.Rules, model tea.Model) {
 		"this catalog entry pairs the %s rules with the %s view", rulesPkg, viewPkg)
 }
 
-// setHand overwrites the hand the view has cached, which is the only way to render a
-// size the rules never deal. Poker holds its hole cards in its seat rows rather than
-// the shared base state, so it keeps the hand it was dealt. The views' model types are
-// unexported, so the embedded Session's Base is reached by name.
 func setHand(m tea.Model, hand []deck.Card) {
 	if path.Base(reflect.TypeOf(m).Elem().PkgPath()) == "poker" {
 		return
@@ -174,7 +150,6 @@ func setHand(m tea.Model, hand []deck.Card) {
 	reflect.ValueOf(m).Elem().FieldByName("Base").FieldByName("Hand").Set(reflect.ValueOf(hand))
 }
 
-// longHand is n distinct cards, cycling suits so the hand is as wide as a real one.
 func longHand(n int) []deck.Card {
 	suits := []deck.Suit{deck.Spades, deck.Hearts, deck.Diamonds, deck.Clubs}
 	hand := make([]deck.Card, 0, n)

@@ -4,6 +4,7 @@ package systemtest
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,131 +25,94 @@ import (
 func TestSystemRankedResultReachesLeaderboardAndProfile(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
-
-	ctx := t.Context()
 	userRepo := repository.NewUserRepository(gormDB)
 	matchRepo := newSignallingMatchRepo(repository.NewMatchRepository(gormDB))
-	manager := lobby.NewManager(ctx, matchRepo, catalog.NewRegistry())
+	manager := lobby.NewManager(t.Context(), matchRepo, catalog.NewRegistry())
 
-	players := make([]*game.Player, 0, 3)
-	for _, name := range []string{"alice", "bob", "carol"} {
-		user, _, err := userRepo.RegisterUserWithSSHKey(ctx, name, "fingerprint-"+name)
-		require.NoError(t, err)
-		players = append(players, lobby.NewPlayer(user))
-	}
-	leader := players[0]
-
-	l, err := manager.CreateLobby(leader,
-		lobby.WithCardGame(pokerSlug),
-		lobby.WithMaxPlayers(3),
-		lobby.WithRanked(true),
-	)
-	require.NoError(t, err)
-	for _, g := range players[1:] {
-		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), g)))
-	}
-
-	events, subErr := l.Subscribe(leader.ID)
-	require.NoError(t, subErr)
-	t.Cleanup(func() { l.Unsubscribe(leader.ID, events) })
-
-	for _, p := range players {
-		require.NoError(t, manager.ToggleReady(p))
-	}
-	engine := awaitGameStart(t, l, events)
-
-	playOutMatch(t, engine)
+	players := registerPlayers(t, userRepo, "alice", "bob", "carol")
+	l := seatPlayers(t, manager, players, lobby.WithCardGame(pokerSlug), lobby.WithMaxPlayers(3), lobby.WithRanked(true))
+	playOutMatch(t, startGame(t, manager, l, players))
 
 	matchRepo.awaitFinalize(t)
 	require.True(t, manager.WaitForFinalizers(30*time.Second), "ranked write must drain")
-
-	best, err := userRepo.BestPlayers(ctx, "", 10)
-	require.NoError(t, err)
-	require.NotEmpty(t, best, "a finished ranked game must populate the leaderboard")
-
-	var moved bool
-	for _, r := range best {
-		if r.Elo != uint32(elo.DefaultRating) {
-			moved = true
-		}
-	}
-	assert.True(t, moved, "at least one player's Elo must change after a ranked game")
-
+	assertSomeLeaderboardEloMoved(t, userRepo)
 	for _, p := range players {
-		profile, err := userRepo.UserProfile(ctx, p.UserID)
-		require.NoError(t, err)
-		assert.NotEmpty(t, profile.Rankings, "%s should have a ranking row", profile.Username)
-
-		history, err := userRepo.UserMatchHistory(ctx, p.UserID, 10)
-		require.NoError(t, err)
-		require.Len(t, history, 1, "%s should have exactly one recorded match", profile.Username)
-		assert.Positive(t, history[0].Placement, "placement is 1-based")
-		assert.Equal(t, pokerGame, history[0].Match.Game.Name)
-		assert.True(t, history[0].Match.Ranked, "history must remember this was a rated game")
+		assertRankedMatchInProfile(t, userRepo, p.UserID)
 	}
 }
 
-// A casual lobby records the result in match history but must not touch Elo:
-// players still want to see what they played, ratings stay for ranked lobbies.
 func TestSystemCasualGameRecordsHistoryWithoutElo(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
-
-	ctx := t.Context()
 	userRepo := repository.NewUserRepository(gormDB)
-	matchRepo := repository.NewMatchRepository(gormDB)
-	manager := lobby.NewManager(ctx, matchRepo, catalog.NewRegistry())
+	manager := lobby.NewManager(t.Context(), repository.NewMatchRepository(gormDB), catalog.NewRegistry())
 
-	players := make([]*game.Player, 0, 2)
-	for _, name := range []string{"dave", "erin"} {
-		user, _, err := userRepo.RegisterUserWithSSHKey(ctx, name, "fingerprint-"+name)
-		require.NoError(t, err)
-		players = append(players, lobby.NewPlayer(user))
-	}
+	players := registerPlayers(t, userRepo, "dave", "erin")
+	l := seatPlayers(t, manager, players, lobby.WithCardGame(pokerSlug), lobby.WithMaxPlayers(2), lobby.WithRanked(false))
+	playOutMatch(t, startGame(t, manager, l, players))
 
-	l, err := manager.CreateLobby(players[0],
-		lobby.WithCardGame(pokerSlug),
-		lobby.WithMaxPlayers(2),
-		lobby.WithRanked(false),
-	)
-	require.NoError(t, err)
-	require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), players[1])))
-
-	events, subErr := l.Subscribe(players[0].ID)
-	require.NoError(t, subErr)
-	t.Cleanup(func() { l.Unsubscribe(players[0].ID, events) })
 	for _, p := range players {
-		require.NoError(t, manager.ToggleReady(p))
-	}
-	engine := awaitGameStart(t, l, events)
-
-	playOutMatch(t, engine)
-
-	// The write lands on the lobby's watcher goroutine, so wait for the history row
-	// to appear rather than assuming it is already there.
-	for _, p := range players {
-		userID := p.UserID
-		require.Eventually(t, func() bool {
-			history, err := userRepo.UserMatchHistory(ctx, userID, 10)
-			return err == nil && len(history) == 1
-		}, 10*time.Second, 100*time.Millisecond, "a casual game belongs in match history")
-
-		history, err := userRepo.UserMatchHistory(ctx, userID, 10)
-		require.NoError(t, err)
-		assert.Positive(t, history[0].Placement, "placement is 1-based")
-		assert.Equal(t, pokerGame, history[0].Match.Game.Name)
-		assert.False(t, history[0].Match.Ranked, "the profile shows this row as a casual game")
-		assert.Zero(t, history[0].EloDelta, "a casual result must not move Elo")
-
-		profile, err := userRepo.UserProfile(ctx, userID)
-		require.NoError(t, err)
-		assert.Empty(t, profile.Rankings, "a casual game must not create a ranking row")
+		awaitOneHistoryRow(t, userRepo, p.UserID)
+		assertCasualMatchInProfile(t, userRepo, p.UserID)
 	}
 }
 
-// signallingMatchRepo wraps the real repository and announces each completed ranked
-// write, so the test waits on the write itself instead of polling the database.
-// The embedded interface supplies every other method unchanged.
+func registerPlayers(t *testing.T, userRepo *repository.UserRepository, names ...string) []*game.Player {
+	t.Helper()
+	players := make([]*game.Player, 0, len(names))
+	for _, name := range names {
+		user, _, err := userRepo.RegisterUserWithSSHKey(t.Context(), name, "fingerprint-"+name)
+		require.NoError(t, err)
+		players = append(players, lobby.NewPlayer(user))
+	}
+	return players
+}
+
+func assertSomeLeaderboardEloMoved(t *testing.T, userRepo *repository.UserRepository) {
+	t.Helper()
+	best, err := userRepo.BestPlayers(t.Context(), "", 10)
+	require.NoError(t, err)
+	require.NotEmpty(t, best, "a finished ranked game must populate the leaderboard")
+	moved := slices.ContainsFunc(best, func(r db.Ranking) bool { return r.Elo != uint32(elo.DefaultRating) })
+	assert.True(t, moved, "at least one player's Elo must change after a ranked game")
+}
+
+func assertRankedMatchInProfile(t *testing.T, userRepo *repository.UserRepository, userID uuid.UUID) {
+	t.Helper()
+	profile, err := userRepo.UserProfile(t.Context(), userID)
+	require.NoError(t, err)
+	assert.NotEmpty(t, profile.Rankings, "%s should have a ranking row", profile.Username)
+
+	history, err := userRepo.UserMatchHistory(t.Context(), userID, 10)
+	require.NoError(t, err)
+	require.Len(t, history, 1, "%s should have exactly one recorded match", profile.Username)
+	assert.Positive(t, history[0].Placement, "placement is 1-based")
+	assert.Equal(t, pokerGame, history[0].Match.Game.Name)
+	assert.True(t, history[0].Match.Ranked, "history must remember this was a rated game")
+}
+
+func awaitOneHistoryRow(t *testing.T, userRepo *repository.UserRepository, userID uuid.UUID) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		history, err := userRepo.UserMatchHistory(t.Context(), userID, 10)
+		return err == nil && len(history) == 1
+	}, 10*time.Second, 100*time.Millisecond, "a casual game belongs in match history")
+}
+
+func assertCasualMatchInProfile(t *testing.T, userRepo *repository.UserRepository, userID uuid.UUID) {
+	t.Helper()
+	history, err := userRepo.UserMatchHistory(t.Context(), userID, 10)
+	require.NoError(t, err)
+	assert.Positive(t, history[0].Placement, "placement is 1-based")
+	assert.Equal(t, pokerGame, history[0].Match.Game.Name)
+	assert.False(t, history[0].Match.Ranked, "the profile shows this row as a casual game")
+	assert.Zero(t, history[0].EloDelta, "a casual result must not move Elo")
+
+	profile, err := userRepo.UserProfile(t.Context(), userID)
+	require.NoError(t, err)
+	assert.Empty(t, profile.Rankings, "a casual game must not create a ranking row")
+}
+
 type signallingMatchRepo struct {
 	db.MatchRepository
 	finalizeSignal
@@ -159,9 +123,9 @@ func newSignallingMatchRepo(inner db.MatchRepository) *signallingMatchRepo {
 }
 
 func (s *signallingMatchRepo) FinalizeRankedMatch(
-	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int,
+	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int, leavers []uuid.UUID,
 ) (map[uuid.UUID]uint32, error) {
-	ratings, err := s.MatchRepository.FinalizeRankedMatch(ctx, ref, orderedUserIDs, places)
+	ratings, err := s.MatchRepository.FinalizeRankedMatch(ctx, ref, orderedUserIDs, places, leavers)
 	s.fire()
 	return ratings, err
 }

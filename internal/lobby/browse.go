@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -12,21 +13,17 @@ import (
 
 const (
 	defaultBrowseLimit = 20
-	// MaxBrowseLimit is the most entries one BrowseLobbies call returns.
-	MaxBrowseLimit = 200
+	MaxBrowseLimit     = 200
 )
 
-// BrowseMode filters the browse by whether a table is ranked.
 type BrowseMode uint8
 
-// The browse filters.
 const (
 	BrowseAny BrowseMode = iota
 	BrowseRanked
 	BrowseCasual
 )
 
-// BrowseEntry is one open public table as the browse screen lists it.
 type BrowseEntry struct {
 	Code       string
 	Slug       string
@@ -34,17 +31,14 @@ type BrowseEntry struct {
 	Players    int
 	MaxPlayers int
 	Ranked     bool
-	// AvgElo is the table's average rating in its game, unrated seats at the start.
-	AvgElo uint32
-	// EloDelta is how far AvgElo is from the browsing player's own rating.
-	EloDelta int
+	AvgElo     uint32
+	EloDelta   int
 }
 
 func (e BrowseEntry) hasRoom() bool { return e.Players < e.MaxPlayers }
 
-// BrowseFilter narrows BrowseLobbies. The zero value lists every open public table.
 type BrowseFilter struct {
-	Slug         string // empty means any
+	Slug         string
 	Mode         BrowseMode
 	OnlyWithRoom bool
 	Limit        int
@@ -67,21 +61,12 @@ func (f BrowseFilter) matches(e BrowseEntry) bool {
 	return true
 }
 
-// BrowseLobbies lists the public waiting tables matching f, closest in rating to p
-// first. A nil p is matched at the starting rating.
 func (m *Manager) BrowseLobbies(p *game.Player, f BrowseFilter) []BrowseEntry {
 	if m == nil {
 		return nil
 	}
 	lobbies := m.publicLobbies()
-	var ratings map[string]uint32
-	if p != nil {
-		// A forfeiter's session still holds the login's ratings: see Manager.written.
-		m.mu.RLock()
-		ratings = withRatings(p, m.written[p.ID]).Ratings
-		m.mu.RUnlock()
-	}
-
+	ratings := m.currentRatings(p)
 	limit := f.limit()
 	entries := make([]BrowseEntry, 0, min(len(lobbies), limit))
 	for _, l := range lobbies {
@@ -100,6 +85,15 @@ func (m *Manager) BrowseLobbies(p *game.Player, f BrowseFilter) []BrowseEntry {
 	return entries[:min(len(entries), limit)]
 }
 
+func (m *Manager) currentRatings(p *game.Player) map[string]uint32 {
+	if p == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return withRatings(p, m.written[p.ID]).Ratings
+}
+
 func (f BrowseFilter) limit() int {
 	if f.Limit <= 0 {
 		return defaultBrowseLimit
@@ -107,9 +101,6 @@ func (f BrowseFilter) limit() int {
 	return min(f.Limit, MaxBrowseLimit)
 }
 
-// browseEntry is false for a table no longer on offer. The cache holds pointers, and
-// a miss that scanned just before a table went private or started stores it anyway,
-// so the list is only as right as this re-check under the lobby's own lock.
 func (l *Lobby) browseEntry() (BrowseEntry, bool) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -121,19 +112,23 @@ func (l *Lobby) browseEntry() (BrowseEntry, bool) {
 		Code:       l.code,
 		Slug:       l.game.Slug,
 		GameName:   l.game.Name,
-		Players:    1 + len(l.guests),
+		Players:    l.seatCountLocked(),
 		MaxPlayers: l.options.maxPlayers,
 		Ranked:     l.options.isRanked,
 		AvgElo:     l.averageEloLocked(),
 	}, true
 }
 
-// onOfferLocked is whether the table belongs in a browse. Caller holds l.mu.
+func (l *Lobby) isOnOffer() bool {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.onOfferLocked()
+}
+
 func (l *Lobby) onOfferLocked() bool {
 	return !l.options.isPrivate && l.state == waiting
 }
 
-// GamesOnOffer is the set of games the public waiting tables play, sorted by name.
 func (m *Manager) GamesOnOffer() []game.Module {
 	if m == nil {
 		return nil
@@ -147,64 +142,55 @@ func (m *Manager) GamesOnOffer() []game.Module {
 	})
 }
 
-// publicLobbyCacheTTL is how long a browse reuses the last scan of which tables are
-// on offer, which spares it a pass over every lobby on the server. It still takes
-// each offered lobby's read lock in browseEntry. The window is short enough that a
-// new table shows up on the next refresh.
 const publicLobbyCacheTTL = 2 * time.Second
 
-// invalidatePublicCache makes the next browse re-scan. Callers are the writes that
-// change which tables are on offer, so a new or closed table shows up immediately
-// rather than a cache window later.
-func (m *Manager) invalidatePublicCache() {
-	m.cacheDirty.Store(true)
+type browseCache struct {
+	offerChanged atomic.Bool
+	epoch        atomic.Uint64
+	lobbies      []*Lobby
+	scannedAt    time.Time
 }
 
-// publicLobbies serves the cache under a read lock and, on a miss, copies
-// the lobby set and releases m.mu before touching any l.mu - the same shape as
-// Stats. Two simultaneous misses both rescan; only the scan that is still the
-// latest publishes, so an older snapshot cannot overwrite a newer one. A table
-// that went private or started after the snapshot is dropped by browseEntry.
+func (c *browseCache) invalidate() {
+	c.offerChanged.Store(true)
+}
+
+func (c *browseCache) isFresh() bool {
+	return !c.offerChanged.Load() && time.Since(c.scannedAt) < publicLobbyCacheTTL
+}
+
+func (c *browseCache) startScan() (epoch uint64) {
+	c.offerChanged.Store(false)
+	return c.epoch.Add(1)
+}
+
+func (c *browseCache) publish(epoch uint64, lobbies []*Lobby) {
+	if c.epoch.Load() != epoch {
+		return
+	}
+	c.lobbies = lobbies
+	c.scannedAt = time.Now()
+}
+
 func (m *Manager) publicLobbies() []*Lobby {
 	m.mu.RLock()
-	if !m.cacheDirty.Load() && time.Since(m.cacheLastUpdated) < publicLobbyCacheTTL {
-		lobbies := slices.Clone(m.cachedPublicLobbies)
+	if m.browse.isFresh() {
+		lobbies := slices.Clone(m.browse.lobbies)
 		m.mu.RUnlock()
 		return lobbies
 	}
-	// Cleared inside the same lock hold that snapshots the lobby set, and before it.
-	// CreateLobby and RemoveLobby set the flag while holding m.mu exclusively, so an
-	// invalidation either happened before this point - and its lobby is in the
-	// snapshot - or lands after, and survives into the next browse. Clearing it after
-	// the snapshot instead left a window where a table set the flag, this cleared it,
-	// and the snapshot had never seen the table: hidden for the whole TTL.
-	m.cacheDirty.Store(false)
-	epoch := m.browseEpoch.Add(1)
+	// Cleared in the hold that snapshots the lobby set: CreateLobby and RemoveLobby set it under m.mu.
+	epoch := m.browse.startScan()
 	all := slices.Collect(maps.Values(m.lobbies))
 	m.mu.RUnlock()
 
-	publicLobbies := make([]*Lobby, 0, len(all))
-	for _, l := range all {
-		l.mu.RLock()
-		if l.onOfferLocked() {
-			publicLobbies = append(publicLobbies, l)
-		}
-		l.mu.RUnlock()
-	}
-
-	m.publishPublicLobbies(epoch, publicLobbies)
-	return slices.Clone(publicLobbies)
+	onOffer := slices.DeleteFunc(all, func(l *Lobby) bool { return !l.isOnOffer() })
+	m.publishPublicLobbies(epoch, onOffer)
+	return slices.Clone(onOffer)
 }
 
-// publishPublicLobbies stores a scan only while epoch is still the latest one
-// started. Two misses can both pass the cache check; the one that snapshotted
-// earlier must not publish after the later one has.
 func (m *Manager) publishPublicLobbies(epoch uint64, lobbies []*Lobby) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.browseEpoch.Load() != epoch {
-		return
-	}
-	m.cachedPublicLobbies = lobbies
-	m.cacheLastUpdated = time.Now()
+	m.browse.publish(epoch, lobbies)
 }

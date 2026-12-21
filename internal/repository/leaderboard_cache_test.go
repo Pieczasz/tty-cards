@@ -3,6 +3,8 @@
 package repository_test
 
 import (
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,14 +14,13 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/repository"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
 
-// holdRankingsQueries parks every leaderboard read after Postgres has answered it and
-// before the repository sees the rows - the window a slow query leaves open. It counts
-// the reads that reached the database.
 func holdRankingsQueries(t *testing.T, database *gorm.DB) (entered <-chan struct{}, release func(), reads *atomic.Int32) {
 	t.Helper()
 	in := make(chan struct{}, 64)
@@ -38,6 +39,35 @@ func holdRankingsQueries(t *testing.T, database *gorm.DB) (entered <-chan struct
 	return in, release, &count
 }
 
+func awaitFlightWaiters(t *testing.T, testName string, want int) {
+	t.Helper()
+	require.Eventually(t, func() bool { return flightWaiters(testName) >= want }, 30*time.Second, time.Millisecond,
+		"the callers never queued behind the first read")
+}
+
+func flightWaiters(testName string) int {
+	waiting := 0
+	for stack := range strings.SplitSeq(allGoroutineStacks(), "\n\n") {
+		if strings.Contains(stack, testName) &&
+			strings.Contains(stack, "singleflight.(*Group).Do(") &&
+			strings.Contains(stack, "sync.(*WaitGroup).Wait(") {
+			waiting++
+		}
+	}
+	return waiting
+}
+
+func allGoroutineStacks() string {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			return string(buf[:n])
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+}
+
 func seedLeaderboard(t *testing.T, database *gorm.DB, names ...string) []*db.User {
 	t.Helper()
 	game := &db.Game{Slug: "board", Name: "Board"}
@@ -52,9 +82,6 @@ func seedLeaderboard(t *testing.T, database *gorm.DB, names ...string) []*db.Use
 	return users
 }
 
-// DeleteAccount clears the leaderboard cache, but a read that had already fetched its
-// rows stored them afterwards, and the erased account sat on the board for the whole
-// five-minute TTL.
 func TestUserRepository_BestPlayersDoesNotRecacheAnErasedRow(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -68,7 +95,7 @@ func TestUserRepository_BestPlayersDoesNotRecacheAnErasedRow(t *testing.T) {
 		_, err := repo.BestPlayers(ctx, "", 10)
 		slow <- err
 	}()
-	<-entered // the slow read has its pre-erasure rows in hand
+	<-entered
 
 	require.NoError(t, repo.DeleteAccount(ctx, users[0].ID))
 	release()
@@ -81,8 +108,6 @@ func TestUserRepository_BestPlayersDoesNotRecacheAnErasedRow(t *testing.T) {
 	}
 }
 
-// A cold leaderboard - the TTL just lapsed, or an erasure just cleared it - is read by
-// every open lobby screen and the website at once. They should share one query.
 func TestUserRepository_BestPlayersSharesOneQueryPerMiss(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -104,9 +129,7 @@ func TestUserRepository_BestPlayersSharesOneQueryPerMiss(t *testing.T) {
 		})
 	}
 	<-entered
-	// The other callers have to be queued behind the first before it finishes; there is
-	// nothing to wait on for that, so give them a moment.
-	time.Sleep(200 * time.Millisecond)
+	awaitFlightWaiters(t, "TestUserRepository_BestPlayersSharesOneQueryPerMiss", callers-1)
 	release()
 	wg.Wait()
 	close(errs)
@@ -114,4 +137,37 @@ func TestUserRepository_BestPlayersSharesOneQueryPerMiss(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, int32(1), reads.Load(), "concurrent misses each ran their own query")
+}
+
+func TestUserRepository_BestPlayersShowsARankedResultAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, interrupted := range []bool{false, true} {
+		t.Run(map[bool]string{false: "finished", true: "interrupted"}[interrupted], func(t *testing.T) {
+			t.Parallel()
+			database := testutil.SetupTestDB(t)
+			board := repository.NewUserRepository(database)
+			matches := repository.NewMatchRepository(database).WithLeaderboard(board)
+			ctx := t.Context()
+			users := seedLeaderboard(t, database, "winner", "loser")
+			_, err := board.BestPlayers(ctx, "board", 10)
+			require.NoError(t, err)
+
+			ids := []uuid.UUID{users[0].ID, users[1].ID}
+			finalize := matches.FinalizeRankedMatch
+			if interrupted {
+				finalize = matches.FinalizeInterruptedMatch
+			}
+			written, err := finalize(ctx, db.GameRef{Slug: "board", Name: "Board"}, ids, nil, ids[1:])
+			require.NoError(t, err)
+
+			best, err := board.BestPlayers(ctx, "board", 10)
+			require.NoError(t, err)
+			require.NotEmpty(t, best)
+			for _, r := range best {
+				if want, ok := written[r.UserID]; ok {
+					assert.Equal(t, want, r.Elo, "the leaderboard still serves the rating from before the match")
+				}
+			}
+		})
+	}
 }

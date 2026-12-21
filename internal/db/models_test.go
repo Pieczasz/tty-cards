@@ -11,9 +11,6 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-// GORM derives a table from the Go type's name, so renaming a model (PublicKey to
-// PublicSSHKey) silently points it at a table no migration creates. This catches that
-// without Docker; TestSchemaNullabilityMatchesStructs checks the columns.
 func TestModelsMapOntoMigratedTables(t *testing.T) {
 	t.Parallel()
 	created := map[string]bool{}

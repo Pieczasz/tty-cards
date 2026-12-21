@@ -15,11 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Every query here has an error return that must be reported rather than swallowed: a
-// finalize that quietly does nothing loses a match, and a login that quietly fails
-// authenticates nobody. Closing the pool is the cheapest way to make all of them fail
-// at once, against the real driver rather than a stub that cannot get the wrapping
-// wrong.
 func TestRepositoriesReportDatabaseFailures(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -28,8 +23,6 @@ func TestRepositoriesReportDatabaseFailures(t *testing.T) {
 	users := repository.NewUserRepository(database)
 	matches := repository.NewMatchRepository(database)
 
-	// One real user first, so the update paths have a row to aim at before the pool
-	// goes away and are failing on the query, not on a missing record.
 	user, key, err := users.RegisterUserWithSSHKey(ctx, "closed_pool", "closed_fp")
 	require.NoError(t, err)
 
@@ -80,12 +73,14 @@ func TestRepositoriesReportDatabaseFailures(t *testing.T) {
 		},
 		{
 			name: "recording a casual match",
-			call: func() error { return matches.RecordCasualMatch(ctx, ref, []uuid.UUID{user.ID}) },
+			call: func() error { return matches.RecordCasualMatch(ctx, ref, []uuid.UUID{user.ID}, nil) },
 			want: "record casual match",
 		},
 		{
 			name: "finalizing a ranked match",
-			call: func() error { return finalizeErr(matches.FinalizeRankedMatch(ctx, ref, []uuid.UUID{user.ID}, nil)) },
+			call: func() error {
+				return finalizeErr(matches.FinalizeRankedMatch(ctx, ref, []uuid.UUID{user.ID}, nil, nil))
+			},
 			want: "finalize ranked match",
 		},
 	}

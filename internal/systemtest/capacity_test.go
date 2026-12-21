@@ -24,13 +24,8 @@ func heapInUse() uint64 {
 	return ms.HeapAlloc
 }
 
-// Reads the heap, so it must have the process to itself.
-//
 //nolint:paralleltest // a shared heap measurement cannot run alongside other tests
 func TestCapacity_MemoryPerTable(t *testing.T) {
-	// A heap measurement is a sizing exercise, not a gate: it needs the process to
-	// itself, it allocates 200 live tables, and its answer moves with the allocator.
-	// -short is what CI runs on every push, and this belongs nowhere near it.
 	if testing.Short() {
 		t.Skip("heap measurement; run without -short")
 	}
@@ -38,9 +33,6 @@ func TestCapacity_MemoryPerTable(t *testing.T) {
 	const tables = 200
 	const seatsPerTable = 6
 
-	// A real repository, not nil: a nil db.MatchRepository is a shape the server can
-	// never have, so measuring against one measures something that does not exist -
-	// and any path that starts touching it turns this into a nil dereference.
 	manager := lobby.NewManager(t.Context(), newRankedFinalizeRecorder(), catalog.NewRegistry())
 
 	warm := openTable(t, manager, 0, seatsPerTable)
@@ -92,8 +84,6 @@ func benchPlayer(table, seat int) *game.Player {
 	return &game.Player{ID: id, UserID: testutil.UID(table*100 + seat + 1), Name: id}
 }
 
-// The capacity tables must have the shape real players give them: one account per
-// seat and never uuid.Nil, which the lobby treats as "no account".
 func TestBenchPlayer_GivesEverySeatItsOwnAccount(t *testing.T) {
 	t.Parallel()
 	seen := map[uuid.UUID]string{}

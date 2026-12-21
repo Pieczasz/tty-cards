@@ -21,13 +21,15 @@ import (
 )
 
 const (
-	pgUniqueViolationCode = "23505"
-	bestPlayersCacheSize  = 200
-	bestPlayersCacheTTL   = 5 * time.Minute
-	// bestPlayersQueryTimeout bounds a shared leaderboard read. The query runs detached
-	// from whichever caller started it, so one closing screen does not fail everyone
-	// queued behind it - and something still has to stop it.
+	pgUniqueViolationCode   = "23505"
+	bestPlayersCacheSize    = 200
+	bestPlayersCacheTTL     = 5 * time.Minute
 	bestPlayersQueryTimeout = 10 * time.Second
+	firstKeyName            = "auto-generated key"
+
+	joinLiveUsers   = "JOIN users ON users.id = rankings.user_id AND users.deleted_at IS NULL"
+	joinLiveGames   = "JOIN games ON games.id = rankings.game_id AND games.deleted_at IS NULL"
+	byEloThenUserID = "rankings.elo desc, rankings.user_id"
 )
 
 func isUniqueViolation(err error) bool {
@@ -40,24 +42,16 @@ type bestPlayersCacheEntry struct {
 	at       time.Time
 }
 
-// UserRepository is the GORM implementation of db.UserRepository.
 type UserRepository struct {
 	db                    *gorm.DB
 	bestPlayersCache      map[string]bestPlayersCacheEntry
 	bestPlayersCacheMutex sync.RWMutex
-	// bestPlayersGen is bumped by every erasure, under bestPlayersCacheMutex. A read
-	// stores its rows only if the generation it started under is still current: one
-	// that fetched before an erasure committed would otherwise re-cache the erased
-	// account for the whole TTL.
-	bestPlayersGen uint64
-	// bestPlayersFlight folds concurrent misses into one query. A cold board is read
-	// by every lobby screen and the website at once.
-	bestPlayersFlight singleflight.Group
+	bestPlayersGen        uint64
+	bestPlayersFlight     singleflight.Group
 }
 
 var _ db.UserRepository = (*UserRepository)(nil)
 
-// NewUserRepository is the GORM db.UserRepository over conn.
 func NewUserRepository(conn *gorm.DB) *UserRepository {
 	return &UserRepository{
 		db:               conn,
@@ -65,7 +59,6 @@ func NewUserRepository(conn *gorm.DB) *UserRepository {
 	}
 }
 
-// LoadUserByFingerprint implements db.Authenticator.
 func (q *UserRepository) LoadUserByFingerprint(
 	ctx context.Context, fingerprint string,
 ) (_ *db.User, _ *db.PublicSSHKey, err error) {
@@ -83,16 +76,13 @@ func (q *UserRepository) LoadUserByFingerprint(
 		return nil, nil, fmt.Errorf("load user by fingerprint: %w", err)
 	}
 
-	// The Preload applies deleted_at IS NULL while the public_keys row still matches, so
-	// a soft-deleted account arrives as a zero-valued association rather than a miss -
-	// handing that back authenticates the key as the zero user.
+	// The Preload hands a soft-deleted account back as a zero User, not as a miss.
 	if dbKey.User.ID == uuid.Nil() {
 		return nil, nil, nil
 	}
 	return &dbKey.User, &dbKey, nil
 }
 
-// RegisterUserWithSSHKey creates an account and its first key in one transaction.
 func (q *UserRepository) RegisterUserWithSSHKey(
 	ctx context.Context, username, fingerprint string,
 ) (_ *db.User, _ *db.PublicSSHKey, err error) {
@@ -116,53 +106,50 @@ func (q *UserRepository) RegisterUserWithSSHKey(
 	return user, key, nil
 }
 
-// registerUser is RegisterUserWithSSHKey inside its transaction.
 func registerUser(tx *gorm.DB, username, fingerprint string) (*db.User, *db.PublicSSHKey, error) {
-	// Case-folded, matching idx_users_username_lower (decision D-4), which is also
-	// what catches a concurrent registration this read cannot see. Unscoped: the
-	// index covers soft-deleted rows too, so a hidden one still owns its name.
-	taken, err := exists(tx.Unscoped().Where("lower(username) = lower(?)", username), &db.User{})
-	if err != nil {
-		return nil, nil, fmt.Errorf("check username: %w", err)
+	if err := refuseTakenNameOrKey(tx, username, fingerprint); err != nil {
+		return nil, nil, err
 	}
-	if taken {
-		return nil, nil, db.ErrUsernameTaken
+	user := db.User{Username: username, LastSeenAt: time.Now()}
+	if err := insertUnlessDuplicate(tx, &user, db.ErrUsernameTaken, "user"); err != nil {
+		return nil, nil, err
 	}
-	registered, err := exists(tx.Where("fingerprint = ?", fingerprint), &db.PublicSSHKey{})
-	if err != nil {
-		return nil, nil, fmt.Errorf("check fingerprint: %w", err)
-	}
-	if registered {
-		return nil, nil, db.ErrKeyAlreadyRegistered
-	}
-
-	user := db.User{
-		Username:   username,
-		LastSeenAt: time.Now(),
-	}
-	if err := tx.Create(&user).Error; err != nil {
-		if isUniqueViolation(err) { // lost a concurrent registration race
-			return nil, nil, db.ErrUsernameTaken
-		}
-		return nil, nil, fmt.Errorf("create user: %w", err)
-	}
-
-	key := db.PublicSSHKey{
-		Fingerprint: fingerprint,
-		Name:        "auto-generated key",
-		UserID:      user.ID,
-		LastUsedAt:  time.Now(),
-	}
-	if err := tx.Create(&key).Error; err != nil {
-		if isUniqueViolation(err) {
-			return nil, nil, db.ErrKeyAlreadyRegistered
-		}
-		return nil, nil, fmt.Errorf("create public key: %w", err)
+	key := db.PublicSSHKey{Fingerprint: fingerprint, Name: firstKeyName, UserID: user.ID, LastUsedAt: time.Now()}
+	if err := insertUnlessDuplicate(tx, &key, db.ErrKeyAlreadyRegistered, "public key"); err != nil {
+		return nil, nil, err
 	}
 	return &user, &key, nil
 }
 
-// exists reports whether query matches a row of model's table.
+func refuseTakenNameOrKey(tx *gorm.DB, username, fingerprint string) error {
+	taken, err := exists(tx.Unscoped().Where("lower(username) = lower(?)", username), &db.User{})
+	if err != nil {
+		return fmt.Errorf("check username: %w", err)
+	}
+	if taken {
+		return db.ErrUsernameTaken
+	}
+	registered, err := exists(tx.Where("fingerprint = ?", fingerprint), &db.PublicSSHKey{})
+	if err != nil {
+		return fmt.Errorf("check fingerprint: %w", err)
+	}
+	if registered {
+		return db.ErrKeyAlreadyRegistered
+	}
+	return nil
+}
+
+func insertUnlessDuplicate(tx *gorm.DB, row any, duplicate error, what string) error {
+	err := tx.Create(row).Error
+	if isUniqueViolation(err) {
+		return duplicate
+	}
+	if err != nil {
+		return fmt.Errorf("create %s: %w", what, err)
+	}
+	return nil
+}
+
 func exists(query *gorm.DB, model any) (bool, error) {
 	err := query.First(model).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -171,8 +158,6 @@ func exists(query *gorm.DB, model any) (bool, error) {
 	return err == nil, err
 }
 
-// Read lock only: the database query must never run while the mutex is held. On a
-// miss it returns the generation the caller's query will run under.
 func (q *UserRepository) cachedBestPlayers(gameSlug string, limit int) ([]db.Ranking, uint64, bool) {
 	q.bestPlayersCacheMutex.RLock()
 	defer q.bestPlayersCacheMutex.RUnlock()
@@ -181,36 +166,34 @@ func (q *UserRepository) cachedBestPlayers(gameSlug string, limit int) ([]db.Ran
 	if !ok || time.Since(entry.at) >= bestPlayersCacheTTL {
 		return nil, q.bestPlayersGen, false
 	}
-	return slices.Clone(entry.rankings[:min(limit, len(entry.rankings))]), q.bestPlayersGen, true
+	return topCopy(entry.rankings, limit), q.bestPlayersGen, true
 }
 
-// BestPlayers implements db.Leaderboard; the staleness bound is bestPlayersCacheTTL.
-// Only the query on a miss is spanned: every website visitor polls this, and a span
-// per cache hit was a trace per poll.
+func topCopy(rankings []db.Ranking, limit int) []db.Ranking {
+	return slices.Clone(rankings[:min(limit, len(rankings))])
+}
+
 func (q *UserRepository) BestPlayers(ctx context.Context, gameSlug string, limit int) ([]db.Ranking, error) {
 	limit = max(limit, 0)
-
-	// An entry holds at most bestPlayersCacheSize rows, so a larger ask cannot be served
-	// from it and must not be stored into it: later callers would get a truncated board.
-	cacheable := limit <= bestPlayersCacheSize
 	out, gen, fresh := q.cachedBestPlayers(gameSlug, limit)
-	if cacheable && fresh {
+	if fresh && limit <= bestPlayersCacheSize {
 		return out, nil
 	}
-
-	fetch := bestPlayersCacheSize
-	if !cacheable {
-		fetch = limit
+	rankings, err := q.readBestPlayersShared(ctx, gameSlug, max(limit, bestPlayersCacheSize), gen)
+	if err != nil {
+		return nil, err
 	}
+	return topCopy(rankings, limit), nil
+}
 
-	// The generation is in the key, so a caller arriving after an erasure starts its
-	// own read instead of joining one that began before it.
-	key := fmt.Sprintf("%s/%d/%d", gameSlug, fetch, gen)
-	shared, err, _ := q.bestPlayersFlight.Do(key, func() (any, error) {
+func (q *UserRepository) readBestPlayersShared(
+	ctx context.Context, gameSlug string, fetch int, gen uint64,
+) ([]db.Ranking, error) {
+	shared, err, _ := q.bestPlayersFlight.Do(bestPlayersFlightKey(gameSlug, fetch, gen), func() (any, error) {
 		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bestPlayersQueryTimeout)
 		defer cancel()
 		rankings, err := q.fetchBestPlayers(readCtx, gameSlug, fetch)
-		if err == nil && cacheable {
+		if err == nil && fetch == bestPlayersCacheSize {
 			q.storeBestPlayers(gameSlug, gen, rankings)
 		}
 		return rankings, err
@@ -219,33 +202,20 @@ func (q *UserRepository) BestPlayers(ctx context.Context, gameSlug string, limit
 		return nil, fmt.Errorf("get best players: %w", err)
 	}
 	rankings, _ := shared.([]db.Ranking)
-	return slices.Clone(rankings[:min(limit, len(rankings))]), nil
+	return rankings, nil
 }
 
-// fetchBestPlayers is one leaderboard query. The rows it returns are shared by every
-// caller of the flight, so they are only ever cloned from, never handed out.
+func bestPlayersFlightKey(gameSlug string, fetch int, generation uint64) string {
+	return fmt.Sprintf("%s/%d/%d", gameSlug, fetch, generation)
+}
+
 func (q *UserRepository) fetchBestPlayers(ctx context.Context, gameSlug string, fetch int) (_ []db.Ranking, err error) {
 	ctx, span := tracer.Start(ctx, "db.BestPlayers", trace.WithAttributes(attribute.Int("limit", fetch)))
 	defer func() { recordSpanResult(span, err); span.End() }()
 
-	// Provisional accounts stay on the board: a player's first ranked win should show
-	// up, and hiding it made the board empty on a young server. The anti-farm rules
-	// live in the finalize path, and they bound a pumped account rather than rule it
-	// out: an established player gains nothing from a fresh alt, but alts that have
-	// played their five provisional matches among themselves are established too, and
-	// each still pays up to rating.MaxSamePairingPerDay wins a day. The ceiling is linear in
-	// the graduated alts someone is willing to run (decision #10).
-	//
-	// user_id breaks the tie: equal Elo is common at the starting rating, and without
-	// it Postgres is free to return those rows in a different order every time the
-	// cache expires, so the board visibly reshuffles between refreshes.
-	//
-	// The joins drop a soft-deleted owner's rows. A Preload applies deleted_at only to
-	// the association, so the ranking stayed on the public board with no name.
 	query := q.db.WithContext(ctx).Preload("User").Preload("Game").
-		Joins("JOIN users ON users.id = rankings.user_id AND users.deleted_at IS NULL").
-		Joins("JOIN games ON games.id = rankings.game_id AND games.deleted_at IS NULL").
-		Order("rankings.elo desc, rankings.user_id").
+		Joins(joinLiveUsers).Joins(joinLiveGames).
+		Order(byEloThenUserID).
 		Limit(fetch)
 	if gameSlug != "" {
 		query = query.Where("games.slug = ?", gameSlug)
@@ -259,10 +229,8 @@ func (q *UserRepository) fetchBestPlayers(ctx context.Context, gameSlug string, 
 	return rankings, nil
 }
 
-// storeBestPlayers caches rows read under gen, unless an erasure has bumped it since.
 func (q *UserRepository) storeBestPlayers(gameSlug string, gen uint64, rankings []db.Ranking) {
-	// Not caching an empty result is what bounds this map: gameSlug is caller-controlled,
-	// and an unknown game returns no rows, so it never becomes a key.
+	// gameSlug is caller-controlled: skipping empty results is what bounds the map.
 	if len(rankings) == 0 {
 		return
 	}
@@ -275,8 +243,6 @@ func (q *UserRepository) storeBestPlayers(gameSlug string, gen uint64, rankings 
 	}
 }
 
-// UserProfile is the account with its rankings and their games. Not its keys: the
-// profile screen never shows them, so loading them cost a query per open.
 func (q *UserRepository) UserProfile(ctx context.Context, userID uuid.UUID) (_ *db.User, err error) {
 	ctx, span := tracer.Start(ctx, "db.UserProfile",
 		trace.WithAttributes(attribute.String("user_id", userID.String())))
@@ -287,8 +253,6 @@ func (q *UserRepository) UserProfile(ctx context.Context, userID uuid.UUID) (_ *
 		Where("id = ?", userID.String()).
 		First(&user).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		// The contract's sentinel, so a caller tells absent from broken without
-		// importing gorm.
 		return nil, db.ErrUserNotFound
 	}
 	if err != nil {
@@ -297,15 +261,6 @@ func (q *UserRepository) UserProfile(ctx context.Context, userID uuid.UUID) (_ *
 	return &user, nil
 }
 
-// UpdateUserActivity stamps both last-seen fields; the caller decides whether a stale
-// timestamp matters. Updating by id, not the preloaded structs: those carry rankings
-// and the user association, and GORM's save hooks would rewrite every one of them.
-//
-// One conditional UPDATE and no seat lock: a login must not queue behind a ranked
-// finalize for a stamp it treats as non-fatal. The users row lock is what orders it
-// against an erasure: under READ COMMITTED the UPDATE waits on eraseUser's FOR UPDATE
-// and then re-checks its WHERE against the anonymised row, so it cannot restore
-// last_seen_at after the GDPR null-out. Both take users before public_keys.
 func (q *UserRepository) UpdateUserActivity(
 	ctx context.Context, userID uuid.UUID, keyID uint,
 ) (err error) {
@@ -313,21 +268,7 @@ func (q *UserRepository) UpdateUserActivity(
 	defer func() { recordSpanResult(span, err); span.End() }()
 
 	err = q.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		now := time.Now()
-		res := tx.Model(&db.User{}).
-			Where("id = ? AND username NOT LIKE ?", userID.String(), likePrefix(db.AnonymisedPrefix)).
-			Update("LastSeenAt", now)
-		if res.Error != nil {
-			return fmt.Errorf("update last seen: %w", res.Error)
-		}
-		if res.RowsAffected == 0 || keyID == 0 {
-			return nil
-		}
-		if err := tx.Model(&db.PublicSSHKey{}).Where("id = ?", keyID).
-			Update("LastUsedAt", now).Error; err != nil {
-			return fmt.Errorf("update key last used: %w", err)
-		}
-		return nil
+		return stampActivity(tx, userID, keyID, time.Now())
 	})
 	if err != nil {
 		return fmt.Errorf("update user activity: %w", err)
@@ -335,7 +276,23 @@ func (q *UserRepository) UpdateUserActivity(
 	return nil
 }
 
-// UserMatchHistory is the player's newest limit matches, newest first.
+func stampActivity(tx *gorm.DB, userID uuid.UUID, keyID uint, now time.Time) error {
+	res := tx.Model(&db.User{}).
+		Where("id = ? AND username NOT LIKE ?", userID.String(), likePrefix(db.AnonymisedPrefix)).
+		Update("LastSeenAt", now)
+	if res.Error != nil {
+		return fmt.Errorf("update last seen: %w", res.Error)
+	}
+	userIsLiveAndKeyKnown := res.RowsAffected > 0 && keyID != 0
+	if !userIsLiveAndKeyKnown {
+		return nil
+	}
+	if err := tx.Model(&db.PublicSSHKey{}).Where("id = ?", keyID).Update("LastUsedAt", now).Error; err != nil {
+		return fmt.Errorf("update key last used: %w", err)
+	}
+	return nil
+}
+
 func (q *UserRepository) UserMatchHistory(
 	ctx context.Context, userID uuid.UUID, limit int,
 ) (_ []db.MatchParticipant, err error) {
@@ -343,7 +300,6 @@ func (q *UserRepository) UserMatchHistory(
 		trace.WithAttributes(attribute.String("user_id", userID.String()), attribute.Int("limit", limit)))
 	defer func() { recordSpanResult(span, err); span.End() }()
 
-	// GORM reads a negative Limit as "no limit", which would stream the whole history.
 	limit = max(limit, 0)
 
 	var history []db.MatchParticipant
@@ -359,9 +315,6 @@ func (q *UserRepository) UserMatchHistory(
 	return history, nil
 }
 
-// DeleteAccount is the player-facing erasure. The users row survives on purpose: it
-// is the parent of match_participants rows that belong to the *other* players at
-// those tables, and their history has to keep resolving to a name.
 func (q *UserRepository) DeleteAccount(ctx context.Context, userID uuid.UUID) (err error) {
 	ctx, span := tracer.Start(ctx, "db.DeleteAccount",
 		trace.WithAttributes(attribute.String("user_id", userID.String())))
@@ -370,58 +323,62 @@ func (q *UserRepository) DeleteAccount(ctx context.Context, userID uuid.UUID) (e
 	if err = transactRetrying(ctx, q.db, func(tx *gorm.DB) error {
 		return eraseUser(tx, userID)
 	}); err != nil {
-		// The sentinel is the contract callers compare against, so it is handed back
-		// as-is; anything else is a database failure and gets the usual context.
 		if errors.Is(err, db.ErrUserNotFound) {
 			return db.ErrUserNotFound
 		}
 		return fmt.Errorf("delete account transaction: %w", err)
 	}
 
-	// The board is keyed by game slug and this player may sit on any of them, so the
-	// whole map goes: a five-minute TTL is five minutes of an erased name on screen.
-	q.bestPlayersCacheMutex.Lock()
-	clear(q.bestPlayersCache)
-	q.bestPlayersGen++
-	q.bestPlayersCacheMutex.Unlock()
+	q.invalidateBestPlayers()
 	return nil
 }
 
-// eraseUser is DeleteAccount inside its transaction.
+func (q *UserRepository) invalidateBestPlayers() {
+	q.bestPlayersCacheMutex.Lock()
+	defer q.bestPlayersCacheMutex.Unlock()
+	clear(q.bestPlayersCache)
+	q.bestPlayersGen++
+}
+
 func eraseUser(tx *gorm.DB, userID uuid.UUID) error {
-	// The seat lock a ranked finalize holds for this user: without it a finalize that
-	// read the name before this commit seeds a ranking for the erased account, and it
-	// is back on the leaderboard. The users row lock comes next: it is what an
-	// UpdateUserActivity waits on, so the stamp re-reads the anonymised name and skips.
+	// Seat lock first, as a ranked finalize takes it; then the users row, which UpdateUserActivity waits on.
 	if err := lockSeat(tx, userID); err != nil {
 		return err
 	}
-	if err := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).
-		Select("id").Where("id = ?", userID.String()).Take(&db.User{}).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return db.ErrUserNotFound
-		}
+	if err := lockUserRow(tx, userID); err != nil {
+		return err
+	}
+	if err := hardDeleteKeysAndRankings(tx, userID); err != nil {
+		return err
+	}
+	return anonymise(tx, userID)
+}
+
+func lockUserRow(tx *gorm.DB, userID uuid.UUID) error {
+	err := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id").Where("id = ?", userID.String()).Take(&db.User{}).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return db.ErrUserNotFound
+	}
+	if err != nil {
 		return fmt.Errorf("lock user for erase: %w", err)
 	}
-	// Unscoped, not a soft delete: the fingerprint column is unique, so a lingering
-	// key row would keep the returning player from ever registering again - and a
-	// soft-deleted ranking still holds the (user_id, game_id) primary key.
+	return nil
+}
+
+func hardDeleteKeysAndRankings(tx *gorm.DB, userID uuid.UUID) error {
 	if err := tx.Unscoped().Where("user_id = ?", userID.String()).Delete(&db.PublicSSHKey{}).Error; err != nil {
 		return fmt.Errorf("delete public keys: %w", err)
 	}
 	if err := tx.Unscoped().Where("user_id = ?", userID.String()).Delete(&db.Ranking{}).Error; err != nil {
 		return fmt.Errorf("delete rankings: %w", err)
 	}
+	return nil
+}
 
-	// A column update keyed on the id, not Save on a loaded User: the save hooks would
-	// walk the associations this transaction has just deleted and write them back.
-	//
-	// Unscoped: an operator soft-delete hides the row from the default scope, and a
-	// scoped update then matched nothing and reported a still-named account as unknown.
+func anonymise(tx *gorm.DB, userID uuid.UUID) error {
 	anonymised := tx.Unscoped().Model(&db.User{}).Where("id = ?", userID.String()).Updates(map[string]any{
-		"username": db.AnonymisedUsername(userID),
-		// NULL rather than a zero timestamp: "never seen" is what an erased row means,
-		// and the column is nullable precisely so it can say that.
+		"username":     db.AnonymisedUsername(userID),
 		"last_seen_at": nil,
 	})
 	if anonymised.Error != nil {

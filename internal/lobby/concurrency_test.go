@@ -1,6 +1,7 @@
 package lobby
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -8,23 +9,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/ratelimit"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
+
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// unlimitedJoins swaps the per-player join rate limiter for one that never
-// throttles, so a fan-out of concurrent joins is not masked by rate limiting.
 func unlimitedJoins(m *Manager) {
 	m.joinLimiter = ratelimit.New(1_000_000, time.Hour)
 }
 
-// runWithTimeout runs fn in a goroutine and fails the test loudly if it does not
-// finish within d, so a deadlock in the subsystem fails instead of hanging the
-// whole `go test` run forever.
 func runWithTimeout(t *testing.T, d time.Duration, fn func()) {
 	t.Helper()
 	done := make(chan struct{})
@@ -39,10 +38,6 @@ func runWithTimeout(t *testing.T, d time.Duration, fn func()) {
 	}
 }
 
-// assertIndexMatchesRosters is the invariant every roster write keeps by updating the
-// manager's index in the same hold of m.mu: every seat at an open table is indexed to
-// that table, and the index holds nobody else. It is what lets FindLobbyByPlayer and
-// RemoveLobby trust the index without repairing it.
 func assertIndexMatchesRosters(t *testing.T, m *Manager) {
 	t.Helper()
 	m.mu.RLock()
@@ -62,23 +57,19 @@ func assertIndexMatchesRosters(t *testing.T, m *Manager) {
 	assert.Len(t, m.playerLobby, seated, "the index holds a player no open table seats")
 }
 
-// guestRef pairs a joiner with the per-goroutine outcome of its join attempt.
 type guestRef struct {
 	p      *game.Player
 	joined bool
 }
 
-// TestConcurrent_JoinUpToCapacity fans out many simultaneous joins against a
-// single lobby and asserts capacity is respected exactly: no over-join, no
-// double-join, and every rejected joiner gets a "full" error.
 func TestConcurrent_JoinUpToCapacity(t *testing.T) {
 	t.Parallel()
 
 	const (
-		maxPlayers = 6  // leader + 5 guest slots
-		joiners    = 64 // far more than free slots
+		maxPlayers = 6
+		joiners    = 64
 	)
-	freeSlots := maxPlayers - 1 // leader already occupies one slot
+	freeSlots := maxPlayers - 1
 
 	m := newTestManager(t, nil)
 	unlimitedJoins(m)
@@ -101,7 +92,7 @@ func TestConcurrent_JoinUpToCapacity(t *testing.T) {
 
 	for _, g := range guests {
 		wg.Go(func() {
-			<-start // release all goroutines together to maximise contention
+			<-start
 			err := joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), g.p))
 			switch {
 			case err == nil:
@@ -124,7 +115,6 @@ func TestConcurrent_JoinUpToCapacity(t *testing.T) {
 	assert.Equal(t, int64(freeSlots), successes.Load(), "exactly the free slots should be filled")
 	assert.Equal(t, int64(joiners-freeSlots), fullErrs.Load(), "all remaining joiners must be rejected as full")
 
-	// Roster is exactly full and contains no duplicates.
 	assert.Equal(t, maxPlayers, l.Snapshot().Players(), "lobby must end exactly at capacity")
 
 	seen := map[string]bool{leader.ID: true}
@@ -145,13 +135,10 @@ func TestConcurrent_JoinUpToCapacity(t *testing.T) {
 	assertIndexMatchesRosters(t, m)
 }
 
-// TestConcurrent_LeaderAndGuestsLeaveSimultaneously drains a full lobby by having
-// the leader and every guest call LeaveLobby at the same time. The lobby must end
-// up removed with no ghost membership left in the manager, and nothing may panic.
 func TestConcurrent_LeaderAndGuestsLeaveSimultaneously(t *testing.T) {
 	t.Parallel()
 
-	const players = 8 // leader + 7 guests
+	const players = 8
 
 	m := newTestManager(t, nil)
 	unlimitedJoins(m)
@@ -179,25 +166,15 @@ func TestConcurrent_LeaderAndGuestsLeaveSimultaneously(t *testing.T) {
 		wg.Wait()
 	})
 
-	// Lobby must be gone from the manager entirely.
 	_, err = m.FindLobbyByCode(l.Code())
 	require.ErrorIs(t, err, errLobbyNotFound, "empty lobby must be removed")
 
-	// No ghost membership: the manager's playerLobby map is the authoritative
-	// membership index, and no player may still resolve to a lobby through it.
-	// (The removed lobby object's own roster slice is intentionally left as-is by
-	// RemoveLobby since the object is discarded, so it is not a membership signal.)
 	for _, p := range all {
 		assert.Nil(t, m.FindLobbyByPlayer(p), "player %q left a ghost playerLobby entry", p.ID)
 	}
 	assertIndexMatchesRosters(t, m)
 }
 
-// TestConcurrent_JoinRacingLastLeave repeatedly interleaves a fresh joiner with
-// the sole occupant (leader) leaving. Whatever the interleaving, the manager must
-// land in one of two consistent states: the lobby was removed and the joiner is
-// not seated, or the joiner is properly seated in a live lobby. No orphan entries
-// either way.
 func TestConcurrent_JoinRacingLastLeave(t *testing.T) {
 	t.Parallel()
 
@@ -231,19 +208,16 @@ func TestConcurrent_JoinRacingLastLeave(t *testing.T) {
 			close(gate)
 			wg.Wait()
 
-			// Leader always left, so it must never be a lingering member.
 			assert.Nil(t, m.FindLobbyByPlayer(leader), "iter %d: leader left a ghost entry", i)
 
 			_, findErr := m.FindLobbyByCode(code)
 			lobbyGone := findErr != nil
 
 			if joinErr == nil {
-				// Joiner was seated: the lobby must still exist and hold them.
 				require.False(t, lobbyGone, "iter %d: join succeeded but lobby is gone", i)
 				assert.True(t, l.HasPlayer(joiner), "iter %d: seated joiner missing from roster", i)
 				assert.Equal(t, l, m.FindLobbyByPlayer(joiner), "iter %d: seated joiner missing mapping", i)
 			} else {
-				// Joiner was rejected: it must own no membership anywhere.
 				assert.Nil(t, m.FindLobbyByPlayer(joiner), "iter %d: rejected joiner left a ghost entry", i)
 				assert.False(t, l.HasPlayer(joiner), "iter %d: rejected joiner still a member", i)
 			}
@@ -252,11 +226,7 @@ func TestConcurrent_JoinRacingLastLeave(t *testing.T) {
 	})
 }
 
-// TestConcurrent_ToggleReady hammers ToggleReady from many goroutines across all
-// members of one lobby. Game rules demand more players than are present so a start
-// never fires, keeping the lobby in Waiting while the ready map is mutated under
-// contention. The point is race-detector cleanliness plus a consistent end state.
-func TestConcurrent_ToggleReady(t *testing.T) {
+func TestConcurrent_ToggleReadyNeverStartsAnUnderfilledTable(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -265,8 +235,6 @@ func TestConcurrent_ToggleReady(t *testing.T) {
 		perGoTurns = 40
 	)
 
-	// A game needing one more player than ever sits down: an all-ready roster fails to
-	// start, so the lobby stays in Waiting and the ready map keeps churning.
 	m := newManagerFor(t, nil, boundedRegistry("NeverStarts", stubRules{}, members+1, members+1))
 	unlimitedJoins(m)
 	roster := testutil.Players(members)
@@ -285,9 +253,6 @@ func TestConcurrent_ToggleReady(t *testing.T) {
 		wg.Go(func() {
 			<-start
 			for range perGoTurns {
-				// Error is expected sometimes (e.g. "need at least N players" when the
-				// toggle briefly makes everyone ready). We only care that it never
-				// races or deadlocks; correctness of the ready map is checked after.
 				_ = m.ToggleReady(target)
 			}
 		})
@@ -298,21 +263,15 @@ func TestConcurrent_ToggleReady(t *testing.T) {
 		wg.Wait()
 	})
 
-	// The lobby never had enough players to start, so it must still be Waiting,
-	// with an intact roster and every ready flag a well-defined bool.
 	assert.True(t, isWaiting(l), "lobby must remain in Waiting; a start should never have succeeded")
 	assert.Equal(t, members, l.Snapshot().Players(), "roster must be unchanged")
 	for _, p := range roster {
-		_ = isReady(l, p) // must not race or panic
+		_ = isReady(l, p)
 		assert.True(t, l.HasPlayer(p), "member %q vanished from roster", p.ID)
 	}
 	assertIndexMatchesRosters(t, m)
 }
 
-// seatInvariant is the one thing that must hold after any interleaving of disconnect,
-// reconnect and expiry: the roster and the manager's index agree, and no timer is left
-// armed for a seat that is already gone. A seat held with no pending timer is a resumed
-// player; a seat gone with no index entry is an expired one. Never both, never neither.
 func seatInvariant(t *testing.T, m *Manager, l *Lobby, p *game.Player, iter int) {
 	t.Helper()
 	assertIndexMatchesRosters(t, m)
@@ -321,9 +280,6 @@ func seatInvariant(t *testing.T, m *Manager, l *Lobby, p *game.Player, iter int)
 	indexed := m.playerLobby[p.ID]
 	m.mu.RUnlock()
 
-	// A closed lobby keeps its roster slice - RemoveLobby discards the object rather
-	// than emptying it - so the state, not the slice, is what says whether a seat
-	// exists. The manager's index is the authoritative membership record either way.
 	l.mu.RLock()
 	seated := l.state != closed && l.hasPlayerLocked(p)
 	l.mu.RUnlock()
@@ -336,9 +292,6 @@ func seatInvariant(t *testing.T, m *Manager, l *Lobby, p *game.Player, iter int)
 	assert.Nil(t, indexed, "iter %d: the seat is gone but the index still claims it", iter)
 }
 
-// The grace timer firing and the player reconnecting are the same seat from two
-// goroutines. Whoever loses must lose completely: a resume that cancels nothing while
-// the expiry empties the seat, or an expiry that runs after a resume kept it.
 func TestConcurrent_GraceExpiryRacesReconnect(t *testing.T) {
 	t.Parallel()
 
@@ -368,9 +321,6 @@ func TestConcurrent_GraceExpiryRacesReconnect(t *testing.T) {
 	})
 }
 
-// Two sessions for one account can both reach ResumePlayer - a takeover overlaps the
-// old session's teardown. Exactly one may cancel the grace, and neither may leave one
-// armed or lose the seat.
 func TestConcurrent_ReconnectTwice(t *testing.T) {
 	t.Parallel()
 
@@ -399,9 +349,6 @@ func TestConcurrent_ReconnectTwice(t *testing.T) {
 	})
 }
 
-// The match can finish while a seat is still being held for a reconnect. The reopened
-// table gives that seat up, and a resume landing at the same moment must not resurrect
-// it or leave the index pointing at a lobby that has already closed.
 func TestConcurrent_MatchEndsDuringTheGraceWindow(t *testing.T) {
 	t.Parallel()
 
@@ -417,7 +364,7 @@ func TestConcurrent_MatchEndsDuringTheGraceWindow(t *testing.T) {
 			)
 			wg.Go(func() {
 				<-gate
-				m.LeaveLobby(leader) // last player out finishes the engine
+				m.LeaveLobby(leader)
 			})
 			wg.Go(func() {
 				<-gate
@@ -426,7 +373,6 @@ func TestConcurrent_MatchEndsDuringTheGraceWindow(t *testing.T) {
 			close(gate)
 			wg.Wait()
 
-			// The watcher goroutine does the release, so the settled state is eventual.
 			require.Eventually(t, func() bool {
 				m.mu.RLock()
 				defer m.mu.RUnlock()
@@ -439,8 +385,6 @@ func TestConcurrent_MatchEndsDuringTheGraceWindow(t *testing.T) {
 	})
 }
 
-// Shutdown walks the pending graces while a session is still dropping into one. The
-// drain must not leave a timer behind whichever order they land in.
 func TestConcurrent_DisconnectDuringShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -469,8 +413,6 @@ func TestConcurrent_DisconnectDuringShutdown(t *testing.T) {
 	})
 }
 
-// Kick, leave and join all rewrite the same two maps under the manager lock. A target
-// that is kicked while leaving, or joining elsewhere, must end up in exactly one place.
 func TestConcurrent_KickRacesLeaveAndJoin(t *testing.T) {
 	t.Parallel()
 
@@ -500,9 +442,6 @@ func TestConcurrent_KickRacesLeaveAndJoin(t *testing.T) {
 			close(gate)
 			wg.Wait()
 
-			// Every order of the three is legal, and which one wins is not the point.
-			// What must never happen is the player holding two seats, or the roster and
-			// the index disagreeing about which single seat they hold.
 			m.mu.RLock()
 			indexed := m.playerLobby[target.ID]
 			m.mu.RUnlock()
@@ -522,9 +461,6 @@ func TestConcurrent_KickRacesLeaveAndJoin(t *testing.T) {
 	})
 }
 
-// The browse cache clears its dirty flag before it snapshots the lobby set, never
-// after: a table created in between would otherwise set the flag, have it cleared by a
-// scan that could not see it, and stay hidden for the whole cache TTL.
 func TestConcurrent_BrowseCacheNeverSwallowsAnInvalidation(t *testing.T) {
 	t.Parallel()
 
@@ -550,11 +486,6 @@ func TestConcurrent_BrowseCacheNeverSwallowsAnInvalidation(t *testing.T) {
 		"a table created while a browse was scanning stayed hidden for the cache TTL")
 }
 
-// A drop in a waiting lobby gives the seat up at once, but DisconnectPlayer decides
-// that under the locks and leaves after releasing them. A ready flag left standing in
-// that gap let the last ready-up start the game with the dropped seat in it, which
-// the leave then forfeited mid-game with no grace. Either the game starts first and
-// the seat is held, or the seat goes first and no game starts.
 func TestConcurrent_WaitingDropCannotBeStartedInto(t *testing.T) {
 	t.Parallel()
 
@@ -583,4 +514,110 @@ func TestConcurrent_WaitingDropCannotBeStartedInto(t *testing.T) {
 			m.RemoveLobby(l.Code())
 		}
 	})
+}
+
+type countingMatchRepo struct {
+	writes atomic.Int64
+}
+
+func (r *countingMatchRepo) RecordCasualMatch(context.Context, db.GameRef, []uuid.UUID, []int) error {
+	r.writes.Add(1)
+	return nil
+}
+
+func (r *countingMatchRepo) FinalizeRankedMatch(
+	context.Context, db.GameRef, []uuid.UUID, []int, []uuid.UUID,
+) (map[uuid.UUID]uint32, error) {
+	r.writes.Add(1)
+	return nil, nil
+}
+
+func (r *countingMatchRepo) FinalizeInterruptedMatch(
+	context.Context, db.GameRef, []uuid.UUID, []int, []uuid.UUID,
+) (map[uuid.UUID]uint32, error) {
+	r.writes.Add(1)
+	return nil, nil
+}
+
+func rankedTableInPlay(t *testing.T, repo db.MatchRepository, seats int) (*Manager, []*game.Player) {
+	t.Helper()
+	m := newTestManager(t, repo)
+	unlimitedJoins(m)
+	players := make([]*game.Player, seats)
+	for s := range players {
+		players[s] = mockPlayer(fmt.Sprintf("p%d", s), testutil.UID(uint64(s+1)))
+	}
+	l, err := m.CreateLobby(players[0], WithCardGame("testgame"), WithMaxPlayers(seats), WithRanked(true))
+	require.NoError(t, err)
+	for _, p := range players[1:] {
+		require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), p)))
+	}
+	for _, p := range players {
+		require.NoError(t, m.ToggleReady(p))
+	}
+	require.NotNil(t, l.ActiveGame())
+	return m, players
+}
+
+func atTheSameMoment(players []*game.Player, fn func(*game.Player)) {
+	var wg sync.WaitGroup
+	gate := make(chan struct{})
+	for _, p := range players {
+		wg.Go(func() {
+			<-gate
+			fn(p)
+		})
+	}
+	close(gate)
+	wg.Wait()
+}
+
+func requireWatchersReturned(t *testing.T, m *Manager) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	require.True(t, m.watchers.Wait(ctx), "the game watcher never returned")
+}
+
+var waysEverySeatLeavesAtOnce = map[string]func(*testing.T, *Manager, []*game.Player){
+	"every player leaves": func(_ *testing.T, m *Manager, players []*game.Player) {
+		atTheSameMoment(players, m.LeaveLobby)
+	},
+	"every grace timer fires": func(t *testing.T, m *Manager, players []*game.Player) {
+		t.Helper()
+		for _, p := range players {
+			m.DisconnectPlayer(t.Context(), p)
+		}
+		m.mu.Lock()
+		generations := m.heldSeatsLocked(nil)
+		m.mu.Unlock()
+		require.Len(t, generations, len(players))
+		atTheSameMoment(players, func(p *game.Player) { m.expireLeaveGen(p, generations[p.ID]) })
+	},
+	"the drain ends every session": func(t *testing.T, m *Manager, players []*game.Player) {
+		t.Helper()
+		m.BeginShutdown()
+		atTheSameMoment(players, func(p *game.Player) { m.DisconnectPlayer(t.Context(), p) })
+	},
+}
+
+func TestConcurrent_EverySeatLeavingAtOnceRecordsTheMatchExactlyOnce(t *testing.T) {
+	t.Parallel()
+
+	const (
+		iterations = 150
+		seats      = 6
+	)
+	for name, leaveAtOnce := range waysEverySeatLeavesAtOnce {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for i := range iterations {
+				repo := &countingMatchRepo{}
+				m, players := rankedTableInPlay(t, repo, seats)
+				leaveAtOnce(t, m, players)
+				requireWatchersReturned(t, m)
+				require.Equal(t, int64(1), repo.writes.Load(), "iter %d: writes of one started match", i)
+			}
+		})
+	}
 }

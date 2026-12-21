@@ -14,11 +14,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// A NULL scans into the Go zero value, so a nullable column whose struct field is a
-// plain string/int/bool cannot tell "unset" from "empty" or "zero" or false. The list
-// is derived from the GORM structs rather than hand-written: a hand-written one had
-// already fallen behind by two columns, and a new scalar field must fail CI until the
-// migration pins it.
 func TestSchemaNullabilityMatchesStructs(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -41,10 +36,6 @@ func TestSchemaNullabilityMatchesStructs(t *testing.T) {
 	assert.Greater(t, checked, 10, "the derivation found almost nothing, so it is asserting almost nothing")
 }
 
-// scalarColumns is every column of model whose Go field is a plain string, integer or
-// bool. Time fields are excluded on purpose: the schema deliberately leaves the
-// timestamp columns nullable, and gorm.DeletedAt models NULL explicitly. Associations
-// carry no column of their own and parse with an empty DataType.
 func scalarColumns(t *testing.T, database *gorm.DB, model any) (string, []string) {
 	t.Helper()
 	stmt := &gorm.Statement{DB: database}
@@ -66,8 +57,6 @@ func scalarColumns(t *testing.T, database *gorm.DB, model any) (string, []string
 	return stmt.Schema.Table, columns
 }
 
-// The leaderboard and history queries are index-shaped; losing one is a silent
-// regression to a sequential scan.
 func TestSchemaHasHotPathIndexes(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -88,9 +77,6 @@ func TestSchemaHasHotPathIndexes(t *testing.T) {
 	}
 }
 
-// Every insert pays for every index, so one no query can use is pure cost. The raw
-// username unique is implied by idx_users_username_lower, and the single-column
-// user_id index is a prefix of idx_match_participants_user_match.
 func TestSchemaHasNoRedundantIndexes(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)

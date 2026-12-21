@@ -11,9 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A disconnect never runs a view's esc/enter paths, so Close is the only thing that
-// releases the engine subscription. A view that skips it parks a listener goroutine
-// and holds a broadcaster slot for every dropped player until the engine closes.
 func TestGames_CloseReleasesTheEngineSubscription(t *testing.T) {
 	t.Parallel()
 	for _, entry := range Games {
@@ -31,8 +28,6 @@ func TestGames_CloseReleasesTheEngineSubscription(t *testing.T) {
 				listener, ok := view.(interface{ Listen() tea.Cmd })
 				require.True(t, ok, "every game view embeds gameview.Session")
 
-				// Park a listener exactly as the Bubble Tea runtime would. It is built
-				// here, on this goroutine, because Close writes the session's feed.
 				listen := listener.Listen()
 				done := make(chan tea.Msg, 1)
 				go func() { done <- listen() }()

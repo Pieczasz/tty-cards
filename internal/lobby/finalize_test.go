@@ -23,8 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newFinishedGameLobby is a two-seat ranked lobby whose game ends the moment both
-// players are ready, with the watcher goroutine running.
 func newFinishedGameLobby(t *testing.T, repo db.MatchRepository) (*Manager, *Lobby, *game.Engine) {
 	t.Helper()
 	m := newTestManager(t, repo)
@@ -35,7 +33,6 @@ func newFinishedGameLobby(t *testing.T, repo db.MatchRepository) (*Manager, *Lob
 	require.NoError(t, err)
 	require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), guest)))
 
-	// The standings are the seats in order: leader, then guest.
 	require.NoError(t, m.ToggleReady(leader))
 	require.NoError(t, m.ToggleReady(guest))
 
@@ -46,21 +43,16 @@ func newFinishedGameLobby(t *testing.T, repo db.MatchRepository) (*Manager, *Lob
 	return m, l, engine
 }
 
-// A match that ends while the lobby is being torn down must not be recorded twice,
-// and the watcher goroutine must not outlive either path.
 func TestConcurrent_FinalizeRacesRemoveLobby(t *testing.T) {
 	t.Parallel()
 
 	repo := new(MockMatchRepo)
 	recorded := make(chan struct{}, 4)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).
 		Return(nil)
 
 	m, l, engine := newFinishedGameLobby(t, repo)
-	// The hand really is over before RemoveLobby closes the feed, so the event is
-	// already buffered: a closed channel still delivers it, and the watcher must write
-	// the rated row once rather than again through the finished engine at feed end.
 	endHand(engine, stubWin)
 	go m.RemoveLobby(l.Code())
 
@@ -69,19 +61,16 @@ func TestConcurrent_FinalizeRacesRemoveLobby(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the finished match was never recorded")
 	}
-	// Whichever path lost the race must not write a second row for the same hand.
 	require.True(t, m.WaitForFinalizers(2*time.Second), "a finalizer outlived the drain")
 	assert.Empty(t, recorded, "the match was recorded more than once")
 }
 
-// A single hand produces a single row no matter how many times something tries to end
-// it: the engine ends once, the watcher stops reading after the first.
 func TestFinalize_IsNotAppliedTwice(t *testing.T) {
 	t.Parallel()
 
 	repo := new(MockMatchRepo)
 	calls := make(chan struct{}, 4)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) { calls <- struct{}{} }).
 		Return(nil)
 
@@ -99,18 +88,14 @@ func TestFinalize_IsNotAppliedTwice(t *testing.T) {
 	assert.Empty(t, calls, "the same hand was persisted twice")
 }
 
-// A match ending at the same moment the drain begins used to race it: a finalize
-// registered only once the end was observed, so the drain could see nothing in flight
-// and refuse the write. The watcher is counted from game start now, so whichever
-// lands first, the match is written before the drain returns.
 func TestShutdown_MatchEndingDuringDrainIsRecorded(t *testing.T) {
 	t.Parallel()
 	for i := range 20 {
 		var recorded atomic.Int32
 		repo := new(MockMatchRepo)
-		repo.On("FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		repo.On("FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 			Run(func(mock.Arguments) { recorded.Add(1) }).Return(nil)
-		repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything).
+		repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 			Run(func(mock.Arguments) { recorded.Add(1) }).Return(nil)
 
 		m, l, engine := newFinishedGameLobby(t, repo)
@@ -130,17 +115,13 @@ func TestShutdown_MatchEndingDuringDrainIsRecorded(t *testing.T) {
 	}
 }
 
-// A late session teardown can end a table after the drain has begun - after
-// BeginShutdown, or even after WaitForFinalizers has started waiting. Its watcher was
-// counted when the game started, so the drain waits for it and the match is written,
-// unrated, rather than dropped.
 func TestShutdown_AGameEndingAfterBeginShutdownIsRecorded(t *testing.T) {
 	t.Parallel()
 	for _, endsWhileWaiting := range []bool{false, true} {
 		t.Run(fmt.Sprintf("ends_while_waiting=%t", endsWhileWaiting), func(t *testing.T) {
 			t.Parallel()
 			repo := new(MockMatchRepo)
-			repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), mock.Anything).Return(nil).Once()
+			repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), mock.Anything, mock.Anything).Return(nil).Once()
 			m, l, _ := newFinishedGameLobby(t, repo)
 			guest := l.Snapshot().Guests[0].Player
 			m.BeginShutdown()
@@ -149,18 +130,15 @@ func TestShutdown_AGameEndingAfterBeginShutdownIsRecorded(t *testing.T) {
 				assert.False(t, m.WaitForFinalizers(50*time.Millisecond),
 					"the drain gave up on nothing while a game was still in play")
 			}
-			m.LeaveLobby(guest) // the teardown: the leader is left standing
+			m.LeaveLobby(guest)
 
 			require.True(t, m.WaitForFinalizers(2*time.Second))
 			repo.AssertExpectations(t)
-			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
 
-// No game starts once the drain has begun: it would be cut short by the teardown that
-// follows, and nothing would wait for it. Readying up still works; only the start is
-// refused, and the table is left waiting.
 func TestToggleReady_NoGameStartsWhileTheServerDrains(t *testing.T) {
 	t.Parallel()
 	m, l := newTestLobby(t, 2)
@@ -177,14 +155,11 @@ func TestToggleReady_NoGameStartsWhileTheServerDrains(t *testing.T) {
 	assert.True(t, m.WaitForFinalizers(time.Second), "the refused start kept its watcher counted")
 }
 
-// The drain closes the gate before its graceful window and marks the process as going
-// away only after it: a start inside the window is refused, but a ranked match already
-// in play that ends there by play is still rated.
 func TestStopNewGames_RefusesAStartButKeepsTheMatchInPlayRated(t *testing.T) {
 	t.Parallel()
 	repo := new(MockMatchRepo)
 	recorded := make(chan struct{}, 1)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).
 		Return(nil)
 	m, _, engine := newFinishedGameLobby(t, repo)
@@ -205,11 +180,9 @@ func TestStopNewGames_RefusesAStartButKeepsTheMatchInPlayRated(t *testing.T) {
 		t.Fatal("the match in play was not rated after new games stopped")
 	}
 	require.True(t, m.WaitForFinalizers(2*time.Second))
-	repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-// syncBuffer is a log sink two goroutines can touch: the finalizer writes to it while
-// the assertion polls it.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -233,8 +206,6 @@ func (b *syncBuffer) contains(want string) bool {
 	return bytes.Contains(b.buf.Bytes(), []byte(want))
 }
 
-// A leader who can kick mid-hand can farm Elo: drop whoever is winning and let the
-// engine hand them the rating.
 func TestKick_IsRejectedWhileInGame(t *testing.T) {
 	t.Parallel()
 
@@ -260,8 +231,6 @@ func TestKick_IsRejectedWhileInGame(t *testing.T) {
 	require.NoError(t, m.Kick(leader, guest), "and can be kicked once the hand is over")
 }
 
-// The ready flip is committed before the start is attempted, so a failed start still
-// has to publish it; otherwise every other client shows a stale roster.
 func TestToggleReady_FailedStartStillBroadcasts(t *testing.T) {
 	t.Parallel()
 
@@ -275,7 +244,6 @@ func TestToggleReady_FailedStartStillBroadcasts(t *testing.T) {
 	observer, err := l.Subscribe("observer")
 	require.NoError(t, err)
 
-	// The game needs a third player, so the start fails after both flips.
 	require.NoError(t, m.ToggleReady(leader))
 	require.Error(t, m.ToggleReady(guest))
 
@@ -284,8 +252,6 @@ func TestToggleReady_FailedStartStillBroadcasts(t *testing.T) {
 	assert.True(t, isReady(l, guest), "and it really was committed")
 }
 
-// A drain that times out is retried by design. drain.Gate reuses its one waiter
-// (TestGate_TimedOutWaitsShareOneWaiter); goleak's TestMain checks it exits here.
 func TestWaitForFinalizers_ATimedOutDrainCanBeRetried(t *testing.T) {
 	t.Parallel()
 
@@ -299,21 +265,19 @@ func TestWaitForFinalizers_ATimedOutDrainCanBeRetried(t *testing.T) {
 	assert.True(t, m.WaitForFinalizers(2*time.Second))
 }
 
-// A ranked hand that ends while the server shuts down has no honest winner - teardown
-// order, not play, decided it - so it is history only.
 func TestFinalize_RankedMatchEndingDuringShutdownIsRecordedWithoutElo(t *testing.T) {
 	t.Parallel()
 
 	repo := new(MockMatchRepo)
 	recorded := make(chan struct{}, 1)
-	repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}).
+	repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).
 		Return(nil)
 
 	m, _, engine := newFinishedGameLobby(t, repo)
 	m.BeginShutdown()
 
-	engine.RemovePlayer("guest") // the last seat standing is a forfeit
+	engine.RemovePlayer("guest")
 
 	select {
 	case <-recorded:
@@ -322,16 +286,15 @@ func TestFinalize_RankedMatchEndingDuringShutdownIsRecordedWithoutElo(t *testing
 	}
 	require.True(t, m.WaitForFinalizers(2*time.Second))
 	repo.AssertNotCalled(t, "FinalizeRankedMatch",
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-// A rules bug that ends the hand must not move the ladder: half-applied state is not a result.
 func TestFinalize_RulesErrorIsRecordedWithoutElo(t *testing.T) {
 	t.Parallel()
 
 	repo := new(MockMatchRepo)
 	recorded := make(chan struct{}, 1)
-	repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}).
+	repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).
 		Return(nil)
 
@@ -344,11 +307,9 @@ func TestFinalize_RulesErrorIsRecordedWithoutElo(t *testing.T) {
 		t.Fatal("the rules-error match was never recorded")
 	}
 	repo.AssertNotCalled(t, "FinalizeRankedMatch",
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-// A dropped session must not forfeit a live match: the seat survives for the grace
-// window and a reconnect cancels the pending leave.
 func TestDisconnectPlayer_MidGameSeatSurvivesTheGraceWindow(t *testing.T) {
 	t.Parallel()
 
@@ -369,8 +330,6 @@ func TestDisconnectPlayer_MidGameSeatSurvivesTheGraceWindow(t *testing.T) {
 
 type sessionKey struct{}
 
-// sessionTagHandler writes the session a record's ctx carries, which is what
-// otelslog does with the trace and span in production.
 type sessionTagHandler struct{ slog.Handler }
 
 func (h sessionTagHandler) Handle(ctx context.Context, r slog.Record) error {
@@ -380,9 +339,6 @@ func (h sessionTagHandler) Handle(ctx context.Context, r slog.Record) error {
 	return h.Handler.Handle(ctx, r)
 }
 
-// The drop and the reconnect are a session's own story: their lines have to carry
-// that session's context, or they cannot be found by its trace.
-//
 //nolint:paralleltest // slog.SetDefault is process-wide, so this cannot share the process
 func TestDisconnectPlayer_LogsUnderTheSessionContext(t *testing.T) {
 	var logged syncBuffer
@@ -412,10 +368,6 @@ func TestDisconnectPlayer_GraceExpiryForfeitsTheSeat(t *testing.T) {
 	assert.Nil(t, m.FindLobbyByPlayer(guest), "nothing to resume after expiry")
 }
 
-// releaseHeldSeats collects the holds under m.mu and expires them after releasing it.
-// A hold armed in that gap is not the one it saw, and must survive the stale release
-// (invariant 4): expiring whatever is pending, or re-reading the generation after the
-// lock, would take the player's newer seat.
 func TestReleaseHeldSeats_StaleReleaseKeepsANewerHold(t *testing.T) {
 	t.Parallel()
 
@@ -424,7 +376,6 @@ func TestReleaseHeldSeats_StaleReleaseKeepsANewerHold(t *testing.T) {
 	var once sync.Once
 	m.heldSeatsCollected = func() {
 		once.Do(func() {
-			// The player comes back and drops again: a newer hold on the same seat.
 			m.ResumePlayer(t.Context(), guest)
 			m.DisconnectPlayer(t.Context(), guest)
 		})
@@ -436,8 +387,6 @@ func TestReleaseHeldSeats_StaleReleaseKeepsANewerHold(t *testing.T) {
 	assert.True(t, l.HasPlayer(guest), "a stale release forfeited the newer hold's seat")
 }
 
-// Closing a table unmaps every seat at it, so a hold left armed there would later
-// take the player out of whichever table they sat down at next.
 func TestRemoveLobby_GivesUpHeldSeats(t *testing.T) {
 	t.Parallel()
 
@@ -449,8 +398,6 @@ func TestRemoveLobby_GivesUpHeldSeats(t *testing.T) {
 	assert.False(t, pendingGrace(m, guest.ID), "the closed table's hold is still armed")
 }
 
-// expireLeaveGen claims the grace before LeaveLobby runs. A resume in that gap must
-// not return — and so must not sit the player back down — until the leave finishes.
 func TestResumePlayer_WaitsUntilAClaimedExpiryFinishes(t *testing.T) {
 	t.Parallel()
 
@@ -485,8 +432,43 @@ func TestResumePlayer_WaitsUntilAClaimedExpiryFinishes(t *testing.T) {
 	assert.Nil(t, m.FindLobbyByPlayer(guest), "the expiry took the seat before the resume returned")
 }
 
-// A second SSH session can take over a mid-game seat while the first is still
-// half-open (no pending leave yet).
+func TestResumePlayer_WaitsForAReleaseThatClaimedAHoldWhoseTimerHadFired(t *testing.T) {
+	t.Parallel()
+
+	m, l, _, guest := startedGame(t)
+	fired := make(chan struct{})
+	m.mu.Lock()
+	m.grace.arm(guest.ID, time.Nanosecond, func(gen uint64) {
+		close(fired)
+		m.expireLeaveGen(guest, gen)
+	})
+	<-fired
+	h := m.grace.claimExpire(guest.ID, m.grace.pending[guest.ID].gen)
+	m.mu.Unlock()
+	require.NotNil(t, h)
+	require.True(t, l.HasPlayer(guest))
+
+	returned := make(chan struct{})
+	go func() {
+		m.ResumePlayer(t.Context(), guest)
+		close(returned)
+	}()
+	select {
+	case <-returned:
+		t.Fatal("resumed while the release still owns the seat")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	m.LeaveLobby(guest)
+	h.finish()
+	select {
+	case <-returned:
+	case <-time.After(time.Second):
+		t.Fatal("resume did not return once the release finished")
+	}
+	assert.Nil(t, m.FindLobbyByPlayer(guest), "the release took the seat before the resume returned")
+}
+
 func TestResumePlayer_TakeoverWithoutPendingLeave(t *testing.T) {
 	t.Parallel()
 
@@ -496,7 +478,6 @@ func TestResumePlayer_TakeoverWithoutPendingLeave(t *testing.T) {
 	assert.Equal(t, l, m.FindLobbyByPlayer(guest), "zombie session still holds the seat")
 }
 
-// A dropped session that was not at any table has no seat to hold.
 func TestDisconnectPlayer_UnseatedPlayerHoldsNothing(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -509,9 +490,6 @@ func TestDisconnectPlayer_UnseatedPlayerHoldsNothing(t *testing.T) {
 	assert.Nil(t, m.FindLobbyByPlayer(p))
 }
 
-// The timer can fire while a reconnect is on its way in: Stop then fails, and the
-// expiry already owns the seat. The reconnect is refused rather than resumed into a
-// seat about to be given up.
 func TestResumePlayer_RefusedOnceTheTimerHasFired(t *testing.T) {
 	t.Parallel()
 	m, l, _, guest := startedGame(t)
@@ -526,8 +504,6 @@ func TestResumePlayer_RefusedOnceTheTimerHasFired(t *testing.T) {
 	assert.True(t, l.HasPlayer(guest))
 }
 
-// A second drop before any reconnect restarts the grace from that drop, and the
-// timer is what finally gives the seat up.
 func TestDisconnectPlayer_ASecondDropRestartsTheGrace(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -561,8 +537,6 @@ func TestDisconnectPlayer_WaitingLobbyLeavesImmediately(t *testing.T) {
 	assert.Nil(t, m.FindLobbyByPlayer(guest))
 }
 
-// startedGame is a two-seat lobby with a running game - the only state in which a
-// dropped session keeps its seat instead of leaving at once.
 func startedGame(t *testing.T) (*Manager, *Lobby, *game.Player, *game.Player) {
 	t.Helper()
 	m, l := newTestLobby(t, 2)
@@ -582,13 +556,6 @@ func pendingGrace(m *Manager, id string) bool {
 	return ok
 }
 
-// A seat the engine takes for idling has to leave the lobby roster too, or the table
-// can never reach all-ready again. That used to ride EventPlayerIdle through the
-// watcher, which was skipped with no match repository; the engine's seat hook now
-// carries it.
-//
-// The turn clock is real, so this runs in a synctest bubble: the idle removal takes
-// MaxMissedTurns of one seat's turns, minutes of fake time that pass at once.
 func TestLobby_IdleRemovalLeavesTheRoster(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -604,7 +571,6 @@ func TestLobby_IdleRemovalLeavesTheRoster(t *testing.T) {
 			idler, other = guest, leader
 		}
 
-		// Each seat's turn times out in turn; the first seat's third miss takes it.
 		time.Sleep(2 * game.MaxMissedTurns * game.DefaultTurnTimeout)
 		synctest.Wait()
 
@@ -614,9 +580,6 @@ func TestLobby_IdleRemovalLeavesTheRoster(t *testing.T) {
 	})
 }
 
-// EventPlayerIdle rides the latest-wins feed, so it can be lost; the roster must not
-// depend on it. This engine has no subscriber at all - every event it sends is
-// dropped - and the seat it takes still leaves the roster through the hook.
 func TestLobby_IdleRemovalReachesTheRosterWithNothingReadingTheFeed(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -641,8 +604,6 @@ func TestLobby_IdleRemovalReachesTheRosterWithNothingReadingTheFeed(t *testing.T
 	})
 }
 
-// The hook runs after the engine lock is released, so a player can leave in between
-// and sit down elsewhere. The late hook must not take that new seat.
 func TestDropSeat_LeavesAPlayerWhoMovedOnAlone(t *testing.T) {
 	t.Parallel()
 	m, l, _, guest := startedGame(t)
@@ -657,9 +618,6 @@ func TestDropSeat_LeavesAPlayerWhoMovedOnAlone(t *testing.T) {
 	assert.Same(t, next, m.FindLobbyByPlayer(guest))
 }
 
-// A seat is held for a reconnect because the hand is still running. Once the game is
-// over the lobby is Waiting, where DisconnectPlayer gives a seat up immediately - so a
-// hold that outlives the hand locks the player out of every table for up to 90s.
 func TestDisconnectPlayer_HeldSeatIsGivenUpWhenTheGameEnds(t *testing.T) {
 	t.Parallel()
 	m, l, leader, guest := startedGame(t)
@@ -668,8 +626,6 @@ func TestDisconnectPlayer_HeldSeatIsGivenUpWhenTheGameEnds(t *testing.T) {
 	require.True(t, l.HasPlayer(guest), "a mid-game seat is held, not dropped")
 	require.True(t, pendingGrace(m, guest.ID))
 
-	// The last player leaving finishes the engine, which is what the watcher turns
-	// into a finalize and a reopened table.
 	m.LeaveLobby(leader)
 
 	require.Eventually(t, func() bool { return m.FindLobbyByPlayer(guest) == nil },
@@ -678,9 +634,6 @@ func TestDisconnectPlayer_HeldSeatIsGivenUpWhenTheGameEnds(t *testing.T) {
 	assert.False(t, pendingGrace(m, guest.ID), "the grace timer outlived the game")
 }
 
-// Giving a hold up when its hand ends has to stop its timer too. One left running
-// fires at the old deadline, finds the hold the player's next drop armed at another
-// table, and forfeits that seat with most of its grace still to run.
 func TestDisconnectPlayer_ReleasedHoldDoesNotFireIntoTheNextTable(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -706,9 +659,6 @@ func TestDisconnectPlayer_ReleasedHoldDoesNotFireIntoTheNextTable(t *testing.T) 
 	})
 }
 
-// ToggleReady is the other reopen path: the watcher persists before it reopens, so
-// the TUI can already be back in the lobby and ready-ing while InGame still holds a
-// grace. Reopening has to give that seat up the same way the watcher does.
 func TestToggleReady_ReleasesHeldSeatsWhenReopening(t *testing.T) {
 	t.Parallel()
 	m, l, leader, guest := startedGame(t)
@@ -727,8 +677,6 @@ func TestToggleReady_ReleasesHeldSeatsWhenReopening(t *testing.T) {
 	assert.False(t, l.HasPlayer(guest), "the ghost seat stayed on the roster")
 }
 
-// The feed ending is how a dropped EventGameEnded still finalizes. It also has to
-// reopen, or a disconnected seat stays held until DisconnectGrace.
 func TestFeedEnd_ReleasesHeldSeatsWhenFinished(t *testing.T) {
 	t.Parallel()
 	m, l, _, guest := startedGame(t)
@@ -741,16 +689,12 @@ func TestFeedEnd_ReleasesHeldSeatsWhenFinished(t *testing.T) {
 	engine.WithState(func(state *game.State) { state.Phase = game.Finished })
 	engine.Close()
 
-	// Both in one condition: expireLeaveGen drops the pending grace under m.mu and only
-	// then takes the seat, so "grace gone" alone can be observed a moment early.
+	// One condition: the grace goes under m.mu a moment before the seat does.
 	require.Eventually(t, func() bool { return !pendingGrace(m, guest.ID) && !l.HasPlayer(guest) },
 		2*time.Second, 10*time.Millisecond,
 		"closing the finished feed left the grace armed or the ghost seat on the roster")
 }
 
-// A timer armed for a reconnect fires long after the drain is over: nothing would
-// then remove the lobby or close its engine, and the player is not coming back to a
-// process that is exiting.
 func TestBeginShutdown_GivesUpSeatsHeldForAReconnect(t *testing.T) {
 	t.Parallel()
 	m, l, _, guest := startedGame(t)
@@ -765,9 +709,6 @@ func TestBeginShutdown_GivesUpSeatsHeldForAReconnect(t *testing.T) {
 	assert.Nil(t, m.FindLobbyByPlayer(guest))
 }
 
-// A hold that runs out inside the drain window must not forfeit there: the match is
-// still rated until BeginShutdown, and the closed listener keeps the player from
-// coming back. BeginShutdown gives the seat up afterwards, unrated.
 func TestStopNewGames_KeepsAHoldThatExpiresInTheDrainWindow(t *testing.T) {
 	t.Parallel()
 	m, l, _, guest := startedGame(t)
@@ -785,9 +726,6 @@ func TestStopNewGames_KeepsAHoldThatExpiresInTheDrainWindow(t *testing.T) {
 	assert.False(t, l.HasPlayer(guest), "BeginShutdown did not give the held seat up")
 }
 
-// A finished match that produces no row still has to show up as one: these paths
-// were the only bail-outs that dropped a result with no log and no counter.
-//
 //nolint:paralleltest // slog.SetDefault is process-wide, so this cannot share the process
 func TestFinalize_SilentDropsAreCountedAndLogged(t *testing.T) {
 	tests := []struct {
@@ -844,21 +782,19 @@ func TestFinalize_SilentDropsAreCountedAndLogged(t *testing.T) {
 			m.finalizeFinishedGame(tt.req, engine, tt.reason)
 
 			assert.True(t, logged.contains(tt.wantLog), "the drop was silent: %s", logged.String())
-			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			repo.AssertNotCalled(t, "FinalizeInterruptedMatch",
 				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
 
-// A table every seat walked away from has standings in reverse leave order, so
-// rating it would pay whoever quit last. It is history only, ranked or not.
 func TestFinalize_AbandonedRankedMatchIsRecordedWithoutElo(t *testing.T) {
 	t.Parallel()
 	seats := []*game.Player{mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2))}
 	repo := new(MockMatchRepo)
-	repo.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}).
+	repo.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).
 		Return(nil).Once()
 	m := newTestManager(t, repo)
 	engine := game.NewEngine(&stubRules{}, seats)
@@ -869,18 +805,40 @@ func TestFinalize_AbandonedRankedMatchIsRecordedWithoutElo(t *testing.T) {
 	}, engine, game.EndReasonAbandoned)
 
 	repo.AssertExpectations(t)
-	repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-// noStandingsRules is stubRules with an empty standings list, which is the shape an
-// abandoned table, or a Standings that panicked, leaves behind.
 type noStandingsRules struct{ stubRules }
 
 func (noStandingsRules) Standings(*game.State) []game.Standing { return nil }
 
-// The finish metric is labelled with EndReason.String(). These are the labels the
-// dashboards already group by, so a rename there splits every series in two, and a
-// reason falling through to "unknown" hides a whole class of endings.
+type sharedPlaceRules struct{ stubRules }
+
+func (sharedPlaceRules) Standings(s *game.State) []game.Standing {
+	return []game.Standing{
+		{Player: s.Players[0], Place: 1}, {Player: s.Players[1], Place: 1}, {Player: s.Players[2], Place: 3},
+	}
+}
+
+func TestFinalize_CasualMatchKeepsSharedPlaces(t *testing.T) {
+	t.Parallel()
+	seats := []*game.Player{
+		mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2)), mockPlayer("c", testutil.UID(3)),
+	}
+	repo := new(MockMatchRepo)
+	repo.On("RecordCasualMatch", mock.Anything, gameRef("Mock"),
+		[]uuid.UUID{testutil.UID(1), testutil.UID(2), testutil.UID(3)}, []int{1, 1, 3}).Return(nil).Once()
+	m := newTestManager(t, repo)
+	engine := game.NewEngine(&sharedPlaceRules{}, seats)
+	t.Cleanup(engine.Close)
+
+	m.finalizeFinishedGame(finalizeRequest{
+		lobbyCode: "FFFFFFFF", game: gameRef("Mock"), startedAt: time.Now(),
+	}, engine, game.EndReasonWin)
+
+	repo.AssertExpectations(t)
+}
+
 func TestFinalize_EndReasonMetricLabelsAreStable(t *testing.T) {
 	t.Parallel()
 	for reason, want := range map[game.EndReason]string{
@@ -895,24 +853,19 @@ func TestFinalize_EndReasonMetricLabelsAreStable(t *testing.T) {
 	}
 }
 
-// The watcher reopens the table before it persists, and reopening waits on m.mu in
-// releaseHeldSeats. A drain that begins inside that wait must still wait for the
-// write: it once saw nothing in flight, and the process was told it was safe to exit
-// with a finished match unwritten.
 func TestFinalize_DrainWaitsForAWatcherStillReopeningTheTable(t *testing.T) {
 	t.Parallel()
 
 	repo := new(MockMatchRepo)
 	recorded := make(chan struct{}, 1)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), mock.Anything, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), mock.Anything, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).Return(nil)
-	repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything).
+	repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).Return(nil)
 
 	m, l, engine := newFinishedGameLobby(t, repo)
 	m.mu.Lock()
 	endHand(engine, stubWin)
-	// The table is Waiting again, so the watcher is parked in releaseHeldSeats on m.mu.
 	require.Eventually(t, func() bool {
 		l.mu.RLock()
 		defer l.mu.RUnlock()
@@ -931,10 +884,6 @@ func TestFinalize_DrainWaitsForAWatcherStillReopeningTheTable(t *testing.T) {
 	}
 }
 
-// A match one leaver ended early for everyone (decision D-1): the seats still
-// playing are not rated on a result nobody finished, but the leaver still loses, or
-// quitting a losing match would be free. The repository applies that; the lobby's
-// job is to route the match there with the leavers named.
 func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 	t.Parallel()
 
@@ -959,7 +908,7 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 		{
 			name: "casual: history only",
 			expect: func(r *MockMatchRepo) {
-				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), standings).Return(nil).Once()
+				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), standings, mock.Anything).Return(nil).Once()
 			},
 		},
 		{
@@ -967,7 +916,7 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 			ranked:   true,
 			shutdown: true,
 			expect: func(r *MockMatchRepo) {
-				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), standings).Return(nil).Once()
+				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), standings, mock.Anything).Return(nil).Once()
 			},
 		},
 	}
@@ -990,26 +939,64 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 			}, engine, game.EndReasonInterrupted)
 
 			repo.AssertExpectations(t)
-			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
 
-// seated is a player as NewPlayer builds one: the seat key is the account id, which
-// is what refreshRatings finds a player's current table by.
+func TestFinalize_OrdinaryRankedFinishNamesItsLeavers(t *testing.T) {
+	t.Parallel()
+	stayers := []*game.Player{mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2))}
+
+	tests := []struct {
+		name        string
+		left        []*game.Player
+		standings   []uuid.UUID
+		wantLeavers []uuid.UUID
+	}{
+		{
+			name:        "a forfeit hands over who walked out",
+			left:        []*game.Player{mockPlayer("c", testutil.UID(3)), mockPlayer("d", testutil.UID(4))},
+			standings:   []uuid.UUID{testutil.UID(1), testutil.UID(2), testutil.UID(4), testutil.UID(3)},
+			wantLeavers: []uuid.UUID{testutil.UID(4), testutil.UID(3)},
+		},
+		{
+			name:      "a match everyone finished names nobody",
+			standings: []uuid.UUID{testutil.UID(1), testutil.UID(2)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := new(MockMatchRepo)
+			repo.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), tt.standings, mock.Anything, tt.wantLeavers).
+				Return(nil).Once()
+			m := newTestManager(t, repo)
+			engine := game.NewEngine(&stubRules{}, stayers)
+			t.Cleanup(engine.Close)
+			engine.WithState(func(state *game.State) { state.LeftPlayers = tt.left })
+
+			m.finalizeFinishedGame(finalizeRequest{
+				lobbyCode: "CCCCCCCC", game: gameRef("Mock"), isRanked: true, startedAt: time.Now(),
+			}, engine, game.EndReasonForfeit)
+
+			repo.AssertExpectations(t)
+			repo.AssertNotCalled(t, "FinalizeInterruptedMatch",
+				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
 func seated(n uint64) *game.Player {
 	return &game.Player{ID: testutil.UID(n).String(), UserID: testutil.UID(n), Ratings: map[string]uint32{"other": 1700}}
 }
 
-// A ranked write lands on the seats still at the table, so the waiting room,
-// matchmaking and the table's average show the new rating rather than the one the
-// session logged in with - without writing through a pointer a reader still holds.
 func TestFinalize_RefreshesTheSeatedPlayersRatings(t *testing.T) {
 	t.Parallel()
 	leader, guest := seated(1), seated(2)
 	written := map[uuid.UUID]uint32{leader.UserID: 1516, guest.UserID: 1484}
 	repo := new(MockMatchRepo)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), mock.Anything, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), mock.Anything, mock.Anything, mock.Anything).
 		Return(written, nil)
 	m := newTestManager(t, repo)
 	l, err := m.CreateLobby(leader, WithMaxPlayers(2), WithCardGame("mockgame"), WithRanked(true))
@@ -1022,7 +1009,6 @@ func TestFinalize_RefreshesTheSeatedPlayersRatings(t *testing.T) {
 	drainEventTypes(events)
 
 	endHand(l.ActiveGame(), stubWin)
-	// Not WaitForFinalizers: a drain records a ranked match unrated.
 	for _, why := range []string{"the reopened table", "its new ratings"} {
 		select {
 		case ev := <-events:
@@ -1041,8 +1027,6 @@ func TestFinalize_RefreshesTheSeatedPlayersRatings(t *testing.T) {
 	assert.Equal(t, map[string]uint32{"other": 1700}, leader.Ratings, "a reader's map changed under it")
 }
 
-// The write commits after the table reopened, so a player may be somewhere else by
-// then: the rating follows them there, and a player seated nowhere is skipped.
 func TestRefreshRatings_FollowsEachPlayerToTheirCurrentTable(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -1063,10 +1047,6 @@ func TestRefreshRatings_FollowsEachPlayerToTheirCurrentTable(t *testing.T) {
 	assert.Nil(t, m.FindLobbyByPlayer(gone))
 }
 
-// A forfeiter has left the table before the write commits, so no seat carries the new
-// rating and their session still holds the login's. The next table they sit at has to
-// seat them with the rating that was written, and matchmaking has to rank by it: both
-// used to show the old one until a fresh login.
 func TestRefreshRatings_ASeatlessPlayerSitsDownWithTheWrittenRating(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -1091,8 +1071,6 @@ func TestRefreshRatings_ASeatlessPlayerSitsDownWithTheWrittenRating(t *testing.T
 	assert.Equal(t, uint32(1456), open.Snapshot().Guests[0].Elo, "the joined table seated the login's rating")
 }
 
-// A session that ends takes its stale copy with it - the next login reads the stored
-// rating - so the manager has nothing left to correct for that player.
 func TestDisconnectPlayer_ForgetsTheWrittenRatingsOfASeatlessPlayer(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
@@ -1109,8 +1087,6 @@ func TestDisconnectPlayer_ForgetsTheWrittenRatingsOfASeatlessPlayer(t *testing.T
 	assert.Empty(t, m.written)
 }
 
-// Snapshots hand out the seated *game.Player, and its readers hold no lock: a
-// refresh must replace it, never write its Ratings map, or this races.
 func TestRefreshRatings_DoesNotRaceReadersOfTheOldSeat(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)

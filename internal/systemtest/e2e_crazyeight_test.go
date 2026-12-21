@@ -20,8 +20,6 @@ import (
 
 const crazyEightsSlug = "crazy_eights"
 
-// crazyEightsSeatCap is the largest table this e2e fills. A game whose MaxPlayers
-// exceeds six is still only sat to six.
 func crazyEightsSeatCap(maxPlayers int) int {
 	if maxPlayers > 6 {
 		return 6
@@ -36,8 +34,6 @@ func crazyEightsModule(t *testing.T) game.Module {
 	return mod
 }
 
-// startCrazyEights seats n players and deals. Casual matches pass a nil repository:
-// that is the server with nothing to persist, and the watcher still returns.
 func startCrazyEights(
 	t *testing.T, ranked bool, n int,
 ) (*lobby.Manager, *lobby.Lobby, *game.Engine, []*game.Player, *rankedFinalizeRecorder) {
@@ -71,9 +67,6 @@ func advanceByTimeout(t *testing.T, engine *game.Engine, steps int) {
 	}
 }
 
-// assertCrazyEightsDeck checks the shedding invariant: the 52-card stock is still
-// exactly the standard deck, spread across the stock, the discard, and every hand,
-// including cards a leaver was holding when they walked.
 func assertCrazyEightsDeck(t *testing.T, engine *game.Engine) {
 	t.Helper()
 	got := map[deck.Card]int{}

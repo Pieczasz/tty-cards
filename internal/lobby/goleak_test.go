@@ -8,8 +8,7 @@ import (
 	"go.uber.org/goleak"
 )
 
-// testMetrics is installed before any test records: the otel global forwards only to
-// the first provider it is given.
+// Installed before any test records: the otel global forwards only to the first provider.
 var testMetrics = sdkmetric.NewManualReader()
 
 func TestMain(m *testing.M) {

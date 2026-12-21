@@ -31,10 +31,6 @@ type statementHook struct {
 	run      func(tx *gorm.DB)
 }
 
-// withHook arms run for the statements issued under the returned context whose SQL
-// contains fragment. It runs after the statement and before the repository sees the
-// result, so it can fail one step deep inside a transaction, or change the world in
-// the gap between a check and the write that trusts it.
 func withHook(ctx context.Context, fragment string, run func(tx *gorm.DB)) context.Context {
 	return context.WithValue(ctx, hookKey{}, statementHook{fragment: fragment, run: run})
 }
@@ -43,8 +39,6 @@ func failAt(ctx context.Context, fragment string) context.Context {
 	return withHook(ctx, fragment, func(tx *gorm.DB) { _ = tx.AddError(errInjected) })
 }
 
-// installStatementHooks lets withHook reach database. The hook rides the context, so
-// parallel subtests sharing one database each see only their own.
 func installStatementHooks(t *testing.T, database *gorm.DB) {
 	t.Helper()
 	hook := func(tx *gorm.DB) {
@@ -61,7 +55,6 @@ func installStatementHooks(t *testing.T, database *gorm.DB) {
 	require.NoError(t, cb.Raw().After("gorm:raw").Register("test:hook", hook))
 }
 
-// finalizeSnapshot is everything a finalize may write for one table.
 type finalizeSnapshot struct {
 	gameName     string
 	rankings     []db.Ranking
@@ -87,9 +80,6 @@ func uuidStrings(ids []uuid.UUID) []string {
 	return out
 }
 
-// A finalize is one transaction: a failure at any step, however deep, must surface
-// with the step it happened at and leave nothing behind - no rating moved, no history
-// row, not even the rename the game upsert carried.
 func TestFinalizeFailureAtAnyStepWritesNothing(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -103,7 +93,7 @@ func TestFinalizeFailureAtAnyStepWritesNothing(t *testing.T) {
 		{`FROM "games" WHERE slug`, "find game"},
 		{`INSERT INTO "games"`, "create game"},
 		{`pg_advisory_xact_lock`, "lock seat key"},
-		{`username LIKE`, "query erased seats"},
+		{`FROM "users" WHERE id IN`, "query seat accounts"},
 		{`UPDATE "rankings" SET "deleted_at"`, "revive rankings"},
 		{`INSERT INTO "rankings"`, "seed rankings"},
 		{`FOR UPDATE`, "fetch rankings"},
@@ -123,11 +113,10 @@ func TestFinalizeFailureAtAnyStepWritesNothing(t *testing.T) {
 				require.NoError(t, database.Create(u).Error)
 				ids = append(ids, u.ID)
 			}
-			// A match already played gives the pairing count participants to read.
-			require.NoError(t, finalizeErr(matches.FinalizeRankedMatch(ctx, db.GameRef{Slug: slug, Name: "Before"}, ids, nil)))
+			require.NoError(t, finalizeErr(matches.FinalizeRankedMatch(ctx, db.GameRef{Slug: slug, Name: "Before"}, ids, nil, nil)))
 			before := snapshotFinalize(t, database, slug, ids)
 
-			err := finalizeErr(matches.FinalizeRankedMatch(failAt(ctx, tt.fragment), db.GameRef{Slug: slug, Name: "After"}, ids, nil))
+			err := finalizeErr(matches.FinalizeRankedMatch(failAt(ctx, tt.fragment), db.GameRef{Slug: slug, Name: "After"}, ids, nil, nil))
 			require.ErrorIs(t, err, errInjected)
 			require.ErrorContains(t, err, "finalize ranked match: "+tt.want)
 			assert.Equal(t, before, snapshotFinalize(t, database, slug, ids), "a failed finalize left a write behind")
@@ -135,8 +124,6 @@ func TestFinalizeFailureAtAnyStepWritesNothing(t *testing.T) {
 	}
 }
 
-// abortAt makes the first aborts statements matching fragment fail the way Postgres
-// breaks a lock conflict, and counts every time the statement ran.
 func abortAt(ctx context.Context, fragment, code string, aborts int32, ran *atomic.Int32) context.Context {
 	return withHook(ctx, fragment, func(tx *gorm.DB) {
 		if ran.Add(1) <= aborts {
@@ -156,9 +143,6 @@ func seatPair(t *testing.T, database *gorm.DB, prefix string) []uuid.UUID {
 	return ids
 }
 
-// Postgres breaks a lock conflict by rolling one transaction back before it commits,
-// so nothing was written and the finalize runs again rather than losing the match:
-// one history row and one rating move, the same as a finalize nothing aborted.
 func TestFinalizeRetriesATransactionPostgresAborted(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -171,13 +155,13 @@ func TestFinalizeRetriesATransactionPostgresAborted(t *testing.T) {
 			ctx := t.Context()
 			clean := seatPair(t, database, fmt.Sprintf("clean%d", i))
 			ref := db.GameRef{Slug: fmt.Sprintf("retry_clean_%d", i), Name: "Retry"}
-			require.NoError(t, finalizeErr(matches.FinalizeRankedMatch(ctx, ref, clean, nil)))
+			require.NoError(t, finalizeErr(matches.FinalizeRankedMatch(ctx, ref, clean, nil, nil)))
 			want := snapshotFinalize(t, database, ref.Slug, clean)
 
 			ids := seatPair(t, database, fmt.Sprintf("retry%d", i))
 			ref.Slug = fmt.Sprintf("retry_%d", i)
 			var ran atomic.Int32
-			written, err := matches.FinalizeRankedMatch(abortAt(ctx, `INSERT INTO "matches"`, code, 1, &ran), ref, ids, nil)
+			written, err := matches.FinalizeRankedMatch(abortAt(ctx, `INSERT INTO "matches"`, code, 1, &ran), ref, ids, nil, nil)
 			require.NoError(t, err)
 			require.Equal(t, int32(2), ran.Load(), "the aborted finalize was not run again")
 
@@ -198,7 +182,7 @@ func TestFinalizeRetriesATransactionPostgresAborted(t *testing.T) {
 		ids := seatPair(t, database, "retrycasual")
 		var ran atomic.Int32
 		ctx := abortAt(t.Context(), `INSERT INTO "matches"`, "40P01", 1, &ran)
-		require.NoError(t, matches.RecordCasualMatch(ctx, db.GameRef{Slug: "retry_casual", Name: "Retry"}, ids))
+		require.NoError(t, matches.RecordCasualMatch(ctx, db.GameRef{Slug: "retry_casual", Name: "Retry"}, ids, nil))
 		assert.Equal(t, int64(2), snapshotFinalize(t, database, "retry_casual", ids).participants)
 	})
 
@@ -207,7 +191,7 @@ func TestFinalizeRetriesATransactionPostgresAborted(t *testing.T) {
 		ids := seatPair(t, database, "retrylost")
 		var ran atomic.Int32
 		ctx := abortAt(t.Context(), `INSERT INTO "matches"`, "40P01", 1000, &ran)
-		err := finalizeErr(matches.FinalizeRankedMatch(ctx, db.GameRef{Slug: "retry_lost", Name: "Retry"}, ids, nil))
+		err := finalizeErr(matches.FinalizeRankedMatch(ctx, db.GameRef{Slug: "retry_lost", Name: "Retry"}, ids, nil, nil))
 		var pgErr *pgconn.PgError
 		require.ErrorAs(t, err, &pgErr)
 		assert.Equal(t, int32(3), ran.Load())
@@ -221,7 +205,7 @@ func TestFinalizeRetriesATransactionPostgresAborted(t *testing.T) {
 			ran.Add(1)
 			_ = tx.AddError(errInjected)
 		})
-		err := finalizeErr(matches.FinalizeRankedMatch(ctx, db.GameRef{Slug: "retry_other", Name: "Retry"}, ids, nil))
+		err := finalizeErr(matches.FinalizeRankedMatch(ctx, db.GameRef{Slug: "retry_other", Name: "Retry"}, ids, nil, nil))
 		require.ErrorIs(t, err, errInjected)
 		assert.Equal(t, int32(1), ran.Load())
 	})
@@ -235,13 +219,11 @@ func TestRecordCasualMatchReportsAFailedGameLookup(t *testing.T) {
 	require.NoError(t, database.Create(u).Error)
 
 	err := repository.NewMatchRepository(database).
-		RecordCasualMatch(failAt(t.Context(), `FROM "games"`), gameRef("Poker"), []uuid.UUID{u.ID})
+		RecordCasualMatch(failAt(t.Context(), `FROM "games"`), gameRef("Poker"), []uuid.UUID{u.ID}, nil)
 	require.ErrorIs(t, err, errInjected)
 	assert.ErrorContains(t, err, "record casual match: find game")
 }
 
-// Erasure is one transaction too: a failure part-way must not leave an account that
-// has lost its key but still carries its name, or the reverse.
 func TestDeleteAccountFailureAtAnyStepErasesNothing(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
@@ -304,9 +286,6 @@ func TestRegisterFailureAtAnyStepCreatesNothing(t *testing.T) {
 	}
 }
 
-// The existence checks cannot see a registration that commits after them; the unique
-// indexes can. Losing that race has to read as the same refusal the check gives, not
-// as a failed registration.
 func TestRegisterLosingTheRaceAfterItsCheck(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)

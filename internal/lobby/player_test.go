@@ -10,10 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// NewPlayer is the only place a db.User becomes a game.Player, and it runs once per
-// session, on the SSH login path. Everything the lobby shows or sorts by rating
-// reads the map it builds here, so the flattening is worth pinning directly rather
-// than through a caller that can hand Ratings in ready-made.
 func TestNewPlayer(t *testing.T) {
 	t.Parallel()
 
@@ -35,8 +31,6 @@ func TestNewPlayer(t *testing.T) {
 		assert.Equal(t, map[string]uint32{"uno": 1700, "hearts": 1200}, p.Ratings, "the slug, so a rename moves nobody")
 	})
 
-	// A ranking whose Game association did not load has no slug to key on. Keeping it
-	// would put a rating under "", a key belonging to no game.
 	t.Run("drops a ranking with no game slug", func(t *testing.T) {
 		t.Parallel()
 
