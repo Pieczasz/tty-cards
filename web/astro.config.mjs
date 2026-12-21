@@ -17,12 +17,12 @@ const codeTheme = {
   type: /** @type {const} */ ("dark"),
   colors: {
     "editor.background": "#0b0b0b",
-    "editor.foreground": "#b4b4b4",
+    "editor.foreground": "#d4d4d4",
   },
   settings: [
     {
       scope: ["comment", "punctuation.definition.comment"],
-      settings: { foreground: "#949494" },
+      settings: { foreground: "#b4b4b4" },
     },
     {
       scope: ["keyword", "storage", "keyword.control"],
@@ -43,7 +43,7 @@ const codeTheme = {
     },
     {
       scope: ["variable", "meta.definition.variable"],
-      settings: { foreground: "#b4b4b4" },
+      settings: { foreground: "#d4d4d4" },
     },
   ],
 };
