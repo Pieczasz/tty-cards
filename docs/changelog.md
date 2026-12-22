@@ -446,6 +446,8 @@ unnoticed for so long.
 
 ### Changed - terminal UI
 
+- The join screen's table lines up with the text around it; only the `>` marker
+  hangs outside.
 - Enlarging the terminal on a late leaderboard page no longer ends the session.
 - Watching a match to its end without a key press no longer counts as idling.
 - Poker's all-in and raise prompts close when the clock plays the hand for you.

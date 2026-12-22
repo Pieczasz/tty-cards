@@ -266,6 +266,13 @@ const (
 	colRating = 4
 )
 
+const markerColumn = " "
+
+// Everything but the row marker starts one column in, so the marker hangs outside the text.
+func besideMarker(s string) string {
+	return styles.JoinHorizontal(lg.Top, markerColumn, s)
+}
+
 var browseTable = components.Table{
 	Cols: []components.Column{
 		{Title: "Game", Width: colGame},
@@ -273,7 +280,7 @@ var browseTable = components.Table{
 		{Title: "Mode", Width: colMode},
 		{Title: "Elo", Width: colRating, Right: true},
 	},
-	Lead: " ",
+	Lead: markerColumn,
 }
 
 func (m *joinModel) renderRow(entry lobby.BrowseEntry, selected bool) string {
@@ -284,7 +291,7 @@ func (m *joinModel) renderRow(entry lobby.BrowseEntry, selected bool) string {
 		mode = theme.Accented.Render(styles.PadTruncate("ranked", colMode))
 	}
 
-	marker := " "
+	marker := markerColumn
 	if selected {
 		marker = theme.PlayerItemSelected.Render(">")
 	}
@@ -306,7 +313,7 @@ func (m *joinModel) visibleWindow(rows int) (start, end int) {
 
 func (m *joinModel) renderList(rows int) string {
 	if len(m.entries) == 0 {
-		return m.renderNoTables()
+		return besideMarker(m.renderNoTables())
 	}
 
 	start, end := m.visibleWindow(rows)
@@ -315,17 +322,17 @@ func (m *joinModel) renderList(rows int) string {
 		cells = append(cells, m.renderRow(m.entries[i], !m.writingCode && m.cursor == i))
 	}
 	pager := m.global.Palette().Dim.Render(
-		fmt.Sprintf(" %d-%d of %d  ↑/↓ scroll", start+1, end, len(m.entries)))
+		fmt.Sprintf("%d-%d of %d  ↑/↓ scroll", start+1, end, len(m.entries)))
 	tbl := browseTable
 	tbl.PadTo = rows
-	return tbl.Render(m.global.Palette(), cells) + "\n" + pager
+	return tbl.Render(m.global.Palette(), cells) + "\n" + besideMarker(pager)
 }
 
 const noTablesMatch = "No tables match right now."
 
 func (m *joinModel) renderNoTables() string {
 	muted := m.global.Palette().Muted
-	withFilterHint := lg.Wrap(muted.Render(m.noTablesNotice()), styles.InnerWidth(m.global.Width), "")
+	withFilterHint := lg.Wrap(muted.Render(m.noTablesNotice()), m.textWidth(), "")
 	if !m.writingCode {
 		return withFilterHint
 	}
@@ -386,20 +393,25 @@ func (m *joinModel) renderContent(contentHeight int) string {
 	var errLine string
 	if m.err != nil {
 		errLine = lg.Wrap(m.global.Palette().ErrorText.Render("Error: "+m.err.Error()),
-			styles.InnerWidth(m.global.Width), "")
+			m.textWidth(), "")
 		contentHeight -= lg.Height(errLine)
 	}
 
 	rows, compact := listLayout(contentHeight)
-	prompt := m.global.Palette().Muted.Render(m.codePrompt())
-	parts := []string{m.filterLine(), "", m.renderList(rows), "", prompt, m.codeInput()}
+	filters := besideMarker(m.filterLine())
+	code := besideMarker(m.global.Palette().Muted.Render(m.codePrompt()) + "\n" + m.codeInput())
+	parts := []string{filters, "", m.renderList(rows), "", code}
 	if compact {
-		parts = []string{m.filterLine(), m.renderList(rows), prompt, m.codeInput()}
+		parts = []string{filters, m.renderList(rows), code}
 	}
 	if errLine != "" {
-		parts = append(parts, errLine)
+		parts = append(parts, besideMarker(errLine))
 	}
 	return styles.JoinVertical(lg.Left, parts...)
+}
+
+func (m *joinModel) textWidth() int {
+	return styles.InnerWidth(m.global.Width) - len(markerColumn)
 }
 
 func (m *joinModel) codeInput() string {
