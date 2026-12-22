@@ -365,10 +365,10 @@ func (e *Engine) removePlayerLocked(playerID string) {
 	}
 
 	leaveHandler := e.leaveHandlerOfLiveTableLocked()
-	leavePanic := e.capturePanicFromOnPlayerLeave(leaveHandler, playerID)
+	panicked := e.onPlayerLeavePanickedLocked(leaveHandler, playerID)
 	e.vacateSeatLocked(seat)
-	if leavePanic != nil {
-		e.endOnRulesPanicLocked(leavePanic)
+	if panicked {
+		e.endGameLocked(nil, EndReasonRulesError)
 		return
 	}
 
@@ -387,13 +387,18 @@ func (e *Engine) leaveHandlerOfLiveTableLocked() PlayerLeaveHandler {
 	return nil
 }
 
-func (e *Engine) capturePanicFromOnPlayerLeave(h PlayerLeaveHandler, playerID string) (panicked any) {
+func (e *Engine) onPlayerLeavePanickedLocked(h PlayerLeaveHandler, playerID string) (panicked bool) {
 	if h == nil {
-		return nil
+		return false
 	}
-	defer func() { panicked = recover() }()
+	defer func() {
+		if r := recover(); r != nil {
+			e.logRulesPanic(r)
+			panicked = true
+		}
+	}()
 	h.OnPlayerLeave(e.state, playerID)
-	return nil
+	return false
 }
 
 func (e *Engine) vacateSeatLocked(seat int) {
