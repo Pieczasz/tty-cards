@@ -198,7 +198,5 @@ func TestBudget_FrameRateAndDuration(t *testing.T) {
 	assert.LessOrEqual(t, tl.total, 4*time.Second)
 	assert.GreaterOrEqual(t, tl.total, 3*time.Second)
 	assert.LessOrEqual(t, tl.trace.end(), tl.total, "the frame closes on the last frame, not after it")
-	for _, b := range tl.bursts {
-		assert.LessOrEqual(t, b.end(), tl.total, "every spark is gone by the still frame")
-	}
+	assert.LessOrEqual(t, tl.sparks.end(), tl.total, "every spark is gone by the still frame")
 }

@@ -5,8 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
-
-	"github.com/charmbracelet/x/ansi"
+	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 )
 
 type cell struct {
@@ -115,8 +114,8 @@ func parseStyledLine(line string) []cell {
 	var row []cell
 	pen := ""
 	for i := 0; i < len(line); {
-		if seq, n, ok := sgrAt(line[i:]); ok {
-			pen = nextPen(pen, seq)
+		if params, n, ok := styles.SGRAt(line[i:]); ok {
+			pen = nextPen(pen, line[i:i+n], params)
 			i += n
 			continue
 		}
@@ -127,20 +126,9 @@ func parseStyledLine(line string) []cell {
 	return row
 }
 
-func nextPen(pen, seq string) string {
-	if seq == "\x1b[m" || seq == "\x1b[0m" {
+func nextPen(pen, seq, params string) string {
+	if params == "" || params == "0" {
 		return ""
 	}
 	return pen + seq
-}
-
-func sgrAt(s string) (string, int, bool) {
-	if len(s) < 3 || s[0] != ansi.ESC || s[1] != '[' {
-		return "", 0, false
-	}
-	end := strings.IndexByte(s, 'm')
-	if end < 0 || strings.Trim(s[2:end], "0123456789;:") != "" {
-		return "", 0, false
-	}
-	return s[:end+1], end + 1, true
 }

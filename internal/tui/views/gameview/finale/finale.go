@@ -41,7 +41,7 @@ func New(m Match, theme *styles.Theme, width, height int) Model {
 	tl := newTimeline()
 	md := Model{id: instances.Add(1), tb: tb, tl: tl}
 	inks := len(tb.Inks(styles.Or(theme)))
-	md.sparks = newSparks(tb.seed, tl.bursts, len(tb.Glyphs), inks)
+	md.sparks = newSparks(tb.seed, len(tb.Glyphs), inks)
 	md.flakes = newFlakes(tb.seed, len(tb.Glyphs), inks)
 	return md.rethemed(theme).resized(width, height)
 }

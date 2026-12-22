@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -233,18 +234,12 @@ func (m *model) filterLine() string {
 }
 
 func (m *model) renderTables(stacked bool, rankItems, histItems int) string {
-	rankingsStyle := lg.NewStyle().Align(lg.Left).Width(rankingsTable.Width())
-	if !stacked {
-		rankingsStyle = rankingsStyle.MarginRight(styles.ColumnGap)
-	}
-	rankingsCol := rankingsStyle.Render(styles.JoinVertical(lg.Left, m.rankingRows(rankItems)...))
-	historyCol := lg.NewStyle().Align(lg.Left).Width(historyTable.Width()).
-		Render(styles.JoinVertical(lg.Left, m.historyRows(histItems)...))
-
+	rankings := styles.JoinVertical(lg.Left, m.rankingRows(rankItems)...)
+	history := styles.JoinVertical(lg.Left, m.historyRows(histItems)...)
 	if stacked {
-		return styles.JoinVertical(lg.Left, rankingsCol, "", historyCol)
+		return styles.JoinVertical(lg.Left, rankings, "", history)
 	}
-	return styles.JoinHorizontal(lg.Top, rankingsCol, historyCol)
+	return styles.JoinHorizontal(lg.Top, rankings, strings.Repeat(" ", styles.ColumnGap), history)
 }
 
 func tableBudget(innerWidth, contentHeight int) (stacked bool, rankItems, histItems int) {

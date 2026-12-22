@@ -18,8 +18,6 @@ var (
 	keyHintsPass = []styles.Hint{
 		gameview.PickHint, {Key: components.KeySpace, Label: "choose"}, {Key: components.KeyEnter, Label: "pass 3"}, gameview.LeaveHint,
 	}
-	keyHintsNextHand  = []styles.Hint{{Key: components.KeyEnter, Label: "next hand"}, gameview.LeaveHint}
-	keyHintsAwaitDeal = []styles.Hint{{Label: "waiting for the next hand"}, gameview.LeaveHint}
 )
 
 const (
@@ -170,17 +168,10 @@ func (m *model) renderScoreboard() string {
 		Subtitle: m.moonShotLine(),
 		Header:   scoreboardHeader(),
 		Rows:     m.scoreboardRows(),
-		Hints:    m.nextHandHint(),
+		Hints:    m.NextHandHints(),
 	}
 	h.ApplyMatchEnd(m.Base.EndReason, m.matchComplete, m.Base.Phase, m.Base.WinnerName, m.leaverNames)
 	return gameview.RenderHandOver(m.Global, h)
-}
-
-func (m *model) nextHandHint() []styles.Hint {
-	if m.Base.MyTurn {
-		return keyHintsNextHand
-	}
-	return keyHintsAwaitDeal
 }
 
 func (m *model) moonShotLine() string {

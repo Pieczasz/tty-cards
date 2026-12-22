@@ -17,12 +17,12 @@ func pokerSix() Match {
 	return Match{
 		Flavour: pokerLook, Game: "Poker", Viewer: 0, Seed: SeedFrom("poker-six"),
 		Players: []Player{
-			{Name: "nova", Place: 1, Result: 4820, Rated: true, RatingDelta: 24},
-			{Name: "alice", Place: 2, Result: 2310, Rated: true, RatingDelta: 9},
-			{Name: "bob_the_builder", Place: 3, Result: 1175, Rated: true, RatingDelta: -3},
-			{Name: "carol", Place: 4, Result: 640, Rated: true, RatingDelta: -8},
-			{Name: "dave", Place: 5, Result: 55, Rated: true, RatingDelta: -11},
-			{Name: "eve", Place: 6, Result: 0, Rated: true, RatingDelta: -14, Left: true},
+			{Name: "nova", Place: 1, Result: 4820},
+			{Name: "alice", Place: 2, Result: 2310},
+			{Name: "bob_the_builder", Place: 3, Result: 1175},
+			{Name: "carol", Place: 4, Result: 640},
+			{Name: "dave", Place: 5, Result: 55},
+			{Name: "eve", Place: 6, Result: 0, Left: true},
 		},
 	}
 }

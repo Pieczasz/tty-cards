@@ -26,31 +26,16 @@ func (b beat) running(t time.Duration) bool {
 	return t >= b.start && t < b.end()
 }
 
-type burst struct {
-	beat
-	from  anchor
-	share float64
-}
-
-type anchor uint8
-
-const (
-	fromTrophy anchor = iota
-	fromBannerLeft
-	fromBannerRight
-)
-
 type timeline struct {
 	banner   beat
 	subtitle beat
 	columns  [podiumSlots]beat
 	ring     beat
 	sheen    beat
-	bursts   []burst
+	sparks   beat
 	confetti beat
 	rest     beat
 	restStep time.Duration
-	ratings  beat
 	trace    beat
 	total    time.Duration
 }
@@ -69,11 +54,10 @@ func newTimeline() timeline {
 		columns:  [podiumSlots]beat{{ms(400), impact - ms(400)}, {ms(330), ms(800)}, {ms(250), ms(700)}},
 		ring:     beat{impact, ms(550)},
 		sheen:    beat{ms(1500), ms(450)},
-		bursts:   []burst{{beat{impact, ms(1400)}, fromTrophy, 1}},
+		sparks:   beat{impact, ms(1400)},
 		confetti: beat{impact + ms(100), ms(1500)},
 		rest:     beat{ms(1150), ms(200)},
 		restStep: ms(80),
-		ratings:  beat{ms(1500), ms(200)},
 		trace:    beat{ms(2700), ms(650)},
 		total:    ms(3350),
 	}

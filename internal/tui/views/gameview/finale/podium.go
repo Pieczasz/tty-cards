@@ -36,25 +36,12 @@ type podium struct {
 	floorY  int
 	floorX  int
 	floorW  int
-	ratingY int
 }
 
-func (tb table) podiumRated() bool {
-	for _, s := range tb.ranked[:min(podiumSlots, len(tb.ranked))] {
-		if s.Rated && !s.Left {
-			return true
-		}
-	}
-	return false
-}
-
-func podiumHeight(tb table, trophy bool, full int) int {
+func podiumHeight(trophy bool, full int) int {
 	rows := labelRows + full + 1
 	if trophy {
 		rows += trophyRows
-	}
-	if tb.podiumRated() {
-		rows++
 	}
 	return rows
 }
@@ -68,7 +55,7 @@ func newPodium(tb table, inner rect, trophy bool, full, top int) podium {
 	cw := columnWidth(inner.w)
 	total := len(order)*cw + max(len(order)-1, 0)*columnGap
 	x0 := inner.x + (inner.w-total)/2
-	p := podium{trophy: trophy, ratingY: -1}
+	p := podium{trophy: trophy}
 	p.floorY = top + labelRows + full
 	if trophy {
 		p.floorY += trophyRows
@@ -78,21 +65,18 @@ func newPodium(tb table, inner rect, trophy bool, full, top int) podium {
 	for slot, rank := range order {
 		p.columns = append(p.columns, column{rank: rank, x: x0 + slot*(cw+columnGap), w: cw, height: heightFor(tb, rank, full)})
 	}
-	if tb.podiumRated() {
-		p.ratingY = p.floorY + 1
-	}
 	return p
 }
 
 func heightFor(tb table, rank, full int) int {
-	rel := min(max(tb.ranked[rank].Place-tb.ranked[0].Place, 0), podiumSlots-1)
-	return max(int(math.Round(float64(full)*heightShare[rel])), 1)
+	return max(int(math.Round(float64(full)*heightShare[tb.podiumStep(rank)])), 1)
+}
+
+func (tb table) podiumStep(rank int) int {
+	return min(max(tb.ranked[rank].Place-tb.ranked[0].Place, 0), podiumSlots-1)
 }
 
 func (p podium) bottom() int {
-	if p.ratingY >= 0 {
-		return p.ratingY + 1
-	}
 	return p.floorY + 1
 }
 
@@ -156,7 +140,6 @@ func drawPodium(st *stage) {
 		}
 		drawLabels(st, col, labelsY, b)
 	}
-	drawRatings(st)
 }
 
 const floorFlash = 150 * time.Millisecond
@@ -168,18 +151,17 @@ func floorPen(st *stage) string {
 	return st.pn.floor
 }
 
-func columnPens(pn pens, s standing, rel int) (edge, fill string) {
+func columnPens(pn pens, s standing, step int) (edge, fill string) {
 	if s.Left {
 		return pn.gone, pn.goneInk
 	}
-	return pn.podium[rel], pn.fill[rel]
+	return pn.podium[step], pn.fill[step]
 }
 
 func drawBody(st *stage, col column, r rise, floorY int) {
 	c, tb := st.c, st.tb
 	s := tb.ranked[col.rank]
-	rel := min(max(s.Place-tb.ranked[0].Place, 0), podiumSlots-1)
-	edge, fill := columnPens(st.pn, s, rel)
+	edge, fill := columnPens(st.pn, s, tb.podiumStep(col.rank))
 	for row := range r.full {
 		c.text(col.x, floorY-1-row, strings.Repeat(" ", col.w), fill)
 	}
@@ -220,34 +202,4 @@ func countedValue(tb table, s standing, progress float64) string {
 	final := tb.value(s, s.Result)
 	n := int(math.Round(easeOut(progress) * float64(s.Result)))
 	return fmt.Sprintf("%*s", len(final), tb.value(s, n))
-}
-
-func drawRatings(st *stage) {
-	c, p, tb, pn := st.c, st.s.podium, st.tb, st.pn
-	if p.ratingY < 0 {
-		return
-	}
-	faded, ok := pn.textFade.at(st.tl.ratings.progress(st.t))
-	if !ok {
-		return
-	}
-	for _, col := range p.columns {
-		s := tb.ranked[col.rank]
-		if !s.Rated || s.Left {
-			continue
-		}
-		label := ratingLabel(s.RatingDelta, col.w)
-		pen := faded
-		if faded == pn.textFade[fadeSteps-1] {
-			pen = deltaPen(pn, s.RatingDelta)
-		}
-		c.centred(col.x, col.w, p.ratingY, label, pen)
-	}
-}
-
-func ratingLabel(delta, width int) string {
-	if long := "rating " + signed(delta); len(long) <= width {
-		return long
-	}
-	return signed(delta)
 }
