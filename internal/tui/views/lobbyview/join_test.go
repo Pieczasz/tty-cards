@@ -725,3 +725,32 @@ func TestJoin_FilterLineNamesAGameWithNoTablesLeft(t *testing.T) {
 
 	assert.Equal(t, "g game: "+testGameName+" · m mode: any · o tables: all", tuitest.StripANSI(view.filterLine()))
 }
+
+func TestJoin_TheCursorStaysOnItsTableWhenAnotherCloses(t *testing.T) {
+	t.Parallel()
+	m := newManager(t)
+	for i := range uint64(3) {
+		openPublicTable(t, m, fmt.Sprintf("host%d", i), testutil.UID(i+1), testGameSlug)
+	}
+	view := newJoinModel(t, m)
+	pressJoin(t, view, "down")
+	picked := view.entries[1].Code
+
+	m.RemoveLobby(view.entries[0].Code)
+	view.Update(refreshMsg{owner: view})
+
+	require.Len(t, view.entries, 2)
+	assert.Equal(t, picked, view.entries[view.cursor].Code)
+}
+
+func TestJoin_PasteComesFromThePlayersTerminalOnly(t *testing.T) {
+	t.Parallel()
+	view := newJoinModel(t, newManager(t))
+	pressJoin(t, view, "c")
+
+	_, cmd := view.Update(tuitest.Key("ctrl+v"))
+	assert.Nil(t, cmd, "ctrl+v would read the server's own clipboard")
+
+	view.Update(tea.PasteMsg{Content: "ABCD1234"})
+	assert.Equal(t, "ABCD1234", view.textInput.Value())
+}

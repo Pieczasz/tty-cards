@@ -26,9 +26,8 @@ const (
 	listChrome        = 8
 	compactListChrome = 6
 
-	lobbyCodeLength = 8
-	codeInputWidth  = 20
-	screenTitle     = "Join Game"
+	codeInputWidth = 20
+	screenTitle    = "Join Game"
 )
 
 func listLayout(contentHeight int) (rows int, compact bool) {
@@ -62,9 +61,11 @@ type joinModel struct {
 
 func NewJoin(global router.GlobalContext) tea.Model {
 	ti := textinput.New()
-	ti.Placeholder = strconv.Itoa(lobbyCodeLength) + "-character code"
-	ti.CharLimit = lobbyCodeLength
+	ti.Placeholder = strconv.Itoa(lobby.CodeLength) + "-character code"
+	ti.CharLimit = lobby.CodeLength
 	ti.SetWidth(codeInputWidth)
+	// Its ctrl+v reads the clipboard of the machine the server runs on.
+	ti.KeyMap.Paste.SetEnabled(false)
 
 	m := &joinModel{
 		global:    global,
@@ -76,13 +77,24 @@ func NewJoin(global router.GlobalContext) tea.Model {
 }
 
 func (m *joinModel) Init() tea.Cmd {
-	return tea.Batch(textinput.Blink, m.refreshTick())
+	return m.refreshTick()
 }
 
 func (m *joinModel) refresh() {
+	selected := m.selectedCode()
 	m.entries = m.global.LobbyManager.BrowseLobbies(m.global.Player, m.filter)
 	m.games = m.global.LobbyManager.GamesOnOffer()
+	if i := slices.IndexFunc(m.entries, func(e lobby.BrowseEntry) bool { return e.Code == selected }); i >= 0 {
+		m.cursor = i
+	}
 	m.cursor = components.StepCursor(m.cursor, 0, len(m.entries)-1)
+}
+
+func (m *joinModel) selectedCode() string {
+	if m.cursor >= len(m.entries) {
+		return ""
+	}
+	return m.entries[m.cursor].Code
 }
 
 func (m *joinModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -158,8 +170,8 @@ func (m *joinModel) handleBrowsing(key string) (tea.Model, tea.Cmd) {
 		m.applyFilter()
 	case "c":
 		m.writingCode = true
-		m.textInput.Focus()
-		return m, textinput.Blink
+		cmd := m.textInput.Focus()
+		return m, cmd
 	case components.KeyEnter, components.KeySpace:
 		return m.joinSelected()
 	}
@@ -167,7 +179,7 @@ func (m *joinModel) handleBrowsing(key string) (tea.Model, tea.Cmd) {
 }
 
 func (m *joinModel) applyFilter() {
-	m.cursor = 0
+	m.entries, m.cursor = nil, 0
 	m.refresh()
 }
 
@@ -193,10 +205,7 @@ func (m *joinModel) cycleMode() {
 }
 
 func (m *joinModel) joinSelected() (tea.Model, tea.Cmd) {
-	if m.cursor >= len(m.entries) {
-		return m, nil
-	}
-	return m.joinByCode(m.entries[m.cursor].Code)
+	return m.joinByCode(m.selectedCode())
 }
 
 func (m *joinModel) joinByCode(code string) (tea.Model, tea.Cmd) {

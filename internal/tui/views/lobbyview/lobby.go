@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -66,14 +67,30 @@ func New(global router.GlobalContext, activeLobby *lobby.Lobby) tea.Model {
 		ctx := global.RequestContext()
 		slog.ErrorContext(ctx, "lobby view could not subscribe to events", "error", err, "player_id", playerID)
 		observability.SubscribeFailure(ctx, "lobby_view")
-		m.actionErr = fmt.Errorf("%w: %w", errFeedLost, err)
+		m.actionErr = errFeedLost
 	}
 	m.lobbyChan = ch
 	return m
 }
 
 func (m *model) refresh() {
+	selected := m.selectedGuest()
 	m.snap = m.currentLobby.Snapshot()
+	if selected == nil {
+		return
+	}
+	m.cursor = cursorMode
+	if i := slices.IndexFunc(m.snap.Guests, func(g lobby.SeatView) bool { return g.Player.Equal(selected) }); i >= 0 {
+		m.cursor = cursorFirstGuest + i
+	}
+}
+
+func (m *model) selectedGuest() *game.Player {
+	i := m.cursor - cursorFirstGuest
+	if i < 0 || i >= len(m.snap.Guests) {
+		return nil
+	}
+	return m.snap.Guests[i].Player
 }
 
 func (m *model) Init() tea.Cmd {
@@ -194,11 +211,11 @@ func (m *model) handleLeaderKey(self *game.Player, key string) {
 }
 
 func (m *model) kickSelectedGuest(self *game.Player) {
-	i := m.cursor - cursorFirstGuest
-	if i < 0 || i >= len(m.snap.Guests) {
+	guest := m.selectedGuest()
+	if guest == nil {
 		return
 	}
-	m.actionErr = views.PlayerError(m.global.RequestContext(), m.global.LobbyManager.Kick(self, m.snap.Guests[i].Player))
+	m.actionErr = views.PlayerError(m.global.RequestContext(), m.global.LobbyManager.Kick(self, guest))
 	m.refresh()
 }
 
