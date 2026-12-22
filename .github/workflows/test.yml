@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -32,6 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -49,6 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     # uv is pinned here and semgrep in the Makefile, so CI runs what `make semgrep` runs.
     - name: Install uv
@@ -61,6 +67,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -89,6 +97,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -102,6 +112,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -119,6 +131,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Validate compose and the proxy config
       env:
@@ -204,13 +218,14 @@ jobs:
         missing=$(jq -r '.services | to_entries[] | select((.value.security_opt // []) | index("no-new-privileges:true") | not) | .key' <<<"$cfg")
         [ -z "$missing" ] || fail "services without no-new-privileges: $missing"
         # Every long-running service drops every capability (NET_RAW among them, which
-        # would let one spoof db on the shared network), the proxy then adding back its
-        # four. db's entrypoint needs root's to step down to postgres; migrate is a
-        # one-shot job.
-        caps=$(jq -r '.services | to_entries[] | select(.value.restart != null and .key != "db" and .key != "migrate" and .value.cap_drop != ["ALL"]) | .key' <<<"$cfg")
+        # would let one spoof db on the shared network), the proxy and db then adding
+        # back what their entrypoints need. migrate is a one-shot job.
+        caps=$(jq -r '.services | to_entries[] | select(.value.restart != null and .key != "migrate" and .value.cap_drop != ["ALL"]) | .key' <<<"$cfg")
         [ -z "$caps" ] || fail "services without cap_drop ALL: $caps"
         jq -e '.services.proxy.cap_add | sort == ["CHOWN","NET_BIND_SERVICE","SETGID","SETUID"]' <<<"$cfg" >/dev/null \
           || fail "proxy cap_add must be exactly NET_BIND_SERVICE, CHOWN, SETUID, SETGID"
+        jq -e '.services.db.cap_add | sort == ["CHOWN","DAC_READ_SEARCH","FOWNER","SETGID","SETUID"]' <<<"$cfg" >/dev/null \
+          || fail "db cap_add must be exactly CHOWN, DAC_READ_SEARCH, FOWNER, SETUID, SETGID"
         # The container allows the descriptors nginx.conf tells each worker to take.
         nofile=$(sed -n 's/^worker_rlimit_nofile \([0-9]*\);$/\1/p' internal/config/nginx.conf)
         jq -e --argjson n "${nofile:-0}" '.services.proxy.ulimits.nofile | .soft == $n and .hard == $n' <<<"$cfg" >/dev/null \
@@ -254,6 +269,11 @@ jobs:
           || fail "alloy must get the compose project name as COMPOSE_PROJECT"
         grep -q 'regex *= sys.env("COMPOSE_PROJECT")' internal/config/alloy/config.alloy \
           || fail "alloy must keep only containers of its own compose project"
+
+        # Nor a username or key fingerprint from Postgres: its default verbosity logs the
+        # value two racing first logins collided on.
+        jq -e '.services.db.command | index("log_error_verbosity=terse")' <<<"$cfg" >/dev/null \
+          || fail "db must run log_error_verbosity=terse"
 
         # The database speaks TLS only: the server rejects plaintext TCP and every
         # client requires TLS.
@@ -336,6 +356,9 @@ jobs:
           [ -x "$f" ] || fail "$f must exist and be executable"
         done
         shellcheck scripts/*.sh internal/config/certbot/renew.sh internal/config/postgres/init-app-role.sh
+        # A dump can carry code that undoes a SET ROLE, so it is restored by a login that
+        # has nothing to go back to.
+        ! grep -hE 'pg_restore .*(--role|-U "?\$?(POSTGRES_USER|postgres))' scripts/*.sh || fail "pg_restore must log in as the application's role"
         grep -qF 'docker cp "$backend:/data/ssh/." -' scripts/backup.sh || fail "backup.sh must copy the ssh host key"
         jq -e '.services.backend.volumes | any(.source == "ssh-keys" and .target == "/data/ssh")' <<<"$cfg" >/dev/null \
           || fail "the ssh-keys volume must be the backend's /data/ssh"
