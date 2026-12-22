@@ -39,7 +39,8 @@ done
 ensure_key() {
 	local key="$1"
 	[ -r "$key" ] && return
-	mkdir -p -m 700 "$KEY_DIR"
+	mkdir -p "$KEY_DIR"
+	chmod 700 "$KEY_DIR"
 	ssh-keygen -q -t ed25519 -N '' -C "tty-cards-dev $(basename "$key")" -f "$key"
 	echo "created $key"
 }

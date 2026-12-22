@@ -54,6 +54,7 @@ shoot() {
 export -f shoot
 export OUT FREEZE CHROME
 
+# shellcheck disable=SC2016 # the inner bash expands $1
 find "$OUT/frames" -name '*.ansi' | grep -E "$PATTERN" | sort | xargs -P "$JOBS" -I{} bash -c 'shoot "$1"' _ {}
 
 {
@@ -66,7 +67,7 @@ find "$OUT/frames" -name '*.ansi' | grep -E "$PATTERN" | sort | xargs -P "$JOBS"
 		echo "<h2 id=\"$group\">$group</h2>"
 		for state in $(cd "$OUT/png/$group" && find . -mindepth 1 -maxdepth 1 -type d | sed 's|^\./||' | sort); do
 			echo "<h3>$state</h3><div class=\"row\">"
-			for png in $(cd "$OUT/png/$group/$state" && ls -- *.png 2>/dev/null | sort -t- -k1,1 -k2,2V); do
+			for png in $(find "$OUT/png/$group/$state" -name '*.png' -printf '%f\n' | sort -t- -k1,1 -k2,2V); do
 				echo "<figure><a href=\"png/$group/$state/$png\"><img loading=\"lazy\" src=\"png/$group/$state/$png\"></a><figcaption>${png%.png}</figcaption></figure>"
 			done
 			echo '</div>'
