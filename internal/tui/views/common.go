@@ -36,19 +36,6 @@ func SessionPlayerID(g router.GlobalContext) string {
 	return g.Player.ID
 }
 
-func ListenOn[T any](ch <-chan T, wrap func(T) tea.Msg) tea.Cmd {
-	return func() tea.Msg {
-		if ch == nil {
-			return nil
-		}
-		v, ok := <-ch
-		if !ok {
-			return nil
-		}
-		return wrap(v)
-	}
-}
-
 var globalActions = []struct {
 	key   string
 	label string

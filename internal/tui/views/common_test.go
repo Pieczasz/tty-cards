@@ -2,10 +2,8 @@ package views_test
 
 import (
 	"image/color"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -98,44 +96,6 @@ func TestSessionPlayerID(t *testing.T) {
 		g := router.GlobalContext{Player: lobby.NewPlayer(&db.User{ID: testutil.UID(7), Username: "alice"})}
 		assert.Equal(t, testutil.UID(7).String(), views.SessionPlayerID(g))
 	})
-}
-
-func TestListenOn(t *testing.T) {
-	t.Parallel()
-
-	open := make(chan int, 1)
-	open <- 42
-
-	closed := make(chan int)
-	close(closed)
-
-	tests := []struct {
-		name string
-		ch   <-chan int
-		want tea.Msg
-	}{
-		{name: "a nil channel is a released subscription", ch: nil, want: nil},
-		{name: "a closed channel ends the stream", ch: closed, want: nil},
-		{name: "a value is handed to the wrapper", ch: open, want: "42"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			cmd := views.ListenOn(tt.ch, func(v int) tea.Msg { return strconv.Itoa(v) })
-			require.NotNil(t, cmd)
-
-			got := make(chan tea.Msg, 1)
-			go func() { got <- cmd() }()
-
-			select {
-			case msg := <-got:
-				assert.Equal(t, tt.want, msg)
-			case <-time.After(2 * time.Second):
-				t.Fatal("ListenOn blocked; it must return rather than park a goroutine")
-			}
-		})
-	}
 }
 
 func TestHandleCommonMsg(t *testing.T) {

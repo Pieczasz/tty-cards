@@ -4,7 +4,6 @@ package gameview
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -57,7 +56,7 @@ func NewSession(global router.GlobalContext, table *game.BoundEngine, slug strin
 		slog.ErrorContext(ctx, "game view could not subscribe to engine events",
 			"error", err, "game", slug, "player_id", playerID)
 		observability.SubscribeFailure(ctx, "game_view")
-		s.ActionErr = fmt.Errorf("live table updates unavailable, leave and rejoin: %w", err)
+		s.ActionErr = errFeedLost
 		return s
 	}
 	s.events = ch
@@ -70,7 +69,16 @@ func (s *Session) Init() tea.Cmd {
 
 func (s *Session) Listen() tea.Cmd {
 	ch := s.events
-	return views.ListenOn(ch, func(ev game.Event) tea.Msg { return EventMsg{Event: ev, Source: ch} })
+	return func() tea.Msg {
+		if ch == nil {
+			return nil
+		}
+		ev, ok := <-ch
+		if !ok {
+			return nil
+		}
+		return EventMsg{Event: ev, Source: ch}
+	}
 }
 
 func (s *Session) clockTick() tea.Cmd {
@@ -170,7 +178,10 @@ func (s *Session) nextClockTick() tea.Cmd {
 	return clockTickFrom(s.events, s.clockGen, s.Base.TurnRemaining, s.Base.MyTurn)
 }
 
-var errNotSeated = errors.New("you are not seated at this table")
+var (
+	errNotSeated = errors.New("you are not seated at this table")
+	errFeedLost  = errors.New("live table updates unavailable, leave and rejoin")
+)
 
 func (s *Session) Refuse(err error) {
 	s.ActionErr, s.refusedOn = err, s.Base.CurrentPlayerID
