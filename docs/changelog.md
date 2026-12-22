@@ -302,6 +302,12 @@ unnoticed for so long.
 
 ### Changed - configuration and metrics (operators)
 
+- Every out-of-range setting is named at once at boot, not one per restart.
+- A telemetry outage is logged once per failure to stderr as an error, at any
+  `LOG_LEVEL`, and no longer feeds itself.
+- A crash in a background query counts as a session panic and raises its alert; a
+  client that hangs up during login is no longer logged as a database error.
+- `/api/v1/leaderboard` answers 503 in time when the database hangs.
 - **`restore.sh` builds the backend first**, so going back after a failed deploy no
   longer starts the new version on the old schema, and swaps the databases in one
   transaction: interrupted anywhere, there is always one whole live database.
@@ -446,6 +452,10 @@ unnoticed for so long.
 
 ### Changed - terminal UI
 
+- The lobby and join cursors stay on the player or table they were on when the list
+  changes, so enter no longer kicks or joins whoever moved onto that row.
+- Ctrl+V on the join screen no longer reads the clipboard of the machine the server
+  runs on. Pasting from your own terminal works as before.
 - The join screen's table lines up with the text around it; only the `>` marker
   hangs outside.
 - Enlarging the terminal on a late leaderboard page no longer ends the session.
