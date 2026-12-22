@@ -7,12 +7,10 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-// PadCenter centres every line of s within width columns, padding with spaces.
 func PadCenter(width int, s string) string {
 	return padHorizontal(width, lg.Center, s)
 }
 
-// padHorizontal is lipgloss.PlaceHorizontal for the three positions we use.
 func padHorizontal(width int, pos lg.Position, s string) string {
 	lines := strings.Split(s, "\n")
 
@@ -34,24 +32,25 @@ func padHorizontal(width int, pos lg.Position, s string) string {
 		}
 		total := gap + max(0, contentWidth-lg.Width(line))
 
-		// Left and Right are not the centre formula with the position plugged in:
-		// lipgloss special-cases both, and in the opposite direction to what that
-		// formula gives. Following the formula instead mirrors the layout.
-		var left int
-		switch pos {
-		case lg.Left:
-			left = 0
-		case lg.Right:
-			left = total
-		default:
-			left = total - int(math.Round(float64(total)*float64(pos)))
-		}
+		left := leftPadding(total, pos)
 
 		b.WriteString(spaces(left))
 		b.WriteString(line)
 		b.WriteString(spaces(total - left))
 	}
 	return b.String()
+}
+
+// Left and Right are lipgloss's own special cases, opposite to what the centre formula gives them.
+func leftPadding(total int, pos lg.Position) int {
+	switch pos {
+	case lg.Left:
+		return 0
+	case lg.Right:
+		return total
+	default:
+		return total - int(math.Round(float64(total)*float64(pos)))
+	}
 }
 
 const padCacheWidth = 512
@@ -68,7 +67,6 @@ func spaces(n int) string {
 	return strings.Repeat(" ", n)
 }
 
-// padVertical is lipgloss.PlaceVertical without the styled-whitespace machinery.
 func padVertical(height int, pos lg.Position, s string) string {
 	contentHeight := strings.Count(s, "\n") + 1
 	gap := height - contentHeight
@@ -111,20 +109,10 @@ func padVertical(height int, pos lg.Position, s string) string {
 	return b.String()
 }
 
-// Place is lipgloss.Place without the styled-whitespace machinery.
 func Place(width, height int, hPos, vPos lg.Position, s string) string {
 	return padVertical(height, vPos, padHorizontal(width, hPos, s))
 }
 
-// Clamp trims s to at most width columns and height rows.
-//
-// It is the last line of defence for a frame that does not fit: PadCenter and Place
-// both hand overwide content straight through, and the terminal then wraps it, which
-// shifts every row below it and turns a table into confetti. Cutting is ugly; wrapping
-// is unreadable.
-//
-// Rows are dropped from the top, because the bottom of a table screen is the hero's
-// own hand and the keys they act with.
 func Clamp(width, height int, s string) string {
 	if width > 0 && lg.Width(s) > width {
 		s = lg.NewStyle().MaxWidth(width).Render(s)

@@ -15,9 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A refusal the player caused is already on their screen. Logging it at ERROR on the
-// keypress path means a held key floods the error log with nothing an operator can fix.
-//
 //nolint:paralleltest // CaptureLogs swaps the process-wide slog.Default
 func TestUserRefusals_AreShownNotLoggedAsErrors(t *testing.T) {
 	t.Run("ready without a seat", func(t *testing.T) {
@@ -25,7 +22,7 @@ func TestUserRefusals_AreShownNotLoggedAsErrors(t *testing.T) {
 		m, l := leaderView(t)
 		t.Cleanup(m.Close)
 		global := m.global
-		global.Player = lobby.NewPlayer(testUser(3, "carol")) // never joined
+		global.Player = lobby.NewPlayer(testUser(3, "carol"))
 		outsider, ok := New(global, l).(*model)
 		require.True(t, ok)
 		t.Cleanup(outsider.Close)
@@ -80,9 +77,6 @@ func TestUserRefusals_AreShownNotLoggedAsErrors(t *testing.T) {
 	})
 }
 
-// A lost feed is a server-side failure: it stays an ERROR, logged under the session's
-// trace so it can be found from the session, and counted.
-//
 //nolint:paralleltest // CaptureLogs swaps slog.Default; the counter is process-wide
 func TestNew_SubscriptionFailureIsLoggedUnderTheSessionTraceAndCounted(t *testing.T) {
 	logs := tuitest.CaptureLogs(t)
@@ -106,17 +100,10 @@ func TestNew_SubscriptionFailureIsLoggedUnderTheSessionTraceAndCounted(t *testin
 		tuitest.Count(t, testMetrics, "ttycards.broadcaster.subscribe.failures", "stream", "lobby_view"))
 }
 
-// noDealRules is crazy eights whose deal fails, so the engine never starts: a defect
-// in the rules, not something the players did.
 type noDealRules struct{ crazyeight.Rules }
 
 func (*noDealRules) OnGameStart(*game.State) error { return errors.New("no deal") }
 
-// The lobby returns a failure unlogged and a refusal as the player should read it, so
-// this is the one place each is told apart: a start the rules cannot deal is logged
-// once at ERROR under the session's trace and shown as a generic line, while too few
-// players is shown as it is and logged nowhere.
-//
 //nolint:paralleltest // CaptureLogs swaps the process-wide slog.Default
 func TestReady_GenuineStartFailuresAreLoggedOnceRefusalsAreShown(t *testing.T) {
 	tests := []struct {

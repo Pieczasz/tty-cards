@@ -51,7 +51,6 @@ func TestApplyLayoffs_SetAtFourBlocks(t *testing.T) {
 
 func TestApplyLayoffs_MultiPass(t *testing.T) {
 	t.Parallel()
-	// 5♥ attaches first; then 4♥ becomes legal on the extended run.
 	melds := [][]deck.Card{{
 		c(deck.Six, deck.Hearts), c(deck.Seven, deck.Hearts), c(deck.Eight, deck.Hearts),
 	}}
@@ -72,9 +71,6 @@ func TestApplyLayoffs_NoneEligible(t *testing.T) {
 	assert.Empty(t, laid)
 }
 
-// Runs before sets, and the fixture has to make the two choices score differently or
-// it proves nothing. The knocker holds a set of eights and a spade run: 8♠ fits both,
-// but only the run leaves 9♠ somewhere to go.
 func TestApplyLayoffs_RunsBeforeSets(t *testing.T) {
 	t.Parallel()
 	melds := [][]deck.Card{
@@ -89,8 +85,6 @@ func TestApplyLayoffs_RunsBeforeSets(t *testing.T) {
 	assert.ElementsMatch(t, dead, laid)
 }
 
-// The knocker's melds are what the hand is scored on. Laying off grows a working copy,
-// and appending to a meld with spare capacity would otherwise reach the caller's slice.
 func TestApplyLayoffs_LeavesTheKnockerMeldsAlone(t *testing.T) {
 	t.Parallel()
 	// Capacity beyond the three cards is what makes an in-place append visible.

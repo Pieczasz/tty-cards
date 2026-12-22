@@ -29,9 +29,6 @@ func testHand(n int) []deck.Card {
 	return hand
 }
 
-// The hand is the one thing a player must always be able to read, so it may never
-// outgrow the columns or the rows it was budgeted - a hand that overflowed would be
-// wrapped by the terminal and shift the key hints off the bottom of the screen.
 func TestRenderHand_StaysInsideItsBudget(t *testing.T) {
 	t.Parallel()
 
@@ -44,14 +41,12 @@ func TestRenderHand_StaysInsideItsBudget(t *testing.T) {
 					t.Parallel()
 					hand := testHand(size)
 
-					out := RenderHand(theme, hand, 2, nil, width, rows)
-					multi := RenderHand(theme, hand, 1, map[int]struct{}{0: {}}, width, rows)
+					out := RenderHand(theme, Hand{Cards: hand, Cursor: 2}, width, rows)
+					multi := RenderHand(theme, Hand{Cards: hand, Cursor: 1, Staged: map[int]struct{}{0: {}}}, width, rows)
 
 					assert.LessOrEqual(t, lg.Width(out), width)
 					assert.LessOrEqual(t, lg.Width(multi), width)
 
-					// maxRows bounds the fan and the strip alike: the strip scrolls
-					// rather than pushing the pile off the top of the screen.
 					if rows > 0 {
 						assert.LessOrEqual(t, lg.Height(out), rows)
 						assert.LessOrEqual(t, lg.Height(multi), rows)
@@ -66,13 +61,10 @@ func TestRenderHand_AnEmptyHandDrawsNothing(t *testing.T) {
 	t.Parallel()
 
 	theme := styles.NewTheme(true)
-	assert.Empty(t, RenderHand(theme, nil, 0, nil, 80, 0))
-	assert.Empty(t, RenderHand(theme, nil, 0, map[int]struct{}{}, 80, 0))
+	assert.Empty(t, RenderHand(theme, Hand{}, 80, 0))
+	assert.Empty(t, RenderHand(theme, Hand{Staged: map[int]struct{}{}}, 80, 0))
 }
 
-// FansHand is what a decorator (Uno's colour row) asks instead of guessing, so it has
-// to give exactly the answer the renderer acts on. A disagreement paints slot-spaced
-// glyphs over a strip that has no slots.
 func TestFansHand_AgreesWithWhatRenderHandDraws(t *testing.T) {
 	t.Parallel()
 
@@ -85,10 +77,8 @@ func TestFansHand_AgreesWithWhatRenderHandDraws(t *testing.T) {
 					t.Parallel()
 
 					hand := testHand(size)
-					// Whether the renderer fanned is not a guess: it either drew the
-					// fan or fell back to the very strip components exposes.
-					drewTheStrip := RenderHand(theme, hand, 0, nil, width, rows) ==
-						components.RenderStrip(theme, hand, nil, 0, width, rows)
+					drewTheStrip := RenderHand(theme, Hand{Cards: hand}, width, rows) ==
+						components.RenderStrip(theme, components.FrenchPack, hand, nil, 0, width, rows)
 					fanned := size > 0 && !drewTheStrip
 
 					assert.Equal(t, fanned, FansHand(size, width, rows),
@@ -99,9 +89,6 @@ func TestFansHand_AgreesWithWhatRenderHandDraws(t *testing.T) {
 	}
 }
 
-// The three breakpoints are read by every game view to decide whether to draw card art
-// at all, so they have to answer on either dimension: a 200x20 terminal is short, not
-// roomy, and a 40x60 one is narrow.
 func TestCompactBreakpoints_AnswerOnEitherDimension(t *testing.T) {
 	t.Parallel()
 
@@ -116,7 +103,6 @@ func TestCompactBreakpoints_AnswerOnEitherDimension(t *testing.T) {
 		{name: "tall but narrow", width: 40, height: 60, compact: true, superCompact: true, fans: true},
 		{name: "just inside the compact breakpoint", width: compactWidth, height: compactHeight, fans: true},
 		{name: "one row under it", width: compactWidth, height: compactHeight - 1, compact: true, fans: true},
-		// A fan there leaves the pile a row short, and the cut row is its border.
 		{name: "26 rows", width: 100, height: 26, compact: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -128,8 +114,6 @@ func TestCompactBreakpoints_AnswerOnEitherDimension(t *testing.T) {
 	}
 }
 
-// HandWidth leaves a column at each edge so a full-width fan is not flush against it,
-// and never goes negative - Global.Width is 0 until the first WindowSizeMsg.
 func TestHandWidth_LeavesAnEdgeAndNeverGoesNegative(t *testing.T) {
 	t.Parallel()
 
@@ -138,9 +122,6 @@ func TestHandWidth_LeavesAnEdgeAndNeverGoesNegative(t *testing.T) {
 	assert.Equal(t, 0, HandWidth(0))
 }
 
-// The hero band's height comes straight off the middle band's, so an empty row is a
-// row of the table lost. Dropping them is also what keeps a game that has no error
-// line and no decoration from paying for either.
 func TestRenderHeroBand_DropsEmptyRowsAndAppendsTheError(t *testing.T) {
 	t.Parallel()
 
@@ -165,8 +146,8 @@ func TestRenderWaitingScreen_FitsTheTerminal(t *testing.T) {
 			phase game.Phase
 			want  string
 		}{
-			{name: "waiting", phase: game.Waiting, want: "Waiting for game to start"},
-			{name: "finished", phase: game.Finished, want: "Game Over"},
+			{name: "waiting", phase: game.Waiting, want: "Waiting for the game to start"},
+			{name: "finished", phase: game.Finished, want: "MATCH COMPLETE - alice wins"},
 		} {
 			t.Run(fmt.Sprintf("%dx%d_%s", size.Width, size.Height, tc.name), func(t *testing.T) {
 				t.Parallel()
@@ -180,29 +161,25 @@ func TestRenderWaitingScreen_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-// A table a rules error ended has no winner, and "Winner: " with nothing after it
-// reads as a result with the name missing.
 func TestRenderWaitingScreen_NamesNoWinnerItDoesNotHave(t *testing.T) {
 	t.Parallel()
 
 	out := tuitest.StripANSI(RenderWaitingScreen(testContext(80, 24), game.Finished, ""))
-	assert.Contains(t, out, "Game Over")
-	assert.NotContains(t, out, "Winner")
+	assert.Contains(t, out, "MATCH COMPLETE")
+	assert.NotContains(t, out, "wins")
 
 	out = tuitest.StripANSI(RenderWaitingScreen(testContext(80, 24), game.Finished, "alice"))
-	assert.Contains(t, out, "Winner: alice")
+	assert.Contains(t, out, "alice wins")
 }
 
-// A seated player's menu shortcuts all lead back to the table, so the notice
-// screens must not advertise them.
-func TestRenderWaitingScreen_OffersOnlyQuit(t *testing.T) {
+func TestRenderWaitingScreen_OffersOnlyTheWayOut(t *testing.T) {
 	t.Parallel()
 
-	for _, phase := range []game.Phase{game.Waiting, game.Finished} {
+	for phase, way := range map[game.Phase]string{game.Waiting: "esc leave", game.Finished: "enter back to lobby"} {
 		out := tuitest.StripANSI(RenderWaitingScreen(testContext(120, 40), phase, "alice"))
 
-		assert.Contains(t, out, "ctrl+c - Quit")
-		for _, global := range []string{"New Game", "Join Game", "Profile", "Leaderboard"} {
+		assert.Contains(t, out, way)
+		for _, global := range []string{"new game", "join game", "profile", "leaderboard"} {
 			assert.NotContains(t, out, global, "phase %v", phase)
 		}
 	}
@@ -214,10 +191,6 @@ func TestClockTick_StartsBeforeADeadlineIsKnown(t *testing.T) {
 	assert.NotNil(t, s.clockTick())
 }
 
-// A username is the one string on a table that a player chooses, so the belt-and-
-// braces check is that nothing which could carry an escape sequence can be one. The
-// braces are the DB CHECK constraint; this is the belt, kept next to the code that
-// paints seat names.
 func TestSeatNames_CannotCarryATerminalEscape(t *testing.T) {
 	t.Parallel()
 
@@ -237,14 +210,10 @@ func TestSeatNames_CannotCarryATerminalEscape(t *testing.T) {
 		})
 	}
 
-	// And the ID a missing username falls back to is the engine's own seat key, never
-	// anything a player typed.
 	base := BaseState{Seats: []game.PlayerSnapshot{{ID: "17"}}}
 	assert.Equal(t, map[string]string{"17": ""}, base.SeatNames())
 }
 
-// Submit is the one path from a keystroke to the engine. Without a seat it refuses
-// rather than panicking on a nil handle, which is the frame after a disconnect.
 func TestSession_SubmitCountsARejection(t *testing.T) {
 	t.Parallel()
 
@@ -252,8 +221,6 @@ func TestSession_SubmitCountsARejection(t *testing.T) {
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
 
-	// The seat that is not on turn: submitting from it is the rejection path, and the
-	// assertion is that it comes back as an error rather than reaching the rules.
 	offTurn := testutil.SeatID(1)
 	if engine.CurrentPlayerID() == offTurn {
 		offTurn = testutil.SeatID(2)
@@ -265,10 +232,6 @@ func TestSession_SubmitCountsARejection(t *testing.T) {
 	assert.ErrorIs(t, unseated.Submit(crazyeight.ActionDrawCard{}), errNotSeated)
 }
 
-// The key line is how a player learns which keys play a card, so it survives every
-// size the server admits - a small terminal loses the margins around it, not the line.
-// A key line longer than the terminal wraps rather than being cut, because the band is
-// centred on its widest row and a clipped line drags the hand above it sideways.
 func TestRenderBands_KeepsTheKeyLineAtEverySize(t *testing.T) {
 	t.Parallel()
 
@@ -282,12 +245,10 @@ func TestRenderBands_KeepsTheKeyLineAtEverySize(t *testing.T) {
 			t.Parallel()
 
 			g := testContext(size.w, size.h)
-			out := RenderBands(g, "TOP", "MYHAND", HandKeyHints, func(int) string { return "MID" })
+			out := RenderBands(g, "TOP", "MYHAND", handKeyHints, func(int) string { return "MID" })
 
 			assert.Contains(t, out, "MYHAND")
-			// Wrapped, not clipped: the last key is still on screen, on a second row
-			// when the line is longer than the terminal.
-			assert.Contains(t, out, "leave/cancel", "the last key of the line is not cut off")
+			assert.Contains(t, out, "esc", "the last key of the line is not cut off")
 			assert.LessOrEqual(t, lg.Width(out), size.w)
 			assert.LessOrEqual(t, lg.Height(out), size.h)
 		})
@@ -297,18 +258,16 @@ func TestRenderBands_KeepsTheKeyLineAtEverySize(t *testing.T) {
 func BenchmarkRenderBands(b *testing.B) {
 	g := testContext(120, 50)
 	theme := g.Palette()
-	hand := RenderHand(theme, testHand(13), 4, nil, HandWidth(120), 0)
+	hand := RenderHand(theme, Hand{Cards: testHand(13), Cursor: 4}, HandWidth(120), 0)
 	top := strings.Repeat("seat  ", 4)
 	mid := strings.Repeat("table\n", 10)
 
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = RenderBands(g, top, hand, HandKeyHints, func(int) string { return mid })
+		_ = RenderBands(g, top, hand, handKeyHints, func(int) string { return mid })
 	}
 }
 
-// The stock is drawn face down with what is left in it, and a spent stock keeps its
-// footprint so the discard beside it does not move.
 func TestRenderPiles_ShowsTheStockBesideTheDiscard(t *testing.T) {
 	t.Parallel()
 	th := styles.NewTheme(true)
@@ -326,7 +285,60 @@ func TestRenderPiles_ShowsTheStockBesideTheDiscard(t *testing.T) {
 
 func TestInterruptedTitle_NamesWhoLeft(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "MATCH ENDED EARLY", InterruptedTitle(nil))
-	assert.Equal(t, "MATCH ENDED EARLY - dave left the table", InterruptedTitle([]string{"dave"}))
-	assert.Equal(t, "MATCH ENDED EARLY - carol, dave left the table", InterruptedTitle([]string{"carol", "dave"}))
+	assert.Equal(t, "MATCH ENDED EARLY", interruptedTitle(nil))
+	assert.Equal(t, "MATCH ENDED EARLY - dave left the table", interruptedTitle([]string{"dave"}))
+	assert.Equal(t, "MATCH ENDED EARLY - carol, dave left the table", interruptedTitle([]string{"carol", "dave"}))
+}
+
+func TestRenderHand_TheCursorIsMarkedApartFromTheStagedCards(t *testing.T) {
+	t.Parallel()
+	theme := styles.NewTheme(true)
+	hand := testHand(13)
+	staged := components.Selection(2, 5, 7)
+
+	digits := func(cursor int) string {
+		out := tuitest.StripANSI(RenderHand(theme, Hand{Cards: hand, Cursor: cursor, Staged: staged}, 198, 0))
+		lines := strings.Split(out, "\n")
+		return lines[len(lines)-1]
+	}
+
+	assert.Contains(t, digits(5), ">5<", "the cursor on a staged card is lost")
+	assert.Contains(t, digits(4), ">4<")
+	assert.Equal(t, 1, strings.Count(digits(4), ">"))
+	assert.Contains(t, digits(11), "^", "a card no digit reaches still shows the cursor")
+	assert.NotContains(t, digits(11), "10", "only the cards a digit key selects are numbered")
+	assert.NotContains(t, digits(11), "11")
+}
+
+func titleBanner(title string, width, height int) string {
+	art := styles.RenderFigureASCII(title, styles.InnerWidth(width), styles.TitleHeightBudget(height))
+	longest := ""
+	for line := range strings.SplitSeq(art, "\n") {
+		if line = strings.TrimSpace(line); len(line) > len(longest) {
+			longest = line
+		}
+	}
+	return longest
+}
+
+func TestGameNotices_AreTitledForWhatTheyShow(t *testing.T) {
+	t.Parallel()
+
+	finished := finishedShedTable(100, 40, game.EndReasonWin, "bob", seat("alice", 3), seat("bob", 0))
+	for _, size := range tuitest.FitSizes {
+		g := testContext(size.Width, size.Height)
+		for _, tc := range []struct {
+			name, out, want string
+		}{
+			{"game over", tuitest.StripANSI(RenderWaitingScreen(g, game.Finished, "alice")), MatchOverTitle("alice")},
+			{"a draw", tuitest.StripANSI(RenderWaitingScreen(g, game.Finished, "")), MatchOverTitle("")},
+			{"waiting", tuitest.StripANSI(RenderWaitingScreen(g, game.Waiting, "")), titleBanner(waitingTitle, size.Width, size.Height)},
+		} {
+			assert.Contains(t, tc.out, tc.want, "%s at %dx%d", tc.name, size.Width, size.Height)
+			assert.NotContains(t, tc.out, titleBanner(playingTitle, size.Width, size.Height),
+				"%s at %dx%d is titled Active Game", tc.name, size.Width, size.Height)
+		}
+	}
+	assert.Contains(t, finished, MatchOverTitle("bob"), "the standings screen")
+	assert.NotContains(t, finished, titleBanner(playingTitle, 100, 40))
 }

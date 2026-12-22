@@ -1,5 +1,4 @@
-// Package tui builds a session's Bubble Tea program: the router with every view
-// registered, the games' routes derived from the catalog.
+// Package tui builds a session's Bubble Tea program: the router with every view registered.
 package tui
 
 import (
@@ -19,23 +18,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// Deps is what New needs from the session and the server.
 type Deps struct {
-	SessionCtx context.Context
-	// Player is the session's identity, mapped from the login's db.User once at the
-	// ssh auth boundary. The views read it, never the GORM model.
+	SessionCtx   context.Context
 	Player       *game.Player
 	Profiles     db.Profiles
 	Leaderboard  db.Leaderboard
 	LobbyManager *lobby.Manager
-	// Games is the catalog the menus list and the game routes render, the same entries
-	// the lobby manager's registry was built from.
-	Games []catalog.Entry
+	Games        []catalog.Entry
 }
 
-// New builds the session's root model. It returns the router itself rather than a
-// tea.Model: the ssh layer has to Close it when the session ends, and an interface
-// value would hide the one method that releases the active view's subscription.
 func New(deps Deps) *router.Router {
 	global := router.GlobalContext{
 		Player:       deps.Player,
@@ -44,54 +35,51 @@ func New(deps Deps) *router.Router {
 		LobbyManager: deps.LobbyManager,
 		Games:        catalog.Modules(deps.Games),
 		SessionCtx:   deps.SessionCtx,
+		Loads:        router.NewLoadQueue(),
 	}
 
 	r := router.New(global)
-
-	// Navigating away from a lobby unsubscribes but keeps the seat, so a player who
-	// reached a menu would never see the game start - the engine would auto-play
-	// until the idle timer took the seat.
-	seatedOr := func(fallback func(router.GlobalContext) tea.Model) router.ViewFactory {
-		return func(g router.GlobalContext, _ router.Payload) tea.Model {
-			if l := g.LobbyManager.FindLobbyByPlayer(g.Player); l != nil {
-				return lobbyview.New(g, l)
-			}
-			return fallback(g)
-		}
+	r.RedirectWith(keepSeatedPlayerAtTheirLobby)
+	for route, build := range menus {
+		r.Register(route, func(g router.GlobalContext, _ router.Payload) tea.Model { return build(g) })
 	}
-
-	r.Register(router.RouteHome, seatedOr(home.New))
-	r.Register(router.RouteProfile, seatedOr(profile.New))
-	r.Register(router.RouteLeaderboard, seatedOr(leaderboard.New))
-	r.Register(router.RouteLobbyCreate, seatedOr(lobbyview.NewCreate))
-	r.Register(router.RouteLobbyJoin, seatedOr(lobbyview.NewJoin))
-
+	r.Register(router.RouteHome, func(g router.GlobalContext, p router.Payload) tea.Model {
+		return home.WithNotice(g, p.Notice)
+	})
 	r.Register(router.RouteLobby, func(g router.GlobalContext, p router.Payload) tea.Model {
 		if p.Lobby == nil {
 			return home.New(g)
 		}
 		return lobbyview.New(g, p.Lobby)
 	})
-
 	registerGameViews(r, deps.Games)
-
-	// No Goto here: the router builds its first view in Init, so that view's Init
-	// runs exactly once. See Router.Init.
 	return r
 }
 
-// ResumeSeat cancels the disconnect grace holding this session's seat, if any. The
-// first view needs nothing more: home is built through seatedOr, which finds the seat
-// and opens its lobby, and the lobby view routes onward into a running game. It is
-// separate from New because the ssh layer may only call it once the session owns its
-// tracker slot, and must run before the router's Init.
+var menus = map[router.Route]func(router.GlobalContext) tea.Model{
+	router.RouteHome:        home.New,
+	router.RouteProfile:     profile.New,
+	router.RouteLeaderboard: leaderboard.New,
+	router.RouteLobbyCreate: lobbyview.NewCreate,
+	router.RouteLobbyJoin:   lobbyview.NewJoin,
+}
+
+// A menu keeps the seat but hears nothing from the lobby, so a seated player left on one never sees the game start.
+func keepSeatedPlayerAtTheirLobby(g router.GlobalContext, to router.Route, p router.Payload) (router.Route, router.Payload) {
+	// A notice reports a removal, whose seat is already gone or about to be.
+	if _, isMenu := menus[to]; !isMenu || p.Notice != "" {
+		return to, p
+	}
+	if l := g.LobbyManager.FindLobbyByPlayer(g.Player); l != nil {
+		return router.RouteLobby, router.Payload{Lobby: l}
+	}
+	return to, p
+}
+
 func ResumeSeat(r *router.Router) {
 	r.Global.LobbyManager.ResumePlayer(r.Global.RequestContext(), r.Global.Player)
 }
 
-// registerGameViews is where a seat reaches a view, so it is where the handle is held
-// to the session's own player: a table bound to anyone else is not this session's to
-// render or play.
 func registerGameViews(r *router.Router, games []catalog.Entry) {
 	for _, e := range games {
 		r.Register(router.GameRoute(e.Slug), func(g router.GlobalContext, p router.Payload) tea.Model {

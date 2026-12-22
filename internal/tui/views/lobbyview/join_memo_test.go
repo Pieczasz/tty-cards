@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The join browser re-renders on a 2s tick for every player parked on it, so an
-// unchanged frame must come from the memo, not a fresh ~6.7k-allocation render.
 func TestJoinView_MemoizesUnchangedFrames(t *testing.T) {
 	t.Parallel()
 	g := router.GlobalContext{Width: 100, Height: 30, LobbyManager: newManager(t)}

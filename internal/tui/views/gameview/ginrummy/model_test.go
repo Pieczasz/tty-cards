@@ -28,8 +28,6 @@ func startedTable(t *testing.T) (*game.Engine, *model) {
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
 
-	// A real manager, because leaving the table goes through it: the view is
-	// constructed exactly as app.go builds it.
 	global := router.GlobalContext{
 		Player:       lobby.NewPlayer(testUser()),
 		LobbyManager: lobby.NewManager(t.Context(), nil, game.NewRegistry()),
@@ -51,13 +49,8 @@ func TestSyncState_LoadsGinExtra(t *testing.T) {
 	assert.Len(t, m.Base.SeatOrder(), 2)
 	assert.Equal(t, "alice", m.Base.SeatNames()[testutil.SeatID(1)])
 	assert.Equal(t, 31, m.Base.DeckSize)
-
 }
 
-// Everything the Sync callback keeps past the engine lock has to be a copy. The map
-// and the hand result are the two that carry references, and an aliased one lets the
-// next hand rewrite a summary the player is still reading - under -race it is a data
-// race outright, since the engine mutates them from its own goroutines.
 func TestSyncState_CopiesEverythingItKeepsFromTheEngine(t *testing.T) {
 	t.Parallel()
 	engine, m := startedTable(t)
@@ -69,8 +62,9 @@ func TestSyncState_CopiesEverythingItKeepsFromTheEngine(t *testing.T) {
 		s.LastHandResult = &logic.HandResult{
 			ScoreDelta:       7,
 			Winner:           "1",
-			OpponentDeadwood: []deck.Card{{Rank: deck.King, Suit: deck.Spades}},
+			DefenderDeadwood: []deck.Card{{Rank: deck.King, Suit: deck.Spades}},
 			KnockerMelds:     [][]deck.Card{{{Rank: deck.Two, Suit: deck.Spades}}},
+			KnockerDeadwood:  []deck.Card{{Rank: deck.Nine, Suit: deck.Hearts}},
 		}
 	})
 	m.syncState()
@@ -82,18 +76,18 @@ func TestSyncState_CopiesEverythingItKeepsFromTheEngine(t *testing.T) {
 		require.True(t, ok)
 		s.CumulativeScores["1"] = 999
 		s.LastHandResult.ScoreDelta = 999
-		s.LastHandResult.OpponentDeadwood[0] = deck.Card{Rank: deck.Ace, Suit: deck.Clubs}
+		s.LastHandResult.DefenderDeadwood[0] = deck.Card{Rank: deck.Ace, Suit: deck.Clubs}
 		s.LastHandResult.KnockerMelds[0][0] = deck.Card{Rank: deck.Ace, Suit: deck.Clubs}
+		s.LastHandResult.KnockerDeadwood[0] = deck.Card{Rank: deck.Ace, Suit: deck.Clubs}
 	})
 
 	assert.Equal(t, 11, m.cumulativeScores["1"], "the score map is cloned, not aliased")
 	assert.Equal(t, 7, m.lastHandResult.ScoreDelta)
-	assert.Equal(t, deck.King, m.lastHandResult.OpponentDeadwood[0].Rank, "deadwood is cloned too")
+	assert.Equal(t, deck.King, m.lastHandResult.DefenderDeadwood[0].Rank, "deadwood is cloned too")
 	assert.Equal(t, deck.Two, m.lastHandResult.KnockerMelds[0][0].Rank, "and so is every meld")
+	assert.Equal(t, deck.Nine, m.lastHandResult.KnockerDeadwood[0].Rank, "and the knocker's deadwood")
 }
 
-// A knock is the one move a misfire cannot be taken back from, so it only reaches the
-// engine on the hero's turn and only once a card has been drawn.
 func TestHandleKnock_OnlyFiresWhenAKnockIsLegal(t *testing.T) {
 	t.Parallel()
 
@@ -116,8 +110,7 @@ func TestHandleKnock_OnlyFiresWhenAKnockIsLegal(t *testing.T) {
 
 			_, _ = m.Update(tuitest.Key("k"))
 			if tc.wantReach {
-				// The seat holds ten cards, so the engine rejects the knock - which is
-				// what proves the key reached it rather than being swallowed.
+				// The seat holds ten cards: the engine's refusal is the proof the key reached it.
 				assert.Error(t, m.ActionErr)
 				return
 			}
@@ -126,7 +119,6 @@ func TestHandleKnock_OnlyFiresWhenAKnockIsLegal(t *testing.T) {
 	}
 }
 
-// s and t are the two draws, and both are meaningless off turn.
 func TestDrawKeys_OnlyActOnYourOwnTurn(t *testing.T) {
 	t.Parallel()
 
@@ -149,8 +141,6 @@ func TestDrawKeys_OnlyActOnYourOwnTurn(t *testing.T) {
 	}
 }
 
-// Enter is three different moves depending on the screen, and the wrong one would
-// either forfeit the match or discard a card the player meant to keep.
 func TestHandleEnter_MeansWhateverTheScreenSays(t *testing.T) {
 	t.Parallel()
 
@@ -202,7 +192,6 @@ func TestInit_ArmsBothTheFeedAndTheClock(t *testing.T) {
 	assert.NotNil(t, m.Init())
 }
 
-// tableOnTurn seats the view as whichever player the engine put on turn.
 func tableOnTurn(t *testing.T) (*game.Engine, *model) {
 	t.Helper()
 	engine, _ := startedTable(t)
@@ -221,8 +210,6 @@ func tableOnTurn(t *testing.T) (*game.Engine, *model) {
 	return engine, m
 }
 
-// A turn is a draw and then a discard: enter throws the card under the cursor, and
-// the turn passes on with the hand back at ten.
 func TestHandleEnter_DiscardsTheCardUnderTheCursor(t *testing.T) {
 	t.Parallel()
 	_, m := tableOnTurn(t)
@@ -252,14 +239,9 @@ func TestHandleEnter_TheSeatOnTurnDealsTheNextHand(t *testing.T) {
 
 	_, _ = m.Update(tuitest.Key("enter"))
 
-	// The engine's hand is still in play, so the deal is refused - but it was asked for.
 	assert.Error(t, m.ActionErr)
 }
 
-// Enter twice on the between-hands screen used to send a second deal: the view only
-// learned the hand had been dealt when the engine's event came round, so the stale
-// hand-over phase sent the second press too, and the refusal sat under YOUR TURN for
-// the whole of the new hand's first turn.
 func TestHandleEnter_ASecondEnterDoesNotDealAgain(t *testing.T) {
 	t.Parallel()
 	engine, m := tableOnTurn(t)
@@ -281,10 +263,6 @@ func TestHandleEnter_ASecondEnterDoesNotDealAgain(t *testing.T) {
 	assert.Equal(t, 2, m.handNumber)
 }
 
-// A forfeit ends a two-seat match on the seat that stayed, and the engine drops the
-// leaver from the seats. The scoreboard used to be drawn from the seats alone, so a
-// player who led 8-0 and left vanished and the result read as a 0-point win against
-// nobody.
 func TestView_AForfeitKeepsTheLeaverOnTheScoreboard(t *testing.T) {
 	t.Parallel()
 	engine, m := startedTable(t)

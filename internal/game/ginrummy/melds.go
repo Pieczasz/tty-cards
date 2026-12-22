@@ -8,6 +8,11 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/deck"
 )
 
+func Deadwood(hand []deck.Card) int {
+	_, _, points := bestMeldSplit(hand)
+	return points
+}
+
 func deadwoodPoints(c deck.Card) int { return deck.PipValue(c.Rank) }
 
 func sumDeadwood(cards []deck.Card) int {
@@ -18,117 +23,120 @@ func sumDeadwood(cards []deck.Card) int {
 	return total
 }
 
-// maskBits is how many cards the meld search can address: candidate melds are
-// uint16 index masks.
-const maskBits = 16
-
-// pick appends to dst the cards whose bit in mask is in, or whose bit is clear when in
-// is false: a meld is the cards in its mask, the deadwood the cards outside them all.
-func pick(dst, cards []deck.Card, mask uint16, in bool) []deck.Card {
-	for i, c := range cards {
-		if (mask&(1<<i) != 0) == in {
-			dst = append(dst, c)
-		}
-	}
-	return dst
+func byRunOrder(a, b deck.Card) int {
+	return cmp.Compare(deck.RunOrder(a.Rank), deck.RunOrder(b.Rank))
 }
 
-// maskOf is the mask with a bit set for every index in idxs.
-func maskOf(idxs []int) uint16 {
+func bySuitThenRunOrder(a, b deck.Card) int {
+	return cmp.Or(cmp.Compare(a.Suit, b.Suit), byRunOrder(a, b))
+}
+
+func sortHand(hand []deck.Card) {
+	slices.SortFunc(hand, bySuitThenRunOrder)
+}
+
+func bestMeldSplit(hand []deck.Card) (melds [][]deck.Card, deadwood []deck.Card, deadwoodPts int) {
+	best, points := cheapestSplit(hand, func(s split) int { return sumDeadwood(s.deadwood()) })
+	return best.meldCards(), best.deadwood(), points
+}
+
+func bestDefenderSplit(hand []deck.Card, knockerMelds [][]deck.Card) (deadwood []deck.Card, pointsAfterLayoffs int) {
+	best, points := cheapestSplit(hand, func(s split) int {
+		return deadwoodAfterLayoffs(s.deadwood(), knockerMelds)
+	})
+	return best.deadwood(), points
+}
+
+func bestKnockerSplit(hand, defender []deck.Card) (melds [][]deck.Card, deadwood []deck.Card, deadwoodPts int) {
+	least := Deadwood(hand)
+	best, _ := cheapestSplit(hand, func(s split) int {
+		if sumDeadwood(s.deadwood()) > least {
+			return disqualified
+		}
+		_, defenderLeft := bestDefenderSplit(defender, s.meldCards())
+		return -defenderLeft
+	})
+	return best.meldCards(), best.deadwood(), least
+}
+
+type split struct {
+	hand  []deck.Card
+	melds []uint16
+}
+
+func (s split) meldCards() [][]deck.Card {
+	melds := make([][]deck.Card, 0, len(s.melds))
+	for _, mask := range s.melds {
+		meld := cardsIn(s.hand, mask)
+		slices.SortStableFunc(meld, byRunOrder)
+		melds = append(melds, meld)
+	}
+	return melds
+}
+
+func (s split) deadwood() []deck.Card {
+	var melded uint16
+	for _, mask := range s.melds {
+		melded |= mask
+	}
+	return cardsIn(s.hand, ^melded)
+}
+
+func cardsIn(hand []deck.Card, mask uint16) []deck.Card {
+	cards := make([]deck.Card, 0, len(hand))
+	for i, card := range hand {
+		if mask&(1<<i) != 0 {
+			cards = append(cards, card)
+		}
+	}
+	return cards
+}
+
+func maskOf(indexes []int) uint16 {
 	var mask uint16
-	for _, i := range idxs {
+	for _, i := range indexes {
 		mask |= 1 << i
 	}
 	return mask
 }
 
-// byRunOrder sorts cards the way a run reads, ace low.
-func byRunOrder(a, b deck.Card) int {
-	return cmp.Compare(deck.RunOrder(a.Rank), deck.RunOrder(b.Rank))
+const disqualified = math.MaxInt
+
+type splitSearch struct {
+	hand       []deck.Card
+	candidates []uint16
+	cost       func(split) int
+	best       split
+	lowestCost int
 }
 
-// bestMeldSplit partitions hand into melds minimizing deadwood points.
-func bestMeldSplit(hand []deck.Card) (melds [][]deck.Card, deadwood []deck.Card, deadwoodPts int) {
-	return bestSplitBy(hand, sumDeadwood)
+func cheapestSplit(hand []deck.Card, cost func(split) int) (best split, lowestCost int) {
+	search := splitSearch{
+		hand:       hand,
+		candidates: generateMeldMasks(hand),
+		cost:       cost,
+		best:       split{hand: hand},
+		lowestCost: disqualified,
+	}
+	search.extend(nil, 0, 0)
+	return search.best, search.lowestCost
 }
 
-// bestMeldSplitAgainst is the arrangement a defender is entitled to when the knocker
-// has knocked: the one that minimizes deadwood *after* laying off. Minimizing raw
-// deadwood first can strand cards that would have attached to a knocker meld, which
-// overcharges the defender and can cost them an undercut they had earned.
-//
-// deadwoodPts is the post-layoff total; deadwood is still the pre-layoff set, so the
-// caller runs applyLayoffs on it to learn which cards actually moved.
-func bestMeldSplitAgainst(
-	hand []deck.Card, knockerMelds [][]deck.Card,
-) (melds [][]deck.Card, deadwood []deck.Card, deadwoodPts int) {
-	return bestSplitBy(hand, func(dw []deck.Card) int {
-		remaining, _ := applyLayoffs(dw, knockerMelds)
-		return sumDeadwood(remaining)
-	})
-}
-
-// bestSplitBy searches every disjoint set of candidate melds and keeps the split
-// score rates lowest. score is handed the deadwood the split leaves.
-func bestSplitBy(
-	hand []deck.Card, score func(deadwood []deck.Card) int,
-) (melds [][]deck.Card, deadwood []deck.Card, deadwoodPts int) {
-	n := len(hand)
-	if n > maskBits {
-		// A bigger hand is a caller mistake (deal is 10, hold is 11). Scoring it all
-		// as deadwood keeps the table playing, where a panic would end it and a
-		// truncated search would score it wrong.
-		deadwood = slices.Clone(hand)
-		return nil, deadwood, score(deadwood)
+func (s *splitSearch) extend(melds []uint16, melded uint16, nextCandidate int) {
+	if cost := s.cost(split{hand: s.hand, melds: melds}); cost < s.lowestCost {
+		s.lowestCost = cost
+		s.best = split{hand: s.hand, melds: slices.Clone(melds)}
 	}
-	cards := slices.Clone(hand)
-	candidates := generateMeldMasks(cards)
-
-	bestPts := math.MaxInt
-	var bestMasks []uint16
-	buf := make([]deck.Card, 0, n)
-
-	var search func(start int, used uint16, chosen []uint16)
-	search = func(start int, used uint16, chosen []uint16) {
-		// Reused across the whole search: score reads it before we recurse, and
-		// applyLayoffs clones what it keeps.
-		buf = pick(buf[:0], cards, used, false)
-		pts := score(buf)
-		if pts < bestPts {
-			bestPts = pts
-			bestMasks = slices.Clone(chosen)
-		}
-		if pts == 0 {
-			return
-		}
-		for i := start; i < len(candidates); i++ {
-			m := candidates[i]
-			if used&m != 0 {
-				continue
-			}
-			search(i+1, used|m, append(chosen, m))
+	for i := nextCandidate; i < len(s.candidates); i++ {
+		if meld := s.candidates[i]; melded&meld == 0 {
+			s.extend(append(melds, meld), melded|meld, i+1)
 		}
 	}
-	search(0, 0, nil)
-
-	melds = make([][]deck.Card, 0, len(bestMasks))
-	var used uint16
-	for _, mask := range bestMasks {
-		meld := pick(make([]deck.Card, 0, maxSetSize), cards, mask, true)
-		// pick walks hand order, and the melds are shown as scored: a run held
-		// 4 A 2 3 has to read A 2 3 4. Stable so a set keeps its hand order.
-		slices.SortStableFunc(meld, byRunOrder)
-		melds = append(melds, meld)
-		used |= mask
-	}
-	return melds, pick(make([]deck.Card, 0, n), cards, used, false), bestPts
 }
 
 func generateMeldMasks(cards []deck.Card) []uint16 {
 	masks := append(setMasks(cards), runMasks(cards)...)
-	// setMasks and runMasks walk maps, and bestSplitBy keeps the first split it
-	// finds at the best score. Without an order the melds a knock is scored on
-	// change between runs on the same hand.
+	// Sorted because map order would pick a different split of equal cost on every run.
 	slices.Sort(masks)
 	return masks
 }
@@ -177,23 +185,17 @@ func runMasksInSuit(cards []deck.Card, idxs []int) []uint16 {
 	return out
 }
 
-func subRunMasks(block []int) []uint16 {
-	if len(block) < minMeldSize {
-		return nil
-	}
+func subRunMasks(consecutive []int) []uint16 {
 	var out []uint16
-	for i := range block {
-		for j := i + minMeldSize; j <= len(block); j++ {
-			out = append(out, maskOf(block[i:j]))
+	for i := range consecutive {
+		for j := i + minMeldSize; j <= len(consecutive); j++ {
+			out = append(out, maskOf(consecutive[i:j]))
 		}
 	}
 	return out
 }
 
 func combinations(items []int, k int) [][]int {
-	if k > len(items) || k <= 0 {
-		return nil
-	}
 	var out [][]int
 	var walk func(start int, cur []int)
 	walk = func(start int, cur []int) {
@@ -207,17 +209,6 @@ func combinations(items []int, k int) [][]int {
 	}
 	walk(0, nil)
 	return out
-}
-
-// highestPointCard is the priciest card to be caught holding. Empty input returns the
-// zero Card, which is detectably empty because standard ranks start at 1.
-func highestPointCard(cards []deck.Card) deck.Card {
-	if len(cards) == 0 {
-		return deck.Card{}
-	}
-	return slices.MaxFunc(cards, func(a, b deck.Card) int {
-		return cmp.Compare(deadwoodPoints(a), deadwoodPoints(b))
-	})
 }
 
 func isSet(meld []deck.Card) bool {

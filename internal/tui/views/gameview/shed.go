@@ -3,85 +3,67 @@ package gameview
 import (
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
+	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 
 	tea "charm.land/bubbletea/v2"
+	lg "charm.land/lipgloss/v2"
 )
 
-// ShedTable is the table the shedding games share: a hand played one card at a time
-// from the cursor, a draw key, and a wild card that opens Picker to name what it
-// becomes. Crazy eights and uno embed it in place of Session and add their centre.
 type ShedTable struct {
 	Session
-	Picker ChoicePicker
+	Picker    ChoicePicker
+	Pack      components.Pack
+	standings []game.Standing
 }
 
-// ShedMoves is what a shedding game's keys submit.
 type ShedMoves struct {
-	// Wild reports whether a card needs the picker's answer before it is played.
 	Wild func(deck.Card) bool
 	Play func(card deck.Card, choice deck.Suit) game.Action
 	Draw game.Action
 }
 
-// Sync is Session.Sync, and the picker goes down with the hero's turn: a turn lost to
-// the clock must not leave it over the table with nothing left to confirm.
 func (t *ShedTable) Sync(fn func(*game.State)) {
 	t.Session.Sync(fn)
 	if !t.Base.MyTurn {
 		t.Picker.Open = false
 	}
+	if t.Base.Phase == game.Finished {
+		t.standings = t.Bound.Standings()
+	}
 }
 
-// Handle is a shedding view's whole Update: sync is its state refresh.
 func (t *ShedTable) Handle(msg tea.Msg, sync func(), moves ShedMoves) tea.Cmd {
-	if cmd, handled := t.HandleFrame(msg, sync); handled {
-		return cmd
-	}
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		return t.handleKey(key.String(), moves)
-	}
-	return nil
+	return t.Dispatch(msg, sync, func(key string) tea.Cmd { return t.handleKey(key, moves) })
 }
 
 func (t *ShedTable) handleKey(key string, moves ShedMoves) tea.Cmd {
-	// esc closes the picker before it can mean leaving the table.
-	if key == "esc" && t.Picker.Open {
+	if key == components.KeyEsc && t.Picker.Open {
 		t.Picker.Open = false
 		return nil
 	}
 	if cmd, ok := t.HandleLeaveKey(key); ok {
 		return cmd
 	}
+	if dx, dy, ok := components.ArrowStep(key); ok {
+		t.step(dx, dy)
+		return nil
+	}
 
-	switch key {
-	case "left", "h":
-		t.step(-1, 0)
-	case "right", "l":
-		t.step(1, 0)
-	case "up", "k":
-		t.step(0, -1)
-	case "down", "j":
-		t.step(0, 1)
-	case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		if !t.Picker.Open {
-			t.SelectDigit(key)
-		}
-	case "enter":
+	switch {
+	case key == components.KeyEnter:
 		t.play(moves)
-	case "d":
-		if t.Base.MyTurn && !t.Picker.Open {
-			_ = t.Submit(moves.Draw) // kept in ActionErr, which the hero band renders
-		}
+	case key == "d" && t.Base.MyTurn && !t.Picker.Open:
+		_ = t.Submit(moves.Draw)
+	case !t.Picker.Open:
+		t.selectDigit(key)
 	}
 	return nil
 }
 
-// step moves the picker's cursor while it is open, and the hand cursor otherwise.
-// Left/right walk a row of the picker grid, up/down move between rows.
 func (t *ShedTable) step(dx, dy int) {
 	if !t.Picker.Step(dx, dy) {
-		t.MoveCursor(dx)
+		t.moveCursor(dx)
 	}
 }
 
@@ -105,54 +87,96 @@ func (t *ShedTable) play(moves ShedMoves) {
 	_ = t.Submit(moves.Play(card, deck.NoSuit))
 }
 
-// HandCursor is the card the hand lifts: none while the picker has the keys, since a
-// highlight on a card the player cannot move reads as live.
-func (t *ShedTable) HandCursor() int {
+func (t *ShedTable) handLayout() (rows int, miniPiles bool) {
+	g := t.Global
 	if t.Picker.Open {
-		return -1
+		return stripRowsBesidePicker(g.Width, g.Height), false
 	}
-	return t.Selected
+	return HandLayout(g.Width, g.Height, len(t.Base.Hand))
 }
 
-// RenderTable is a shedding view's whole View. center is the game's pile and
-// indicators, which the open picker replaces; aboveHand is an optional row drawn over
-// the hand (uno's colours).
-func (t *ShedTable) RenderTable(center, aboveHand string) tea.View {
-	if screen, ok := t.LeaveConfirmScreen(); ok {
+func stripRowsBesidePicker(width, height int) int {
+	if !IsCompact(width, height) {
+		return 0
+	}
+	return min(HandRows(width, height), components.FanRows)
+}
+
+func (t *ShedTable) RenderPiles(discard deck.Card) string {
+	theme := t.Global.Palette()
+	if _, mini := t.handLayout(); !mini {
+		full := RenderPiles(theme, t.Base.DeckSize, components.RenderPackCard(theme, t.Pack, discard, false))
+		if t.fitsBetweenTheSides(lg.Width(full)) {
+			return full
+		}
+	}
+	return RenderMiniPiles(theme, t.Base.DeckSize, components.RenderPackMiniCard(theme, t.Pack, discard))
+}
+
+func (t *ShedTable) fitsBetweenTheSides(width int) bool {
+	g := t.Global
+	if width <= g.Width-2*maxSideWidth(g.Width) {
+		return true
+	}
+	left, right := FitOpponentSides(g.Palette(), t.Base, g.Width, g.Height, IsCompact(g.Width, g.Height))
+	return width <= g.Width-2*SideWidth(g.Width, left, right)
+}
+
+func (t *ShedTable) RenderTable(center string) tea.View {
+	if screen, ok := t.Overlay(); ok {
 		return tea.NewView(screen)
 	}
 	g := t.Global
 	if t.Base.Phase != game.Playing {
-		return tea.NewView(RenderWaitingScreen(g, t.Base.Phase, t.Base.WinnerName))
+		return tea.NewView(t.renderOffTable())
 	}
 
-	// Seat art is the first thing to go: it costs seven rows per seat, and a name
-	// with a hand count says everything a player reads off somebody else's seat.
 	minimalSeats := IsCompact(g.Width, g.Height)
 	top := RenderOpponentTop(g.Palette(), t.Base, g.Width, minimalSeats)
 	if t.Picker.Open {
 		center = t.Picker.Render(g.Palette())
 	}
 
-	// enter and d wait for the turn, so a waiting seat is offered only what still works,
-	// and the open picker takes the keys the hand would.
-	hints := HandKeyHints
-	switch {
-	case t.Picker.Open:
-		hints = PickerKeyHints
-	case !t.Base.MyTurn:
-		hints = WaitingKeyHints
-	}
-
-	return tea.NewView(RenderBands(g, top, t.renderHero(aboveHand), hints, func(height int) string {
-		left, right := RenderOpponentSides(g.Palette(), t.Base, height, minimalSeats)
+	pickerNeedsTheRow := t.Picker.Open && !t.fitsBetweenTheSides(lg.Width(center))
+	return tea.NewView(RenderBands(g, top, t.renderHero(), t.keyHints(), func(height int) string {
+		left, right := FitOpponentSides(g.Palette(), t.Base, g.Width, height, minimalSeats)
+		if pickerNeedsTheRow {
+			left, right = "", ""
+		}
 		return RenderTableRow(g.Width, height, left, styles.MarginTop(1, center), right)
 	}))
 }
 
-func (t *ShedTable) renderHero(aboveHand string) string {
+func (t *ShedTable) keyHints() []styles.Hint {
+	switch {
+	case t.Picker.Open:
+		return pickerKeyHints
+	case !t.Base.MyTurn:
+		return WaitingKeyHints
+	}
+	return handKeyHints
+}
+
+func (t *ShedTable) renderOffTable() string {
+	switch {
+	case t.Base.Phase != game.Finished:
+		return RenderWaitingScreen(t.Global, t.Base.Phase, t.Base.WinnerName)
+	case endsWithStandings(t.Base.EndReason):
+		return renderShedResult(t.Global, t.Base, t.standings, t.HeroID())
+	}
+	var h HandOver
+	h.ApplyMatchEnd(t.Base.EndReason, true, t.Base.Phase, t.Base.WinnerName, nil)
+	return RenderHandOver(t.Global, h)
+}
+
+func endsWithStandings(reason game.EndReason) bool {
+	return reason == game.EndReasonWin || reason == game.EndReasonForfeit
+}
+
+func (t *ShedTable) renderHero() string {
 	g := t.Global
 	status := RenderStatus(g.Palette(), t.Base.CurrentPlayerName, t.Base.MyTurn, t.Base.TurnRemaining)
-	hand := RenderHand(g.Palette(), t.Base.Hand, t.HandCursor(), nil, HandWidth(g.Width), HandRows(g.Width, g.Height))
-	return RenderHeroBand(g.Palette(), t.ActionErr, status, aboveHand, hand)
+	rows, _ := t.handLayout()
+	hand := RenderHand(g.Palette(), Hand{Pack: t.Pack, Cards: t.Base.Hand, Cursor: t.Selected}, HandWidth(g.Width), rows)
+	return RenderHeroBand(g.Palette(), t.ActionErr, status, hand)
 }

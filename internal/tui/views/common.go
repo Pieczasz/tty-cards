@@ -1,5 +1,4 @@
-// Package views holds what every full-screen view shares: the session's seat key, the
-// global shortcut table, the common message handling and the framed screen layout.
+// Package views holds what every full-screen view shares: global shortcuts and the framed layout.
 package views
 
 import (
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/lobby"
+	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 
@@ -17,17 +17,10 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-// RequestTimeout bounds one repository round trip a view makes on the player's behalf.
 const RequestTimeout = 5 * time.Second
 
-// errSomethingWentWrong is what the player reads for a failure that was not theirs:
-// the detail is for the log, and on screen it would be noise they cannot act on.
 var errSomethingWentWrong = errors.New("something went wrong, please try again")
 
-// PlayerError is what to show for err, a lobby call's result. A refusal is the
-// player's own doing and is shown as it is, unlogged, so a held key cannot flood the
-// log; anything else is a failure, logged here - the lobby returns it unlogged - and
-// shown as a generic line. nil stays nil.
 func PlayerError(ctx context.Context, err error) error {
 	if err == nil || errors.Is(err, lobby.ErrRefused) {
 		return err
@@ -36,9 +29,6 @@ func PlayerError(ctx context.Context, err error) error {
 	return errSomethingWentWrong
 }
 
-// SessionPlayerID is the seat key the engine and lobby know this user by. It reads the
-// ID off the player rather than formatting the user ID again, since a subscription keyed
-// on a different spelling silently never fires.
 func SessionPlayerID(g router.GlobalContext) string {
 	if g.Player == nil {
 		return ""
@@ -46,9 +36,6 @@ func SessionPlayerID(g router.GlobalContext) string {
 	return g.Player.ID
 }
 
-// ListenOn delivers the next value from ch as a message. A closed or absent channel
-// returns nil rather than blocking, so a view that released its subscription just stops
-// updating.
 func ListenOn[T any](ch <-chan T, wrap func(T) tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		if ch == nil {
@@ -62,35 +49,27 @@ func ListenOn[T any](ch <-chan T, wrap func(T) tea.Msg) tea.Cmd {
 	}
 }
 
-// globalActions is every screen's shortcut table: the key, what the footer calls it
-// and where it goes. The footer and the key handling both read it, so a shortcut
-// cannot be advertised without working. esc and q are absent: they mean "back", and
-// each view decides what back means for it.
 var globalActions = []struct {
 	key   string
 	label string
 	route router.Route
 }{
-	{"n", "New Game", router.RouteLobbyCreate},
-	{"f", "Join Game", router.RouteLobbyJoin},
-	{"p", "Profile", router.RouteProfile},
-	{"t", "Leaderboard", router.RouteLeaderboard},
+	{"n", "new game", router.RouteLobbyCreate},
+	{"f", "join game", router.RouteLobbyJoin},
+	{"p", "profile", router.RouteProfile},
+	{"t", "leaderboard", router.RouteLeaderboard},
 }
 
-// quitAction is the one global action every screen offers: HandleCommonMsg owns it.
-const quitAction = "ctrl+c - Quit"
-
-// globalFooter is the footer entries for globalActions, plus quit. Shared by every
-// session, so it is only ever read: see Footer.
-var globalFooter = func() []string {
-	out := make([]string, 0, len(globalActions)+1)
+var homeHints = func() []styles.Hint {
+	out := make([]styles.Hint, 0, len(globalActions)+1)
 	for _, a := range globalActions {
-		out = append(out, a.key+" - "+a.label)
+		out = append(out, styles.Hint{Key: a.key, Label: a.label})
 	}
-	return append(out, quitAction)
+	return append(out, styles.Hint{Key: "q", Label: "quit"})
 }()
 
-// GlobalRoute is where a global shortcut key goes.
+var BackHint = styles.Hint{Key: components.KeyEsc, Label: "back"}
+
 func GlobalRoute(key string) (router.Route, bool) {
 	for _, a := range globalActions {
 		if a.key == key {
@@ -100,77 +79,53 @@ func GlobalRoute(key string) (router.Route, bool) {
 	return "", false
 }
 
-// NavigateOn resolves the navigation keys every full-screen view shares: the global
-// shortcuts, plus esc/q for "back to home". Views where esc means something else (the
-// lobby's leave confirmation) call GlobalRoute directly instead.
 func NavigateOn(key string) (tea.Cmd, bool) {
 	if route, ok := GlobalRoute(key); ok {
 		return router.Navigate(route), true
 	}
-	if key == "esc" || key == "q" {
+	if key == components.KeyEsc || key == "q" {
 		return router.Navigate(router.RouteHome), true
 	}
 	return nil, false
 }
 
-// Footer is the action line: a view's own actions, then the global ones.
-//
-// slices.Concat, never append: globalFooter is shared by every session, and appending
-// writes into the array the others are reading.
-func Footer(t *styles.Theme, localActions []string) string {
-	return t.RenderActionFooter(slices.Concat(localActions, globalFooter))
+func HomeFooter(g router.GlobalContext) string {
+	return keyBar(g, homeHints)
 }
 
-// SeatedFooter is the action line for a player holding a seat: a view's own actions
-// and quit. Every menu route sends a seated player back to their table (tui.New), so
-// advertising the global shortcuts there would advertise keys that go nowhere.
-func SeatedFooter(t *styles.Theme, localActions []string) string {
-	return t.RenderActionFooter(append(slices.Clip(localActions), quitAction))
+// Concat, never append: callers pass package-level slices every session shares.
+func Footer(g router.GlobalContext, localActions []styles.Hint) string {
+	return keyBar(g, slices.Concat(localActions, []styles.Hint{BackHint}))
 }
 
-// HandleCommonMsg handles what every view handles the same way - resizes, the theme
-// switch, a reseated session player and ctrl+c - and reports whether msg was one of
-// them.
+func keyBar(g router.GlobalContext, hints []styles.Hint) string {
+	return g.Palette().KeyBar(styles.InnerWidth(g.Width), hints...)
+}
+
 func HandleCommonMsg(msg tea.Msg, global *router.GlobalContext) (bool, tea.Cmd) {
-	// The router updates its own copy for views built later; this one is on screen
-	// now, so a resize or a theme switch lands without navigating away.
 	if global.Apply(msg) {
 		return true, nil
 	}
-	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "ctrl+c" {
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == components.KeyQuit {
 		return true, tea.Quit
 	}
 	return false, nil
 }
 
-// RenderScreen is the header/footer/frame ritual every full-screen view repeats.
-// content receives the rows left once the title and footer have taken theirs.
-func RenderScreen(g router.GlobalContext, title string, localActions []string, content func(height int) string) string {
-	return renderFramed(g, screenHeader(g, title), Footer(g.Palette(), localActions), content)
+func RenderScreen(g router.GlobalContext, title string, localActions []styles.Hint, content func(height int) string) string {
+	return renderFramed(g, screenHeader(g, title), Footer(g, localActions), content)
 }
 
-// RenderSeatedScreen is RenderScreen with SeatedFooter, for a player holding a seat.
-func RenderSeatedScreen(g router.GlobalContext, title string, localActions []string, content func(height int) string) string {
-	return renderFramed(g, screenHeader(g, title), SeatedFooter(g.Palette(), localActions), content)
-}
-
-// RenderModalScreen is RenderScreen while a prompt owns the keyboard. The global
-// shortcuts are letters the prompt types or ignores, so the footer offers only the
-// prompt's own keys and quit, which HandleCommonMsg serves before any prompt.
-func RenderModalScreen(g router.GlobalContext, title string, promptActions []string, content func(height int) string) string {
-	return RenderSeatedScreen(g, title, promptActions, content)
+func RenderSeatedScreen(g router.GlobalContext, title string, hints []styles.Hint, content func(height int) string) string {
+	return renderFramed(g, screenHeader(g, title), keyBar(g, hints), content)
 }
 
 func renderFramed(g router.GlobalContext, header, footer string, content func(height int) string) string {
 	return RenderCenteredLayout(g, header, content(styles.AvailableContentHeight(g.Width, g.Height, header, footer)), footer)
 }
 
-// ScreenContentHeight is the height RenderScreen will hand its content callback for
-// this title and these actions. A view that has to *page* its rows needs that budget
-// in Update, before render time, so this is the one computation both share - deriving
-// it twice is how a board ends up paging by twenty and drawing however many fit.
-func ScreenContentHeight(g router.GlobalContext, title string, localActions []string) int {
-	return styles.AvailableContentHeight(g.Width, g.Height, screenHeader(g, title), Footer(g.Palette(), localActions))
+func ScreenContentHeight(g router.GlobalContext, title string, localActions []styles.Hint) int {
+	return styles.AvailableContentHeight(g.Width, g.Height, screenHeader(g, title), Footer(g, localActions))
 }
 
 func screenHeader(g router.GlobalContext, title string) string {
@@ -178,11 +133,14 @@ func screenHeader(g router.GlobalContext, title string) string {
 		title, styles.InnerWidth(g.Width), styles.TitleHeightBudget(g.Height)))
 }
 
-// RenderCenteredLayout frames content for a full-screen view.
 func RenderCenteredLayout(g router.GlobalContext, header, content, footer string) string {
 	return styles.Place(
 		g.Width, g.Height,
 		lg.Center, lg.Center,
 		g.Palette().RenderMainLayout(g.Width, g.Height, header, content, footer),
 	)
+}
+
+func RenderModalScreen(g router.GlobalContext, title string, promptActions []styles.Hint, content func(height int) string) string {
+	return RenderSeatedScreen(g, title, promptActions, content)
 }

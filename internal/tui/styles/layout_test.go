@@ -13,10 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Clamp is the last line of defence for a frame that does not fit, so each of its
-// three jobs is pinned separately: an overwide line the terminal would wrap, an
-// overtall block that would push the hand off screen, and the no-op cases that must
-// not quietly rewrite content that already fits.
 func TestClamp(t *testing.T) {
 	t.Parallel()
 
@@ -31,8 +27,6 @@ func TestClamp(t *testing.T) {
 		{name: "zero width leaves the columns alone", width: 0, height: 0, in: "abcdef", want: "abcdef"},
 		{name: "zero height is unbounded", width: 0, height: 0, in: "a\nb\nc\nd", want: "a\nb\nc\nd"},
 		{name: "negative height is unbounded too", width: 0, height: -1, in: "a\nb\nc\nd", want: "a\nb\nc\nd"},
-		// Rows go from the top: the bottom of a table screen is the hero's own hand
-		// and the keys they act with, which is the one part they cannot lose.
 		{name: "surplus rows are dropped from the top", width: 0, height: 2, in: "table\nboard\nhand", want: "board\nhand"},
 		{name: "exactly the height is kept whole", width: 0, height: 3, in: "table\nboard\nhand", want: "table\nboard\nhand"},
 	}
@@ -45,7 +39,6 @@ func TestClamp(t *testing.T) {
 	}
 }
 
-// Whatever else Clamp does, the survivor has to be the last line.
 func TestClamp_KeepsTheHeroesHand(t *testing.T) {
 	t.Parallel()
 
@@ -61,8 +54,6 @@ func TestClamp_KeepsTheHeroesHand(t *testing.T) {
 	assert.Equal(t, "row35", lines[0], "the rows that go are the ones off the top")
 }
 
-// A placed area is what RenderMainLayout stacks, so it has to be exactly the size it
-// was asked for: one cell over in either direction and the box below it shifts.
 func TestPlace_IsExactlyTheRequestedSize(t *testing.T) {
 	t.Parallel()
 
@@ -85,8 +76,6 @@ func TestPlace_IsExactlyTheRequestedSize(t *testing.T) {
 	}
 }
 
-// The pad cache is 512 spaces. A wider gap has to fall back to building the run, and
-// a fallback that returned the truncated cache would silently short every row.
 func TestPadHorizontal_PastThePadCache(t *testing.T) {
 	t.Parallel()
 
@@ -102,12 +91,10 @@ func TestPadHorizontal_PastThePadCache(t *testing.T) {
 	}
 }
 
-// PadTruncate counts runes, not bytes: a name cut mid-character renders as a
-// replacement glyph and takes the column alignment with it.
 func TestPadTruncate_NeverSplitsAMultibyteRune(t *testing.T) {
 	t.Parallel()
 
-	const name = "日本語テスト" // six runes, eighteen bytes
+	const name = "日本語テスト"
 
 	for _, width := range []int{1, 2, 3, 4, 5, 6, 7, 12} {
 		t.Run(fmt.Sprintf("width=%d", width), func(t *testing.T) {
@@ -126,8 +113,6 @@ func TestPadTruncate_NeverSplitsAMultibyteRune(t *testing.T) {
 		"three cells is all ellipsis, so the value wins instead")
 }
 
-// The resize prompt is the only thing a player sees on an undersized terminal, so it
-// has to say which way to drag - "too small" alone leaves them guessing.
 func TestRenderTooSmall_NamesBothSizes(t *testing.T) {
 	t.Parallel()
 
@@ -138,8 +123,6 @@ func TestRenderTooSmall_NamesBothSizes(t *testing.T) {
 	assert.Contains(t, out, "have 40 x 12", "the current size is what tells the player how far off they are")
 }
 
-// It is rendered as the whole frame, so it has to cover the whole terminal: a short
-// prompt over an unpainted alt screen leaves the previous frame's confetti visible.
 func TestRenderTooSmall_FillsTheTerminal(t *testing.T) {
 	t.Parallel()
 
@@ -153,8 +136,6 @@ func TestRenderTooSmall_FillsTheTerminal(t *testing.T) {
 	}
 }
 
-// Width and height are zero until the first WindowSizeMsg, and lipgloss panics on a
-// negative dimension, so the zero frame has to be clamped rather than passed through.
 func TestRenderTooSmall_SurvivesAnUnknownSize(t *testing.T) {
 	t.Parallel()
 
@@ -169,47 +150,6 @@ func TestRenderTooSmall_SurvivesAnUnknownSize(t *testing.T) {
 	}
 }
 
-// The footer is styled per action, so a ten-item footer is ten colour sequences on a
-// frame that never changes. The cache is what keeps that off every render.
-func TestRenderActionFooter_IsStableAndPerPalette(t *testing.T) {
-	t.Parallel()
-
-	dark := styles.NewTheme(true)
-	light := styles.NewTheme(false)
-	actions := []string{"q - Quit", "enter - Play"}
-
-	first := dark.RenderActionFooter(actions)
-	assert.Equal(t, first, dark.RenderActionFooter(actions), "a cache hit renders what the miss did")
-	assert.Equal(t, first, styles.NewTheme(true).RenderActionFooter(actions),
-		"a second Theme of the same mode is interchangeable with the first")
-
-	// Two players can have opposite terminal backgrounds; sharing one entry would
-	// leave one of them reading the other's palette.
-	assert.NotEqual(t, first, light.RenderActionFooter(actions), "the two modes get their own entry")
-
-	for _, action := range actions {
-		assert.Contains(t, first, action)
-	}
-	assert.Contains(t, first, " | ", "actions are separated so they do not read as one key")
-	assert.Empty(t, dark.RenderActionFooter(nil), "no actions, no footer")
-}
-
-// A distinct action list must not be served the previous one's footer.
-func TestRenderActionFooter_DifferentActionsDifferentFooter(t *testing.T) {
-	t.Parallel()
-
-	theme := styles.NewTheme(true)
-	assert.NotEqual(t,
-		theme.RenderActionFooter([]string{"a", "b"}),
-		theme.RenderActionFooter([]string{"a", "c"}))
-	// Joining on a separator that could appear in an action would collide these two.
-	assert.NotEqual(t,
-		theme.RenderActionFooter([]string{"a b"}),
-		theme.RenderActionFooter([]string{"a", "b"}))
-}
-
-// The banner is decoration and the content is not, so the budget has to stay at least
-// one line (the plain-text fallback) and grow with the terminal rather than jumping.
 func TestTitleHeightBudget(t *testing.T) {
 	t.Parallel()
 
@@ -226,17 +166,10 @@ func TestTitleHeightBudget(t *testing.T) {
 		"a taller terminal earns a taller banner")
 }
 
-// AvailableContentHeight is the promise a full-screen view lays out against, and
-// RenderMainLayout is what has to honour it. They disagreed twice before: the header
-// was measured unwrapped here and wrapped there, and the two optical-padding lines
-// were never deducted. Either one alone puts the frame a row past the terminal, which
-// the terminal then wraps, shifting every row under it.
 func TestRenderMainLayout_HonoursAvailableContentHeight(t *testing.T) {
 	t.Parallel()
 
 	theme := styles.NewTheme(true)
-	// A long single line that fits 200 columns and wraps at 64: the wrapping header is
-	// the regression this protects.
 	header := "tty cards - the lobby you are in, the game you picked and the seat you hold"
 	footer := "n - New Game | f - Join Game | p - Profile | t - Leaderboard | ctrl+c - Quit"
 
@@ -258,8 +191,6 @@ func TestRenderMainLayout_HonoursAvailableContentHeight(t *testing.T) {
 	}
 }
 
-// The frame still has to render at the sizes that arrive before the first
-// WindowSizeMsg, and with the content a view has when it has nothing to say.
 func TestRenderMainLayout_SurvivesDegenerateSizes(t *testing.T) {
 	t.Parallel()
 

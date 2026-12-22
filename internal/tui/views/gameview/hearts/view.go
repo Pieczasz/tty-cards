@@ -13,28 +13,33 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
+var (
+	keyHintsPlay = []styles.Hint{gameview.PickHint, gameview.JumpHint, {Key: components.KeyEnter, Label: "play"}, gameview.LeaveHint}
+	keyHintsPass = []styles.Hint{
+		gameview.PickHint, {Key: components.KeySpace, Label: "choose"}, {Key: components.KeyEnter, Label: "pass 3"}, gameview.LeaveHint,
+	}
+	keyHintsNextHand  = []styles.Hint{{Key: components.KeyEnter, Label: "next hand"}, gameview.LeaveHint}
+	keyHintsAwaitDeal = []styles.Hint{{Label: "waiting for the next hand"}, gameview.LeaveHint}
+)
+
 const (
-	keyHintsPlay = "<-/h: left | ->/l: right | enter: play | esc: leave"
-	//nolint:gosec // G101: "Pass" is the card pass, not a credential
-	keyHintsPass = "<-/h: left | ->/l: right | space: toggle | enter: pass 3 | esc: leave"
-	keyHintsOver = "enter: next hand | esc: leave match"
+	nameColumnWidth  = 16
+	miniCardWidth    = 5
+	trickTakerMark   = " took it"
+	trickColumnWidth = miniCardWidth + len(trickTakerMark)
 )
 
 func (m *model) View() tea.View {
-	if screen, ok := m.LeaveConfirmScreen(); ok {
+	if screen, ok := m.Overlay(); ok {
 		return tea.NewView(screen)
 	}
-	// Finished as well: a rules error ends the table mid-trick without MatchComplete,
-	// and the scores still belong on screen.
-	if m.phase == logic.PhaseHandOver || m.matchComplete || m.Base.Phase == game.Finished {
-		return tea.NewView(m.renderHandOver())
+	if m.showsScoreboard() {
+		return tea.NewView(m.renderScoreboard())
 	}
 	if m.Base.Phase != game.Playing {
 		return tea.NewView(gameview.RenderWaitingScreen(m.Global, m.Base.Phase, m.Base.WinnerName))
 	}
 
-	// Seat art is the first thing to go: it costs seven rows per seat, and a name
-	// with a hand count says everything a player reads off somebody else's seat.
 	minimalSeats := gameview.IsCompact(m.Global.Width, m.Global.Height)
 	top := gameview.RenderOpponentTop(m.Global.Palette(), m.Base, m.Global.Width, minimalSeats)
 
@@ -42,17 +47,11 @@ func (m *model) View() tea.View {
 		func(height int) string { return m.renderMiddleLayer(height, minimalSeats) }))
 }
 
-// handOverHint offers enter only to the seat that deals. Everyone else is waiting,
-// and an enter hint there is a key that does nothing.
-func (m *model) handOverHint() string {
-	if m.Base.MyTurn {
-		return keyHintsOver
-	}
-	return "waiting for the next hand | esc: leave match"
+func (m *model) showsScoreboard() bool {
+	return m.phase == logic.PhaseHandOver || m.matchComplete || m.Base.Phase == game.Finished
 }
 
-func (m *model) keyHints() string {
-	// Seats pass and play one at a time: off-turn, space and enter do nothing.
+func (m *model) keyHints() []styles.Hint {
 	if !m.Base.MyTurn {
 		return gameview.WaitingKeyHints
 	}
@@ -63,7 +62,7 @@ func (m *model) keyHints() string {
 }
 
 func (m *model) renderMiddleLayer(height int, minimalSeats bool) string {
-	leftOpponent, rightOpponent := gameview.RenderOpponentSides(m.Global.Palette(), m.Base, height, minimalSeats)
+	leftOpponent, rightOpponent := gameview.FitOpponentSides(m.Global.Palette(), m.Base, m.Global.Width, height, minimalSeats)
 	centerStack := styles.JoinVertical(lg.Center,
 		m.renderTrickArea(height),
 		m.renderHeartsBrokenIndicator(),
@@ -74,52 +73,33 @@ func (m *model) renderMiddleLayer(height int, minimalSeats bool) string {
 		leftOpponent, styles.MarginTop(1, centerStack), rightOpponent)
 }
 
-// heartsSeats is the table the art layout is drawn for: one opponent on each of the
-// three edges around the hero.
 const heartsSeats = 4
 
-// The three edges an opponent is drawn on, in clockwise order from the hero: the seat
-// that plays next sits on the left. It is the order gameview.SplitZones seats three
-// opponents in, so each trick card lands in front of the seat that played it.
 const (
 	seatLeft = iota
 	seatTop
 	seatRight
 )
 
-// opponentAt is the opponent on edge rel: seatLeft, seatTop or seatRight.
-//
-// It only answers for a full table with the hero at it: Opponents, which runs clockwise
-// from the hero's left, is then exactly the three edges. Hearts deals four, but a seat
-// stays empty for as long as it takes the engine to end the match after somebody
-// leaves, and that is a frame the view still has to render; a session with no seat
-// sees every seat as an opponent and has no edge of its own to draw them around.
-func (m *model) opponentAt(rel int) (game.PlayerSnapshot, bool) {
+func (m *model) opponentAt(edge int) (game.PlayerSnapshot, bool) {
 	opponents := m.Base.Opponents
-	if len(m.Base.Seats) != heartsSeats || len(opponents) != heartsSeats-1 || rel < 0 || rel >= len(opponents) {
+	fullTableWithHero := len(m.Base.Seats) == heartsSeats && len(opponents) == heartsSeats-1
+	if !fullTableWithHero || edge < 0 || edge >= len(opponents) {
 		return game.PlayerSnapshot{}, false
 	}
-	return opponents[rel], true
+	return opponents[edge], true
 }
 
-func (m *model) opponentID(rel int) string {
-	o, ok := m.opponentAt(rel)
-	if !ok {
-		return ""
-	}
-	return o.ID
+func (m *model) opponentID(edge int) string {
+	opponent, _ := m.opponentAt(edge)
+	return opponent.ID
 }
 
-// trickArtRows is what the trick costs drawn with card faces: three rows of them, a
-// framed card each, plus the two indicator lines under the cross.
-const trickArtRows = 3*(components.FaceHeight+3) + 2
+const (
+	trickIndicatorRows = 2
+	trickArtRows       = 3*(components.FaceHeight+3) + trickIndicatorRows
+)
 
-// renderTrickArea draws the trick as a cross, the hero's card nearest them.
-//
-// Faces only when the middle band can hold three rows of them, mini cards otherwise.
-// The four cards of a trick are the one thing in Hearts a player cannot play without
-// seeing - which card led, whether hearts are in - so a trick that does not fit has to
-// shrink rather than be cut off at the band's edge.
 func (m *model) renderTrickArea(height int) string {
 	mini := height > 0 && height < trickArtRows
 
@@ -135,33 +115,39 @@ func (m *model) renderTrickArea(height int) string {
 }
 
 func (m *model) renderTrickSlot(playerID string, mini bool) string {
-	card, ok := m.trickCards[playerID]
-	if playerID == "" || !ok {
-		if mini {
-			return components.MiniCardSlot(m.Global.Palette())
-		}
+	card, played := m.trickCards[playerID]
+	switch {
+	case played && mini:
+		return components.RenderMiniCard(m.Global.Palette(), card)
+	case played:
+		return components.RenderCard(m.Global.Palette(), card, false)
+	case mini:
+		return components.MiniCardSlot(m.Global.Palette())
+	default:
 		return components.EmptyCardSlot(m.Global.Palette())
 	}
-	if mini {
-		return components.RenderMiniCard(m.Global.Palette(), card)
-	}
-	return components.RenderCard(m.Global.Palette(), card, false)
 }
 
 func (m *model) renderHeartsBrokenIndicator() string {
 	if m.heartsBroken {
-		return m.Global.Palette().WarningText.Render("♥ Hearts: broken")
+		return m.Global.Palette().WarningText.Render(components.HoldSuits("♥ Hearts: broken"))
 	}
-	return m.Global.Palette().Muted.Render("♥ Hearts: not yet broken")
+	return m.Global.Palette().Muted.Render(components.HoldSuits("♥ Hearts: not yet broken"))
 }
 
 func (m *model) renderPassDirection() string {
 	if m.phase != logic.PhasePassing {
 		return ""
 	}
-	// PassDirection.String is the one label table for the enum; a hold hand never
-	// reaches the passing stage, so its "hold" label cannot show here anyway.
-	return m.Global.Palette().Dim.Render("Pass: " + m.passDirection.String())
+	t := m.Global.Palette()
+	direction := t.Dim.Render("Pass: " + m.passDirection.String())
+	switch {
+	case !m.Base.MyTurn:
+		return direction
+	case len(m.passSelected) < logic.CardsToPass:
+		return direction + t.Dim.Render(fmt.Sprintf(" · %d/%d chosen", len(m.passSelected), logic.CardsToPass))
+	}
+	return direction + t.Accented.Render(" · enter: pass these 3")
 }
 
 func (m *model) renderPlayerSection() string {
@@ -170,24 +156,68 @@ func (m *model) renderPlayerSection() string {
 	handRows := gameview.HandRows(m.Global.Width, m.Global.Height)
 	var staged map[int]struct{}
 	if m.phase == logic.PhasePassing {
-		staged = m.passIndices()
+		staged = m.passSelectedIndexes()
 	}
-	handView := gameview.RenderHand(m.Global.Palette(), m.Base.Hand, m.Selected, staged, handWidth, handRows)
+	hand := gameview.Hand{Cards: m.Base.Hand, Cursor: m.Selected, Staged: staged}
+	handView := gameview.RenderHand(m.Global.Palette(), hand, handWidth, handRows)
 
 	return gameview.RenderHeroBand(m.Global.Palette(), m.ActionErr, statusView, handView)
 }
 
-func (m *model) renderHandOver() string {
+func (m *model) renderScoreboard() string {
 	h := gameview.HandOver{
-		Title:  fmt.Sprintf("HAND %d COMPLETE", m.handNumber),
-		Header: fmt.Sprintf("%-12s  %8s  %9s", "player", "hand", "total"),
-		Hint:   m.handOverHint(),
+		Title:    fmt.Sprintf("HAND %d COMPLETE", m.handNumber),
+		Subtitle: m.moonShotLine(),
+		Header:   scoreboardHeader(),
+		Rows:     m.scoreboardRows(),
+		Hints:    m.nextHandHint(),
 	}
-	h.ApplyMatchEnd(m.Base.EndReason, m.matchComplete, m.Base.Phase, m.Base.WinnerName, m.leavers)
-
-	for _, seat := range m.Base.Seats {
-		h.Rows = append(h.Rows, m.Global.Palette().Muted.Render(fmt.Sprintf("%-12s  %8d  %9d",
-			styles.PadTruncate(seat.Name, 12), m.handPoints[seat.ID], m.cumulativeScores[seat.ID])))
-	}
+	h.ApplyMatchEnd(m.Base.EndReason, m.matchComplete, m.Base.Phase, m.Base.WinnerName, m.leaverNames)
 	return gameview.RenderHandOver(m.Global, h)
+}
+
+func (m *model) nextHandHint() []styles.Hint {
+	if m.Base.MyTurn {
+		return keyHintsNextHand
+	}
+	return keyHintsAwaitDeal
+}
+
+func (m *model) moonShotLine() string {
+	if m.moonShooter == "" {
+		return ""
+	}
+	shooter := m.Base.SeatNames()[m.moonShooter]
+	return fmt.Sprintf("%s shot the moon: +%d to everyone else", shooter, logic.PointsPerHand)
+}
+
+func scoreboardHeader() string {
+	return fmt.Sprintf("%-*s  %-*s  %4s  %5s", nameColumnWidth, "player", trickColumnWidth, "last trick", "hand", "total")
+}
+
+func (m *model) scoreboardRows() []string {
+	rows := make([]string, 0, len(m.Base.Seats))
+	for _, seat := range m.Base.Seats {
+		rows = append(rows, m.scoreboardRow(seat))
+	}
+	return rows
+}
+
+func (m *model) scoreboardRow(seat game.PlayerSnapshot) string {
+	muted := m.Global.Palette().Muted
+	name := muted.Render(styles.PadTruncate(seat.Name, nameColumnWidth))
+	points := muted.Render(fmt.Sprintf("%4d  %5d", m.chargedPoints[seat.ID], m.cumulativeScores[seat.ID]))
+	return name + "  " + m.lastTrickCell(seat.ID) + "  " + points
+}
+
+func (m *model) lastTrickCell(playerID string) string {
+	card, played := m.trickCards[playerID]
+	if !played {
+		return styles.PadTruncate("", trickColumnWidth)
+	}
+	cell := components.RenderMiniCard(m.Global.Palette(), card)
+	if playerID == m.trickTaker {
+		cell += m.Global.Palette().Muted.Render(trickTakerMark)
+	}
+	return cell + styles.PadTruncate("", trickColumnWidth-lg.Width(cell))
 }

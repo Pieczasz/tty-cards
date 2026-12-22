@@ -22,6 +22,7 @@ type SeatView struct {
 	IsHero      bool
 	HandSize    int
 	Hole        []deck.Card
+	Hand        string
 }
 
 func SeatsFor(state *game.State, viewer string) []SeatView {
@@ -71,8 +72,12 @@ func seatView(extra *State, p *game.Player, viewer string) SeatView {
 		IsHero:      p.ID == viewer,
 		HandSize:    len(p.Cards),
 	}
-	if s.IsHero || (extra.ReachedShowdown && !s.Folded) {
+	shownDown := extra.ReachedShowdown && !s.Folded
+	if s.IsHero || shownDown {
 		s.Hole = slices.Clone(p.Cards)
+	}
+	if shownDown {
+		s.Hand = handName(p, extra.Table)
 	}
 	return s
 }
@@ -109,11 +114,15 @@ func (s *State) WinningHand() string {
 	}
 	var hand string
 	for i, w := range s.Winners {
-		held := classifyHand(slices.Concat(w.Cards, s.Table)).Rank.String()
+		held := handName(w, s.Table)
 		if i > 0 && held != hand {
 			return ""
 		}
 		hand = held
 	}
 	return hand
+}
+
+func handName(p *game.Player, board []deck.Card) string {
+	return classifyHand(slices.Concat(p.Cards, board)).Rank.String()
 }

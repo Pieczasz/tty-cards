@@ -44,7 +44,6 @@ func newJoinModel(t *testing.T, m *lobby.Manager) *joinModel {
 	return model
 }
 
-// pressJoin sends a key to the browser; press is typed to the in-lobby view.
 func pressJoin(t *testing.T, m *joinModel, key string) {
 	t.Helper()
 	updated, _ := m.Update(tuitest.Key(key))
@@ -52,7 +51,6 @@ func pressJoin(t *testing.T, m *joinModel, key string) {
 	require.True(t, ok)
 }
 
-// The list is built per refresh, so a new table has to arrive on the tick.
 func TestJoin_RefreshPicksUpNewTables(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
@@ -69,7 +67,6 @@ func TestJoin_RefreshPicksUpNewTables(t *testing.T) {
 	assert.Len(t, browser.entries, 1, "a table opened since the last refresh shows up")
 }
 
-// A table in play is not joinable, so it leaves the list.
 func TestJoin_RefreshDropsTablesThatStarted(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
@@ -85,9 +82,7 @@ func TestJoin_RefreshDropsTablesThatStarted(t *testing.T) {
 
 	require.NoError(t, m.ToggleReady(l.Snapshot().Leader.Player))
 	require.NoError(t, m.ToggleReady(guest))
-	// Starting a game arms the lobby's own result watcher, which lives until the
-	// engine's feed closes. Nothing else in this test ends the match, so without this
-	// the goroutine outlives the package and goleak fails the whole run.
+	// Without this the lobby's result watcher outlives the package and goleak fails the whole run.
 	t.Cleanup(func() {
 		if engine := l.ActiveGame(); engine != nil {
 			engine.Close()
@@ -99,7 +94,6 @@ func TestJoin_RefreshDropsTablesThatStarted(t *testing.T) {
 	assert.Empty(t, view.entries, "a table in play is not one you can join")
 }
 
-// Rows vanish under the cursor, so it is clamped on every refresh.
 func TestJoin_CursorSurvivesAShrinkingList(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
@@ -124,8 +118,6 @@ func TestJoin_CursorSurvivesAShrinkingList(t *testing.T) {
 	require.NotPanics(t, func() { view.joinSelected() }, "and joining nothing is a no-op")
 }
 
-// Off the code prompt the browser is a menu like any other: the arrows walk the list
-// without leaving it, and esc and q go back home.
 func TestJoin_BrowsingKeys(t *testing.T) {
 	t.Parallel()
 
@@ -160,8 +152,6 @@ func TestJoin_BrowsingKeys(t *testing.T) {
 func TestJoin_FiltersCycle(t *testing.T) {
 	t.Parallel()
 
-	// Each case gets its own table set: a filter left set by the previous one would
-	// silently change what the next is counting.
 	newBrowser := func(t *testing.T) *joinModel {
 		t.Helper()
 		m := newManager(t)
@@ -224,7 +214,6 @@ func TestJoin_FiltersCycle(t *testing.T) {
 	})
 }
 
-// Waiting for the next tick would read as the key not working.
 func TestJoin_FilterAppliesImmediatelyAndResetsTheCursor(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
@@ -241,7 +230,6 @@ func TestJoin_FilterAppliesImmediatelyAndResetsTheCursor(t *testing.T) {
 	assert.Len(t, view.entries, 1, "and the narrower list is already on screen")
 }
 
-// A filter pinned to a game with no tables shows an empty list for no visible reason.
 func TestJoin_GameFilterWithNoTablesFallsBackToAny(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
@@ -253,9 +241,6 @@ func TestJoin_GameFilterWithNoTablesFallsBackToAny(t *testing.T) {
 	assert.Empty(t, view.filter.Slug)
 }
 
-// The mode tag is how a player tells ranked from casual before joining. Codes stay
-// off this screen: JoinLobbyByCode does not check privacy, so a browsed code would
-// still work after the leader flipped the table private.
 func TestJoin_ViewShowsTheColumns(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
@@ -271,12 +256,10 @@ func TestJoin_ViewShowsTheColumns(t *testing.T) {
 	assert.Contains(t, rendered, "Poker")
 	assert.Contains(t, rendered, "1/4", "seats taken over seats available")
 	assert.Contains(t, rendered, "ranked", "ranked or casual has to be visible before joining")
-	assert.Contains(t, rendered, "game: any", "the active filters are on screen")
+	assert.Contains(t, rendered, "g game: any", "the active filters are on screen")
 	assert.Contains(t, rendered, ">", "the selection marker sits left of the table")
 }
 
-// A focused text field used to swallow every message, so ctrl+c did nothing and a
-// player who had opened the code prompt could not quit without disconnecting.
 func TestJoin_GlobalKeysSurviveTheCodePrompt(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
@@ -294,8 +277,6 @@ func TestJoin_GlobalKeysSurviveTheCodePrompt(t *testing.T) {
 	assert.Equal(t, 30, view.global.Height)
 }
 
-// Typing must still reach the field: the shared handler only claims ctrl+c, the
-// theme and resizes, and a letter it claimed would be a letter never typed.
 func TestJoin_TypingReachesTheCodeField(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
@@ -309,8 +290,6 @@ func TestJoin_TypingReachesTheCodeField(t *testing.T) {
 	assert.Equal(t, "AB", view.textInput.Value(), "codes are upper-cased as they are typed")
 }
 
-// While the code prompt is open every letter is typed into the code, so a footer still
-// offering g, m, o and the global shortcuts advertised keys that do something else.
 func TestJoin_TheCodePromptFooterOffersOnlyItsOwnKeys(t *testing.T) {
 	t.Parallel()
 	view := newJoinModel(t, newManager(t))
@@ -318,16 +297,13 @@ func TestJoin_TheCodePromptFooterOffersOnlyItsOwnKeys(t *testing.T) {
 	pressJoin(t, view, "c")
 	out := tuitest.StripANSI(view.View().Content)
 
-	for _, swallowed := range []string{"c - Enter Code", "g - Game", "m - Mode", "o - Seats",
-		"n - New Game", "f - Join Game", "p - Profile", "t - Leaderboard"} {
+	for _, swallowed := range []string{"c enter code", "g game", "m mode", "o tables:", "n new game", "p profile"} {
 		assert.NotContains(t, out, swallowed, "the code field takes this key as text")
 	}
-	assert.Contains(t, out, "enter - Join")
-	assert.Contains(t, out, "esc - Cancel")
-	assert.Contains(t, out, "ctrl+c - Quit")
+	assert.Contains(t, out, "enter join · esc cancel")
 
 	pressJoin(t, view, "esc")
-	assert.Contains(t, tuitest.StripANSI(view.View().Content), "g - Game", "browsing offers the filters again")
+	assert.Contains(t, tuitest.StripANSI(view.View().Content), "g game", "browsing offers the filters again")
 }
 
 func TestJoin_ViewSaysWhenNothingMatches(t *testing.T) {
@@ -340,8 +316,6 @@ func TestJoin_ViewSaysWhenNothingMatches(t *testing.T) {
 	assert.Contains(t, rendered, "No tables match")
 }
 
-// The code field takes g, m and o as letters, so the empty-list notice must not
-// offer them while it is open: pressing g typed a G into the code instead.
 func TestJoin_TheCodePromptNoticeOffersNoFilterKeys(t *testing.T) {
 	t.Parallel()
 	view := newJoinModel(t, newManager(t))
@@ -350,16 +324,58 @@ func TestJoin_TheCodePromptNoticeOffersNoFilterKeys(t *testing.T) {
 	out := tuitest.StripANSI(view.View().Content)
 
 	assert.Contains(t, out, "No tables match", "the empty list still says why it is empty")
-	assert.NotContains(t, out, "press g, m or o", "the code field takes these keys as text")
+	assert.NotContains(t, out, "to widen", "the code field takes these keys as text")
 
 	pressJoin(t, view, "esc")
-	assert.Contains(t, tuitest.StripANSI(view.View().Content), "press g, m or o",
+	assert.Contains(t, tuitest.StripANSI(view.View().Content), "press o to widen",
 		"browsing offers the filters again")
 }
 
-// Opening the code prompt shortens the empty-list notice; the block is centred on
-// its widest line, so a shorter notice moved everything sideways. The row may still
-// shift: the modal footer is shorter, and the frame centres the content vertically.
+func TestJoin_TheWidenHintNamesOnlyTheFiltersThatAreNarrowed(t *testing.T) {
+	t.Parallel()
+	view := newJoinModel(t, newManager(t))
+	hint := func() string {
+		out := strings.Join(strings.Fields(tuitest.StripANSI(view.View().Content)), " ")
+		_, after, found := strings.Cut(out, "No tables match right now")
+		require.True(t, found, "no empty-list notice on screen:\n%s", out)
+		return after
+	}
+
+	assert.True(t, strings.HasPrefix(hint(), " - press o to widen the filters."), "only the seats filter is narrowed")
+
+	pressJoin(t, view, "o")
+	assert.True(t, strings.HasPrefix(hint(), "."), "every filter is at its widest, so there is nothing to press")
+
+	pressJoin(t, view, "m")
+	assert.True(t, strings.HasPrefix(hint(), " - press m to widen the filters."))
+
+	pressJoin(t, view, "o")
+	assert.True(t, strings.HasPrefix(hint(), " - press m or o to widen the filters."))
+}
+
+func TestOrList(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, orList(nil))
+	assert.Equal(t, "o", orList([]string{"o"}))
+	assert.Equal(t, "g or o", orList([]string{"g", "o"}))
+	assert.Equal(t, "g, m or o", orList([]string{"g", "m", "o"}))
+}
+
+func TestJoin_TypingAgainClearsTheLastCodesError(t *testing.T) {
+	t.Parallel()
+	view := newJoinModel(t, newManager(t))
+	pressJoin(t, view, "c")
+	for k := range strings.SplitSeq("NOPE1234", "") {
+		pressJoin(t, view, k)
+	}
+	pressJoin(t, view, "enter")
+	require.Contains(t, tuitest.StripANSI(view.View().Content), "Error: lobby not found")
+
+	pressJoin(t, view, "backspace")
+
+	assert.NotContains(t, tuitest.StripANSI(view.View().Content), "Error:", "the error outlived the code it was about")
+}
+
 func TestJoin_TheCodePromptKeepsTheNoticeInPlace(t *testing.T) {
 	t.Parallel()
 	view := newJoinModel(t, newManager(t))
@@ -379,8 +395,6 @@ func TestJoin_TheCodePromptKeepsTheNoticeInPlace(t *testing.T) {
 	assert.Equal(t, browsing, column(), "the notice moved sideways when the code prompt opened")
 }
 
-// framedLine is the line holding needle, inside the frame's side borders, with the
-// blank columns either side of its text counted.
 func framedLine(t *testing.T, out, needle string) (left, right int) {
 	t.Helper()
 	for line := range strings.SplitSeq(out, "\n") {
@@ -399,9 +413,6 @@ func framedLine(t *testing.T, out, needle string) (left, right int) {
 	return 0, 0
 }
 
-// The empty-list notice is wider than the frame at 64 columns. Laid out unwrapped,
-// the centred layout was measured that wide: the footer broke inside "o - Seats" and
-// the title sat right of centre.
 func TestJoin_AnEmptyListKeepsTheLayoutAtTheMinimumSize(t *testing.T) {
 	t.Parallel()
 	view := newJoinModel(t, newManager(t))
@@ -410,13 +421,11 @@ func TestJoin_AnEmptyListKeepsTheLayoutAtTheMinimumSize(t *testing.T) {
 
 	out := tuitest.StripANSI(view.View().Content)
 
-	assert.Contains(t, out, "o - Seats", "the footer broke inside an action:\n%s", out)
+	assert.Contains(t, out, "c enter code · esc back", "the footer broke inside an action:\n%s", out)
 	left, right := framedLine(t, out, "Join Game")
 	assert.InDelta(t, left, right, 1, "the title is off centre:\n%s", out)
 }
 
-// A join error used to be padded to the frame's full width, so the block it joined
-// was as wide as the frame and the filter line, list and prompt jumped to its left edge.
 func TestJoin_AnErrorKeepsTheScreenCentred(t *testing.T) {
 	t.Parallel()
 	for _, size := range []tuitest.Size{{Name: "80x24", Width: 80, Height: 24}, {Name: "100x30", Width: 100, Height: 30}} {
@@ -426,12 +435,12 @@ func TestJoin_AnErrorKeepsTheScreenCentred(t *testing.T) {
 			view.global.Theme = styles.NewTheme(true)
 			view.global.Width, view.global.Height = size.Width, size.Height
 			view.entries = manyTables(3)
-			before, _ := framedLine(t, tuitest.StripANSI(view.View().Content), "game: any")
+			before, _ := framedLine(t, tuitest.StripANSI(view.View().Content), "g game: any")
 
 			view.err = errors.New("invalid lobby code")
 			out := tuitest.StripANSI(view.View().Content)
 
-			after, _ := framedLine(t, out, "game: any")
+			after, _ := framedLine(t, out, "g game: any")
 			assert.Equal(t, before, after, "the filter line moved:\n%s", out)
 			assert.Contains(t, out, "Error: invalid lobby code")
 		})
@@ -449,9 +458,6 @@ func manyTables(n int) []lobby.BrowseEntry {
 	return out
 }
 
-// The browser is a full-screen view, so it has to fit the screen at every size the
-// app claims to support: a fixed ten rows plus their chrome overran a stock 80x24
-// terminal, and the frame handed the overflow to the terminal to wrap.
 func TestJoin_ViewFitsTheTerminal(t *testing.T) {
 	t.Parallel()
 	for _, size := range tuitest.FitSizes {
@@ -460,7 +466,7 @@ func TestJoin_ViewFitsTheTerminal(t *testing.T) {
 			m := newJoinModel(t, newManager(t))
 			m.global.Width, m.global.Height = size.Width, size.Height
 			m.entries = manyTables(30)
-			m.cursor = 25 // deep in the list, so the window has to scroll
+			m.cursor = 25
 
 			out := m.View().Content
 
@@ -472,8 +478,6 @@ func TestJoin_ViewFitsTheTerminal(t *testing.T) {
 	}
 }
 
-// A failed join adds an error line under the list. It has to come out of the list's
-// budget and wrap to the frame, full list or empty, or the frame overflows the terminal.
 func TestJoin_ViewWithAnErrorFitsTheTerminal(t *testing.T) {
 	t.Parallel()
 	for _, size := range tuitest.FitSizes {
@@ -495,8 +499,6 @@ func TestJoin_ViewWithAnErrorFitsTheTerminal(t *testing.T) {
 	}
 }
 
-// Init has to start both the cursor blink and the refresh loop: without the tick the
-// list is a snapshot of whatever was open when the screen opened.
 func TestJoin_InitStartsTheRefreshLoop(t *testing.T) {
 	t.Parallel()
 	view := newJoinModel(t, newManager(t))
@@ -504,8 +506,6 @@ func TestJoin_InitStartsTheRefreshLoop(t *testing.T) {
 	assert.NotNil(t, view.Init())
 }
 
-// The tick is what Update dispatches the refresh on, so it has to produce the message
-// Update actually matches - a plain time.Time would be ignored and the list would freeze.
 func TestJoin_RefreshTickProducesARefreshMsg(t *testing.T) {
 	t.Parallel()
 	view := newJoinModel(t, newManager(t))
@@ -513,9 +513,6 @@ func TestJoin_RefreshTickProducesARefreshMsg(t *testing.T) {
 	assert.Equal(t, refreshMsg{owner: view}, view.refreshTick()())
 }
 
-// Every join screen arms its own tick, and a tick already in flight when the player
-// left lands on whatever screen is up next. esc then f inside the window used to hand
-// the old tick to the new screen, which re-armed it: two refresh chains, then three.
 func TestJoin_AStaleRefreshIsDroppedWithoutRearming(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
@@ -539,8 +536,6 @@ func TestJoin_JoinByCode(t *testing.T) {
 		assert.NoError(t, view.err, "the player typed nothing, which is not an error")
 	})
 
-	// The table may have filled or started while the code was being typed, so the
-	// refusal has to be on screen next to a list that is current again.
 	t.Run("an unknown code says so and re-reads the list", func(t *testing.T) {
 		t.Parallel()
 		m := newManager(t)
@@ -572,8 +567,6 @@ func TestJoin_JoinByCode(t *testing.T) {
 	})
 }
 
-// Enter and space both join the highlighted row; the browser is useless if the row the
-// cursor is on is not the one it acts on.
 func TestJoin_SelectingARowJoinsIt(t *testing.T) {
 	t.Parallel()
 
@@ -595,8 +588,6 @@ func TestJoin_SelectingARowJoinsIt(t *testing.T) {
 	}
 }
 
-// The code prompt is a mode, and every way in and out of it has to work: a player who
-// can open it but not cancel it is stuck on a field with no table in sight.
 func TestJoin_CodeEntryFlow(t *testing.T) {
 	t.Parallel()
 
@@ -605,7 +596,7 @@ func TestJoin_CodeEntryFlow(t *testing.T) {
 		view := newJoinModel(t, newManager(t))
 		pressJoin(t, view, "c")
 		require.True(t, view.writingCode)
-		assert.Contains(t, tuitest.StripANSI(view.View().Content), "press ESC to cancel",
+		assert.Contains(t, tuitest.StripANSI(view.View().Content), "esc cancel",
 			"the prompt says how to get out of it")
 
 		pressJoin(t, view, "a")
@@ -615,7 +606,6 @@ func TestJoin_CodeEntryFlow(t *testing.T) {
 		assert.NoError(t, view.err, "cancelling is not a failed join")
 	})
 
-	// Esc used to leave "> ABC" and its error on screen, and the next c appended to it.
 	t.Run("escape clears the code and its error", func(t *testing.T) {
 		t.Parallel()
 		view := newJoinModel(t, newManager(t))
@@ -665,8 +655,6 @@ func TestJoin_CodeEntryFlow(t *testing.T) {
 	})
 }
 
-// The cursor blink is not a key press, and it has to reach the field it belongs to -
-// otherwise the caret stops moving the moment the prompt opens.
 func TestJoin_NonKeyMessagesReachTheFocusedField(t *testing.T) {
 	t.Parallel()
 	view := newJoinModel(t, newManager(t))
@@ -680,8 +668,6 @@ func TestJoin_NonKeyMessagesReachTheFocusedField(t *testing.T) {
 	assert.True(t, ok, "a focused field still owns the message")
 }
 
-// The status line is the only thing telling the player why the list looks the way it
-// does, so every filter value has to have a name on it.
 func TestJoin_FilterLineNamesEveryFilter(t *testing.T) {
 	t.Parallel()
 
@@ -690,17 +676,16 @@ func TestJoin_FilterLineNamesEveryFilter(t *testing.T) {
 		filter lobby.BrowseFilter
 		want   string
 	}{
-		{name: "the defaults", filter: lobby.BrowseFilter{OnlyWithRoom: true}, want: "game: any   mode: any   showing: with seats"},
-		{name: "ranked only", filter: lobby.BrowseFilter{Mode: lobby.BrowseRanked}, want: "game: any   mode: ranked   showing: all tables"},
-		{name: "casual only", filter: lobby.BrowseFilter{Mode: lobby.BrowseCasual}, want: "game: any   mode: casual   showing: all tables"},
-		{name: "pinned to a game", filter: lobby.BrowseFilter{Slug: "poker"}, want: "game: Poker   mode: any   showing: all tables"},
+		{name: "the defaults", filter: lobby.BrowseFilter{OnlyWithRoom: true}, want: "g game: any · m mode: any · o tables: with seats"},
+		{name: "ranked only", filter: lobby.BrowseFilter{Mode: lobby.BrowseRanked}, want: "g game: any · m mode: ranked · o tables: all"},
+		{name: "casual only", filter: lobby.BrowseFilter{Mode: lobby.BrowseCasual}, want: "g game: any · m mode: casual · o tables: all"},
+		{name: "pinned to a game", filter: lobby.BrowseFilter{Slug: "poker"}, want: "g game: Poker · m mode: any · o tables: all"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			view := newJoinModel(t, newManager(t))
-			// Games on offer are always catalog games, so the catalog holds poker too.
 			view.games = []game.Module{{Name: "Poker", Slug: "poker"}}
 			view.global.Games = view.games
 			view.filter = tt.filter
@@ -710,14 +695,11 @@ func TestJoin_FilterLineNamesEveryFilter(t *testing.T) {
 	}
 }
 
-// The filter stays pinned to a game whose last table went private or started, so the
-// label must not depend on that game still having a table: it used to fall back to
-// the internal slug ("crazy_eights").
 func TestJoin_FilterLineNamesAGameWithNoTablesLeft(t *testing.T) {
 	t.Parallel()
 	view := newJoinModel(t, newManager(t))
 	view.games = nil
 	view.filter = lobby.BrowseFilter{Slug: testGameSlug}
 
-	assert.Equal(t, "game: "+testGameName+"   mode: any   showing: all tables", tuitest.StripANSI(view.filterLine()))
+	assert.Equal(t, "g game: "+testGameName+" · m mode: any · o tables: all", tuitest.StripANSI(view.filterLine()))
 }

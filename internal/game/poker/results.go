@@ -69,7 +69,7 @@ func potResult(extra *State, everyone []*game.Player, pot Pot, winnerIDs []strin
 		if p := playerByID(everyone, id); p != nil {
 			result.Winners = append(result.Winners, p.DisplayName())
 			if result.Hand == "" && len(pot.Eligible) > 1 {
-				result.Hand = classifyHand(slices.Concat(p.Cards, extra.Table)).Rank.String()
+				result.Hand = handName(p, extra.Table)
 			}
 		}
 	}

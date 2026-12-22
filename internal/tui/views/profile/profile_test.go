@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/db"
@@ -43,9 +45,6 @@ func alice() *db.User {
 	}
 }
 
-// The two queries used to share one error field, so a match history that failed
-// threw away a profile that had loaded and the screen said the whole profile was
-// unreadable. The half that loaded is still worth showing.
 func TestUpdate_AFailedHistoryKeepsTheProfile(t *testing.T) {
 	t.Parallel()
 	m := loaded(t, profileLoadedMsg{user: alice(), historyErr: errQuery})
@@ -60,8 +59,6 @@ func TestUpdate_AFailedHistoryKeepsTheProfile(t *testing.T) {
 	assert.NotContains(t, out, "Unable to load profile")
 }
 
-// A profile that could not be read has nothing to draw, so that failure still
-// takes the whole screen.
 func TestUpdate_AFailedProfileIsStillAnErrorScreen(t *testing.T) {
 	t.Parallel()
 	m := loaded(t, profileLoadedMsg{err: errQuery})
@@ -69,22 +66,54 @@ func TestUpdate_AFailedProfileIsStillAnErrorScreen(t *testing.T) {
 	assert.Contains(t, m.renderContent(20), "Unable to load profile")
 }
 
+func assertFarewell(t *testing.T, cmd tea.Cmd, notice string) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		r := router.New(router.GlobalContext{Width: 80, Height: 24})
+		_, pause := r.Update(cmd())
+		require.NotNil(t, pause)
+		assert.Contains(t, tuitest.StripANSI(r.View().Content), notice, "the notice is on screen before the session ends")
+
+		start := time.Now()
+		_, quit := r.Update(pause())
+		assert.GreaterOrEqual(t, time.Since(start), time.Second, "too short a pause to read the notice")
+		require.NotNil(t, quit)
+		assert.IsType(t, tea.QuitMsg{}, quit(), "then the session ends through the normal quit path")
+	})
+}
+
+func TestRenderConfirm_TheAnonymisedNameIsASentence(t *testing.T) {
+	t.Parallel()
+	m := loaded(t, profileLoadedMsg{user: alice()})
+	m.global.Player = lobby.NewPlayer(alice())
+	m.phase = deleteConfirming
+
+	out := tuitest.StripANSI(m.renderConfirm())
+
+	lines := strings.Split(out, "\n")
+	at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "- your past matches stay, shown as") })
+	require.GreaterOrEqual(t, at, 0, out)
+	require.Less(t, at+1, len(lines), out)
+	assert.Equal(t, "  "+db.AnonymisedUsername(alice().ID), strings.TrimRight(lines[at+1], " "), "the name follows its sentence")
+	assert.NotContains(t, out, "kept as")
+}
+
 func TestRenderContent_SaysWhenThereAreNoMatchesRatherThanAnError(t *testing.T) {
 	t.Parallel()
 	m := loaded(t, profileLoadedMsg{user: alice()})
 
 	out := tuitest.StripANSI(m.renderContent(20))
-	assert.Contains(t, out, "No matches for this filter.")
+	assert.Contains(t, out, "No matches yet.", "with every filter at All there is no filter to blame")
+
+	m.resultIdx = 1
+	assert.Contains(t, tuitest.StripANSI(m.renderContent(20)), "No matches for this filter.")
 	assert.NotContains(t, out, "Unable to load match history.")
 }
 
-// gameFilterIndex is where the filter named name sits, or -1.
 func gameFilterIndex(m *model, name string) int {
 	return slices.IndexFunc(m.gameFilters, func(g game.Module) bool { return g.Name == name })
 }
 
-// The filter matches a match by its game's slug, so a game renamed since the match was
-// played is still found under its current name.
 func TestFilteredHistory_MatchesARenamedGameBySlug(t *testing.T) {
 	t.Parallel()
 	history := []db.MatchParticipant{
@@ -133,9 +162,6 @@ func TestRenderContent_FilterDoesNotResizeLayout(t *testing.T) {
 		"cycling game/result filters must not change the profile width")
 }
 
-// The profile is a full-screen view, so it has to fit the screen at every size the
-// app claims to support - a view taller than the terminal is handed to the terminal
-// to wrap, and one wrapped row shifts every row under it.
 func TestView_FitsTheTerminal(t *testing.T) {
 	t.Parallel()
 
@@ -157,16 +183,12 @@ func TestView_FitsTheTerminal(t *testing.T) {
 			t.Parallel()
 			global := router.GlobalContext{
 				Theme: styles.NewTheme(true), Width: size.Width, Height: size.Height,
-				// The delete confirmation names the account it would anonymise, so the
-				// widest id is what the line has to fit.
 				Player: lobby.NewPlayer(&db.User{ID: testutil.UID(99), Username: "alice"}),
 			}
 			updated, _ := New(global).Update(profileLoadedMsg{user: user, history: history})
 			m, ok := updated.(*model)
 			require.True(t, ok)
 
-			// Every state the screen can be in, not only the table: the erasure
-			// confirmation is the tallest of them and would be the one to overflow.
 			states := map[string]*model{"tables": m}
 			refused := *m
 			refused.notice = "Leave your table before deleting your account."
@@ -194,7 +216,6 @@ func TestView_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-// fakeUsers stands in for the repository's profile queries.
 type fakeUsers struct {
 	profile       func(ctx context.Context, userID uuid.UUID) (*db.User, error)
 	history       func(ctx context.Context, userID uuid.UUID, limit int) ([]db.MatchParticipant, error)
@@ -241,8 +262,6 @@ func TestLoadProfile(t *testing.T) {
 		assert.NoError(t, msg.historyErr)
 	})
 
-	// There is nothing to show a player whose profile row could not be read, so the
-	// history query is not worth issuing - and its result would have nowhere to go.
 	t.Run("a failed profile short-circuits the history query", func(t *testing.T) {
 		t.Parallel()
 		repo := fakeUsers{
@@ -260,7 +279,6 @@ func TestLoadProfile(t *testing.T) {
 		assert.Nil(t, msg.user)
 	})
 
-	// The two failures stay apart: a profile that loaded is still worth showing.
 	t.Run("a failed history keeps the profile", func(t *testing.T) {
 		t.Parallel()
 		repo := fakeUsers{
@@ -282,8 +300,6 @@ func TestLoadProfile(t *testing.T) {
 func TestInit(t *testing.T) {
 	t.Parallel()
 
-	// The view is constructed before auth has resolved on some paths; querying for
-	// user zero would be a round trip that can only come back empty.
 	t.Run("no user yet means no query", func(t *testing.T) {
 		t.Parallel()
 		assert.Nil(t, New(router.GlobalContext{}).Init())
@@ -310,7 +326,6 @@ func TestInit(t *testing.T) {
 	})
 }
 
-// The filter keys cycle and wrap; the layout is fixed-width precisely so they can.
 func TestUpdate_CyclesFilters(t *testing.T) {
 	t.Parallel()
 
@@ -356,8 +371,6 @@ func TestUpdate_KeysTheViewDoesNotOwn(t *testing.T) {
 		assert.Zero(t, next.(*model).gameFilterIdx)
 	})
 
-	// A resize has to land on the view's own copy of the context, or the profile
-	// keeps rendering at the size it was built with.
 	t.Run("a resize updates this view's context", func(t *testing.T) {
 		t.Parallel()
 		m := loaded(t, profileLoadedMsg{user: alice()})
@@ -370,8 +383,6 @@ func TestUpdate_KeysTheViewDoesNotOwn(t *testing.T) {
 	})
 }
 
-// A truncated table has to spend a row on saying so rather than appending one past
-// its budget: an extra line here pushes the whole frame past the terminal.
 func TestRankingRows_TruncatesInsideItsBudget(t *testing.T) {
 	t.Parallel()
 
@@ -397,7 +408,6 @@ func TestRankingRows_TruncatesInsideItsBudget(t *testing.T) {
 		assert.Contains(t, tuitest.StripANSI(rows[1]), "Poker")
 	})
 
-	// A player who has never played still gets a table, not a bare header.
 	t.Run("nothing to show says so", func(t *testing.T) {
 		t.Parallel()
 		empty := loaded(t, profileLoadedMsg{user: &db.User{Username: "newbie"}})
@@ -433,6 +443,7 @@ func TestFilteredHistory(t *testing.T) {
 		{Placement: 1, Match: db.Match{Game: db.Game{Slug: "uno", Name: "Uno"}, Ranked: true}},
 		{Placement: 2, Match: db.Match{Game: db.Game{Slug: "uno", Name: "Uno"}, Ranked: true}},
 		{Placement: 4, Match: db.Match{Game: db.Game{Slug: "poker", Name: "Poker"}}},
+		{Placement: db.Unplaced, Match: db.Match{Game: db.Game{Slug: "hearts", Name: "Hearts"}, Ranked: true}},
 	}
 
 	tests := []struct {
@@ -441,14 +452,15 @@ func TestFilteredHistory(t *testing.T) {
 		result string
 		want   int
 	}{
-		{name: "no filters keeps everything", game: filterAllGames, result: filterAllResults, want: 3},
+		{name: "no filters keeps everything", game: filterAllGames, result: filterAllResults, want: 4},
 		{name: "wins only", game: filterAllGames, result: filterWins, want: 1},
-		// A loss is everything that is not first place, including a fourth-place
-		// finish - not only second.
 		{name: "losses only", game: filterAllGames, result: filterLosses, want: 2},
 		{name: "one game", game: "Uno", result: filterAllResults, want: 2},
 		{name: "both filters at once", game: "Uno", result: filterLosses, want: 1},
-		{name: "a game never played", game: "Hearts", result: filterAllResults, want: 0},
+		{name: "an interrupted match is listed", game: "Hearts", result: filterAllResults, want: 1},
+		{name: "an interrupted match is not a win", game: "Hearts", result: filterWins, want: 0},
+		{name: "an interrupted match is not a loss", game: "Hearts", result: filterLosses, want: 0},
+		{name: "a game never played", game: "Gin Rummy", result: filterAllResults, want: 0},
 	}
 
 	for _, tt := range tests {
@@ -465,8 +477,6 @@ func TestFilteredHistory(t *testing.T) {
 	}
 }
 
-// An unranked match moved no Elo, so printing "Elo +0" for it would read as a
-// ranked draw rather than as a game that never counted.
 func TestResultPlain(t *testing.T) {
 	t.Parallel()
 
@@ -489,15 +499,13 @@ func TestResultPlain(t *testing.T) {
 	}
 }
 
-// Every placement reads as an ordinal: a 4-seat match always has a 4th place, and
-// 11-13 take "th" whatever their last digit. It still has to fit the fixed cell.
 func TestPlacementPlain(t *testing.T) {
 	t.Parallel()
 
 	for placement, want := range map[int]string{
 		1: "1st place", 2: "2nd place", 3: "3rd place", 4: "4th place", 10: "10th place",
 		11: "11th place", 12: "12th place", 13: "13th place", 21: "21st place", 22: "22nd place",
-		23: "23rd place",
+		23: "23rd place", db.Unplaced: "unfinished",
 	} {
 		assert.Equal(t, want, placementPlain(placement))
 		assert.LessOrEqual(t, len(want), colPlace, "the placement cell is fixed-width")
@@ -516,8 +524,6 @@ func typeWord(t *testing.T, m *model, word string) *model {
 	return m
 }
 
-// deletingModel is a profile sitting on a loaded account, with a repository whose
-// DeleteAccount reports err.
 func deletingModel(t *testing.T, err error) (*model, *int) {
 	t.Helper()
 	calls := 0
@@ -536,9 +542,6 @@ func deletingModel(t *testing.T, err error) (*model, *int) {
 	return m, &calls
 }
 
-// Erasure is irreversible, so it takes a deliberate word rather than a keystroke: x
-// opens the confirmation, only the exact word arms it, and only then does the account
-// go and the session end.
 func TestUpdate_DeleteAccountFlow(t *testing.T) {
 	t.Parallel()
 
@@ -561,8 +564,6 @@ func TestUpdate_DeleteAccountFlow(t *testing.T) {
 		assert.Zero(t, *calls)
 	})
 
-	// While the confirmation is open the filter keys are letters of the word, not
-	// filters - "DELETE" contains E, and a modal that leaked keys would cycle them.
 	t.Run("the confirmation swallows the view's other keys", func(t *testing.T) {
 		t.Parallel()
 		m, _ := deletingModel(t, nil)
@@ -626,12 +627,10 @@ func TestUpdate_DeleteAccountFlow(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, deleteDone, m.phase)
 		require.NotNil(t, quit)
-		assert.IsType(t, tea.QuitMsg{}, quit(), "the session ends through the normal quit path")
 		assert.Contains(t, tuitest.StripANSI(m.renderContent(20)), "deleted")
+		assertFarewell(t, quit, "Your account has been deleted. Goodbye.")
 	})
 
-	// A failed delete leaves the player where they were, told so, rather than quitting
-	// the session on a deletion that did not happen.
 	t.Run("a failed delete keeps the session", func(t *testing.T) {
 		t.Parallel()
 		m, _ := deletingModel(t, errQuery)
@@ -650,8 +649,6 @@ func TestUpdate_DeleteAccountFlow(t *testing.T) {
 		assert.Empty(t, m.typed, "the word is retyped rather than resubmitted by accident")
 	})
 
-	// Once the delete is issued the player cannot back out of it, navigate away and
-	// keep playing on an account that is being erased, or issue it a second time.
 	t.Run("the running delete swallows every key until it answers", func(t *testing.T) {
 		t.Parallel()
 		m, calls := deletingModel(t, nil)
@@ -692,8 +689,6 @@ func TestUpdate_DeleteAccountFlow(t *testing.T) {
 	})
 }
 
-// Closing the terminal right after enter is the natural last move. The erasure was
-// requested, so it has to finish rather than roll back with the session.
 func TestDeleteAccount_OutlivesTheSession(t *testing.T) {
 	t.Parallel()
 
@@ -714,8 +709,6 @@ func TestDeleteAccount_OutlivesTheSession(t *testing.T) {
 	assert.NoError(t, seen)
 }
 
-// A seat is live state the lobby and engine hold under this player ID; erasing the
-// account under it would rename a player mid-hand.
 func TestUpdate_DeleteRefusedWhileSeated(t *testing.T) {
 	t.Parallel()
 
@@ -736,22 +729,17 @@ func TestUpdate_DeleteRefusedWhileSeated(t *testing.T) {
 	assert.Contains(t, out, "Leave your table")
 	assert.Contains(t, out, "Profile for: alice", "the refusal is a line, not a screen")
 
-	// The refusal clears on the next key, so it cannot outlive the seat it describes.
 	after, _ := m.Update(tuitest.Key("g"))
 	assert.Empty(t, after.(*model).notice)
 }
 
-// The footer advertises the key, so the key has to be there - and a footer entry
-// nothing binds is a shortcut that silently does nothing.
 func TestView_AdvertisesTheDeleteKey(t *testing.T) {
 	t.Parallel()
 	m, _ := deletingModel(t, nil)
 
-	assert.Contains(t, tuitest.StripANSI(m.View().Content), "x - Delete account")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "x delete account")
 }
 
-// While the confirmation owns the keyboard every letter is typed into it, so a footer
-// still offering n, f, p, t, g, r and x advertised keys that spelled "> nft" instead.
 func TestView_TheConfirmationFooterOffersOnlyItsOwnKeys(t *testing.T) {
 	t.Parallel()
 	m, _ := deletingModel(t, nil)
@@ -759,26 +747,20 @@ func TestView_TheConfirmationFooterOffersOnlyItsOwnKeys(t *testing.T) {
 
 	out := tuitest.StripANSI(m.View().Content)
 
-	for _, swallowed := range []string{"g - Game", "r - Result", "x - Delete account",
-		"n - New Game", "f - Join Game", "p - Profile", "t - Leaderboard"} {
+	for _, swallowed := range []string{"g game", "r result", "x delete account", "esc back"} {
 		assert.NotContains(t, out, swallowed, "the prompt takes this key as text")
 	}
-	assert.Contains(t, out, "enter - Delete")
-	assert.Contains(t, out, "esc - Cancel")
-	assert.Contains(t, out, "ctrl+c - Quit")
+	assert.Contains(t, out, "enter delete · esc cancel")
 
 	for _, phase := range []deletePhase{deleteRunning, deleteDone} {
 		m.phase = phase
 		out = tuitest.StripANSI(m.View().Content)
-		assert.NotContains(t, out, "n - New Game", "no key but quit does anything once the erasure runs")
-		assert.NotContains(t, out, "esc - Cancel", "it cannot be backed out of")
-		assert.Contains(t, out, "ctrl+c - Quit")
+		assert.NotContains(t, out, "g game", "no key but quit does anything once the erasure runs")
+		assert.NotContains(t, out, "esc", "it cannot be backed out of")
+		assert.Contains(t, out, "ctrl+c quit")
 	}
 }
 
-// At the declared minimum the full warning is taller than the rows the frame has, and
-// the layout clips rather than shrinking - so what disappears is the bottom, which is
-// the line the player has to type into. The short form says the same things in four.
 func TestRenderConfirm_KeepsThePromptAtTheMinimumSize(t *testing.T) {
 	t.Parallel()
 
@@ -793,13 +775,11 @@ func TestRenderConfirm_KeepsThePromptAtTheMinimumSize(t *testing.T) {
 	out := tuitest.StripANSI(m.View().Content)
 
 	assert.Contains(t, out, deleteConfirmWord, "the word to type must be on screen")
-	assert.Contains(t, out, "esc to cancel", "so must the way out")
+	assert.Contains(t, out, "esc cancel", "so must the way out")
 	assert.Contains(t, out, "> ", "and the line being typed into")
 	assert.Contains(t, out, db.AnonymisedUsername(testutil.UID(99)), "and the name that replaces theirs")
 }
 
-// A narrow but tall terminal cannot hold the two tables side by side, and has the
-// height to stack both rather than dropping the rankings.
 func TestRenderContent_StacksBothTablesOnANarrowTallTerminal(t *testing.T) {
 	t.Parallel()
 	m := loaded(t, profileLoadedMsg{user: alice()})
@@ -821,7 +801,6 @@ func TestView_SaysItIsLoadingUntilTheProfileArrives(t *testing.T) {
 	assert.Contains(t, m.View().Content, "Loading profile...")
 }
 
-// A session whose user is not known yet has no account to erase.
 func TestUpdate_DeleteNeedsASignedInUser(t *testing.T) {
 	t.Parallel()
 	m := loaded(t, profileLoadedMsg{user: alice()})

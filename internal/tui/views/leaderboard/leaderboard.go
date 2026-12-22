@@ -18,22 +18,12 @@ import (
 )
 
 const (
-	// maxRowsPerPage is the most ranks one page ever shows. rowsPerPage shrinks it to
-	// what the terminal can actually hold - drawing twenty rows into an 80x24 screen
-	// overflowed it by fourteen lines, and TooSmall reported the terminal as fine.
 	maxRowsPerPage = 20
 	minRowsPerPage = 3
-	// fullChrome is what renderRankings spends on non-row lines: a leading blank, the
-	// heading and its bottom margin, the table's titles and rule, and the pager.
-	// compactChrome drops the blank and the margin, which is the difference between
-	// fitting and not at the declared 64x20 minimum.
-	fullChrome    = 6
-	compactChrome = 4
+	fullChrome     = 6
+	compactChrome  = 4
 
-	// screenTitle has to be the same string RenderScreen is given: the header it
-	// builds from it is part of the height budget rowsPerPage reads.
-	screenTitle = "Leaderboard"
-	// maxLeaderboardPlayers is the hardest cap on how far pagination can go.
+	screenTitle           = "Leaderboard"
 	maxLeaderboardPlayers = 200
 
 	minPlayerWidth = 10
@@ -42,9 +32,10 @@ const (
 	colRank = 5
 	colGame = 15
 	colElo  = 5
+
+	fixedColumnsWidth = colRank + colGame + colElo + 3*len(" | ")
 )
 
-// filterAll is the empty BestPlayers slug: every ranking across every game.
 const filterAll = "All"
 
 type boardFilter struct {
@@ -60,34 +51,25 @@ type model struct {
 	filterIndex int
 	page        int
 	loading     bool
-	// exhausted means the last fetch returned everything the repository has (or
-	// we already hold maxLeaderboardPlayers), so paging further must not re-query.
-	exhausted bool
+	querying    bool
+	exhausted   bool
 }
 
-// New builds the board with one filter per game on offer, in menu order.
 func New(global router.GlobalContext) tea.Model {
 	filters := make([]boardFilter, 1, 1+len(global.Games))
 	filters[0] = boardFilter{label: filterAll}
 	for _, mod := range global.Games {
 		filters = append(filters, boardFilter{label: mod.Name, slug: mod.Slug})
 	}
-	// Init always loads, so the board starts loading rather than reading an unset
-	// slice as "not loaded": a repository may answer an empty board with nil.
 	return &model{global: global, filters: filters, loading: true}
 }
 
-// loadedMsg carries the filter it was fetched for as well as the page. Pressing the
-// filter key twice quickly issues two queries, and the slower one can land last: without
-// the identity its rows would be painted under the newer filter's heading.
 type loadedMsg struct {
 	rankings []db.Ranking
 	err      error
 	gameSlug string
 	wantPage int
-	// limit is what was asked for: judging the answer against anything else is how a
-	// filter change that asked for a screenful read five rows as the end of the feed.
-	limit int
+	limit    int
 }
 
 func (m *model) gameFilter() string {
@@ -98,16 +80,11 @@ func (m *model) filterLabel() string {
 	return m.filters[m.filterIndex].label
 }
 
-// rowsPerPage is how many ranks fit between the header and the footer right now.
-// Paging and rendering both read it, so a page always holds exactly what is drawn.
 func (m *model) rowsPerPage() int {
 	rows, _ := m.pageLayout()
 	return rows
 }
 
-// pageLayout splits the content budget between the rows and the chrome around them.
-// The optional spacing goes first: at 64x20 the full chrome costs as many lines as
-// the whole content area, so keeping it would leave no room for a single rank.
 func (m *model) pageLayout() (rows int, compact bool) {
 	budget := views.ScreenContentHeight(m.global, screenTitle, m.actions())
 	chrome := fullChrome
@@ -126,14 +103,10 @@ func (m *model) pageCount() int {
 }
 
 func (m *model) needsFetch(page int) int {
-	// A short last page still covers that page index; only ask for more when the
-	// cursor would land past what we already hold.
 	rows := m.rowsPerPage()
 	if page*rows < len(m.rankings) || m.exhausted {
 		return 0
 	}
-	// Never fetch fewer than a full page's worth: on a short terminal that would walk
-	// the repository three rows at a time.
 	need := min(max((page+1)*rows, maxRowsPerPage), maxLeaderboardPlayers)
 	if need <= len(m.rankings) {
 		return 0
@@ -141,22 +114,30 @@ func (m *model) needsFetch(page int) int {
 	return need
 }
 
-// load fetches limit rankings for the current filter. Everything the query needs is
-// read here, on the update goroutine, rather than off m inside the command.
+// The command runs off the update goroutine, so everything it needs is read off m here.
 func (m *model) load(limit, wantPage int) tea.Cmd {
+	if m.querying {
+		return nil
+	}
+	m.querying = true
 	gameSlug := m.gameFilter()
 	reqCtx, users := m.global.RequestContext(), m.global.Leaderboard
-	return func() tea.Msg {
+	return m.global.Load(func() tea.Msg {
 		ctx, cancel := context.WithTimeout(reqCtx, views.RequestTimeout)
 		defer cancel()
 		rankings, err := users.BestPlayers(ctx, gameSlug, limit)
 		return loadedMsg{rankings: rankings, err: err, gameSlug: gameSlug, wantPage: wantPage, limit: limit}
+	})
+}
+
+func (m *model) loadCurrentFilterIfWaiting() tea.Cmd {
+	if !m.loading {
+		return nil
 	}
+	return m.load(maxRowsPerPage, 0)
 }
 
 func (m *model) Init() tea.Cmd {
-	// The first WindowSizeMsg has not arrived yet, so ask for a full page: it covers
-	// any terminal, and rowsPerPage decides how much of it is drawn.
 	return m.load(maxRowsPerPage, 0)
 }
 
@@ -177,6 +158,9 @@ func (m *model) goPage(delta int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if need := m.needsFetch(next); need > 0 {
+		if m.querying {
+			return m, nil
+		}
 		m.loading = true
 		cmd := m.load(need, next)
 		return m, cmd
@@ -194,40 +178,50 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg := msg.(type) {
 	case loadedMsg:
-		if msg.gameSlug != m.gameFilter() {
-			// A response for a filter the player has already cycled past.
-			return m, nil
-		}
-		m.loading = false
-		m.rankings = msg.rankings
-		m.err = msg.err
-		if msg.err != nil {
-			slog.ErrorContext(m.global.RequestContext(), "database error while fetching leaderboard", "error", msg.err)
-			return m, nil
-		}
-		// Fewer rows than the request (or the hard cap) means there is nothing left to page into.
-		m.exhausted = len(msg.rankings) < msg.limit || len(msg.rankings) >= maxLeaderboardPlayers
-		m.page = min(msg.wantPage, max(m.pageCount()-1, 0))
+		cmd := m.applyLoaded(msg)
+		return m, cmd
 	case tea.KeyPressMsg:
-		switch msg.String() {
-		case "g", "right", "l":
-			return m.cycleFilter(1)
-		case "left", "h":
-			return m.cycleFilter(-1)
-		case "down", "j", "pgdown":
-			return m.goPage(1)
-		case "up", "k", "pgup":
-			return m.goPage(-1)
-		}
-		if cmd, ok := views.NavigateOn(msg.String()); ok {
-			return m, cmd
-		}
+		return m.handleKey(msg.String())
 	}
 	return m, nil
 }
 
-func (m *model) actions() []string {
-	return []string{"g/←/→ - Filter: " + m.filterLabel(), "↑/↓ - Page"}
+func (m *model) applyLoaded(msg loadedMsg) tea.Cmd {
+	m.querying = false
+	if answersAFilterAlreadyCycledPast := msg.gameSlug != m.gameFilter(); answersAFilterAlreadyCycledPast {
+		return m.loadCurrentFilterIfWaiting()
+	}
+	m.loading = false
+	m.rankings = msg.rankings
+	m.err = msg.err
+	if msg.err != nil {
+		slog.ErrorContext(m.global.RequestContext(), "database error while fetching leaderboard", "error", msg.err)
+		return nil
+	}
+	m.exhausted = len(msg.rankings) < msg.limit || len(msg.rankings) >= maxLeaderboardPlayers
+	m.page = min(msg.wantPage, max(m.pageCount()-1, 0))
+	return nil
+}
+
+func (m *model) handleKey(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "g", components.KeyRight, "l":
+		return m.cycleFilter(1)
+	case components.KeyLeft, "h":
+		return m.cycleFilter(-1)
+	case components.KeyDown, "j", components.KeyPageDown:
+		return m.goPage(1)
+	case components.KeyUp, "k", components.KeyPageUp:
+		return m.goPage(-1)
+	}
+	cmd, _ := views.NavigateOn(key)
+	return m, cmd
+}
+
+var boardHints = []styles.Hint{{Key: "←/→", Label: "game"}, {Key: "↑/↓", Label: "page"}}
+
+func (m *model) actions() []styles.Hint {
+	return boardHints
 }
 
 func (m *model) View() tea.View {
@@ -260,16 +254,14 @@ func (m *model) renderEmpty() string {
 	return fmt.Sprintf("No rankings for %s yet.", m.filterLabel())
 }
 
-// table is the fixed-cell board. The player column is the only one that flexes, and
-// only with the terminal: the rest stay put so paging cannot shift the columns.
 func (m *model) table(contentWidth, rows int) components.Table {
-	playerWidth := min(max(contentWidth-(colRank+colGame+colElo+9), minPlayerWidth), maxPlayerWidth)
+	playerWidth := min(max(contentWidth-fixedColumnsWidth, minPlayerWidth), maxPlayerWidth)
 	return components.Table{
 		Cols: []components.Column{
-			{Title: "Rank", Width: colRank},
+			{Title: "Rank", Width: colRank, Right: true},
 			{Title: "Player", Width: playerWidth},
 			{Title: "Game", Width: colGame},
-			{Title: "Elo", Width: colElo},
+			{Title: "Elo", Width: colElo, Right: true},
 		},
 		PadTo: rows,
 	}
@@ -286,33 +278,31 @@ func (m *model) renderRankings(contentWidth int) string {
 		cells = append(cells, m.renderPlayerRow(tbl, i, m.rankings[i]))
 	}
 
-	table := tbl.Render(m.global.Palette(), cells)
-	headingStyle := m.global.Palette().Title.Bold(true)
-	if !compact {
-		headingStyle = headingStyle.MarginBottom(1)
-	}
-	heading := headingStyle.Render("Filter: " + m.filterLabel())
-	pager := m.global.Palette().Dim.Render(fmt.Sprintf("page %d/%d  ranks %d-%d of %d",
-		m.page+1, m.pageCount(), start+1, end, len(m.rankings)))
-	if m.loading {
-		pager = m.global.Palette().Dim.Render("loading…")
-	}
+	theme := m.global.Palette()
+	heading := theme.Title.Bold(true).Render("Game: " + m.filterLabel())
+	table, pager := tbl.Render(theme, cells), theme.Dim.Render(m.pagerLine(start, end))
 	if compact {
 		return styles.JoinVertical(lg.Center, heading, table, pager)
 	}
-	return styles.JoinVertical(lg.Center, "", heading, table, pager)
+	return styles.JoinVertical(lg.Center, "", heading, "", table, pager)
 }
 
-// renderPlayerRow highlights the viewer's own row, so a player can find themselves.
+func (m *model) pagerLine(start, end int) string {
+	if m.loading {
+		return "loading…"
+	}
+	return fmt.Sprintf("page %d/%d  ranks %d-%d of %d", m.page+1, m.pageCount(), start+1, end, len(m.rankings))
+}
+
 func (m *model) renderPlayerRow(tbl components.Table, index int, r db.Ranking) string {
 	userStr := styles.PadTruncate(r.User.Username, tbl.Cols[1].Width)
 	if p := m.global.Player; p != nil && r.User.ID == p.UserID {
 		userStr = m.global.Palette().PlayerItemSelected.Bold(true).Render(userStr)
 	}
 	return tbl.Row(
-		styles.PadTruncate(strconv.Itoa(index+1), colRank),
+		tbl.Cols[0].Fit(strconv.Itoa(index+1)),
 		userStr,
 		styles.PadTruncate(r.Game.Name, colGame),
-		styles.PadTruncate(strconv.FormatUint(uint64(r.Elo), 10), colElo),
+		tbl.Cols[3].Fit(strconv.FormatUint(uint64(r.Elo), 10)),
 	)
 }

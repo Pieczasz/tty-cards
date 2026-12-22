@@ -2,7 +2,6 @@ package views_test
 
 import (
 	"image/color"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,27 +22,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The footer advertises a set of shortcuts and GlobalRoute resolves them. Nothing
-// tied the two together, so a key could be shown to players and silently do nothing.
-func TestGlobalActionsAllRoute(t *testing.T) {
+func TestHomeHintsAllRoute(t *testing.T) {
 	t.Parallel()
 
-	for _, action := range views.GlobalFooter {
-		key, _, found := strings.Cut(action, " - ")
-		require.True(t, found, "footer entry %q must read '<key> - <label>'", action)
-		key = strings.TrimSpace(key)
-
-		t.Run(key, func(t *testing.T) {
+	for _, hint := range views.HomeHints {
+		t.Run(hint.Key, func(t *testing.T) {
 			t.Parallel()
-			if key == "ctrl+c" {
-				// Quit is handled by HandleCommonMsg, not by the route table.
-				handled, cmd := views.HandleCommonMsg(tuitest.Key("ctrl+c"), &router.GlobalContext{})
-				assert.True(t, handled, "ctrl+c must be handled")
-				assert.NotNil(t, cmd, "ctrl+c must produce the quit command")
+			if hint.Key == "q" {
 				return
 			}
-			route, ok := views.GlobalRoute(key)
-			assert.True(t, ok, "footer offers %q but no route resolves it", key)
+			route, ok := views.GlobalRoute(hint.Key)
+			assert.True(t, ok, "home offers %q but no route resolves it", hint.Key)
 			assert.NotEmpty(t, route)
 		})
 	}
@@ -86,8 +75,6 @@ func TestNavigateOn(t *testing.T) {
 	}
 }
 
-// esc and q are deliberately absent from the shared table: the lobby view uses esc
-// for its leave confirmation, so only NavigateOn may treat them as "back".
 func TestGlobalRouteExcludesBackKeys(t *testing.T) {
 	t.Parallel()
 
@@ -97,9 +84,6 @@ func TestGlobalRouteExcludesBackKeys(t *testing.T) {
 	}
 }
 
-// A view builds its seat key from the session player. A nil player is the pre-auth
-// window every view is constructed in, and returning a zero-value ID there would
-// seat "0" at the table.
 func TestSessionPlayerID(t *testing.T) {
 	t.Parallel()
 
@@ -109,8 +93,6 @@ func TestSessionPlayerID(t *testing.T) {
 			"an empty ID is what a caller can test; a formatted zero is not")
 	})
 
-	// The ID has to be the same spelling the engine seats the player under, or a
-	// subscription keyed on it silently never fires.
 	t.Run("a signed-in player", func(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{Player: lobby.NewPlayer(&db.User{ID: testutil.UID(7), Username: "alice"})}
@@ -118,9 +100,6 @@ func TestSessionPlayerID(t *testing.T) {
 	})
 }
 
-// ListenOn must never block on a stream that is finished or was never started:
-// bubbletea runs the command on its own goroutine, and one that never returns is
-// a goroutine parked for the life of the session.
 func TestListenOn(t *testing.T) {
 	t.Parallel()
 
@@ -162,8 +141,6 @@ func TestListenOn(t *testing.T) {
 func TestHandleCommonMsg(t *testing.T) {
 	t.Parallel()
 
-	// A resize has to land on the view's own copy of the context, not just the
-	// router's: the view renders from its copy and would keep the stale size.
 	t.Run("a resize updates the view's context", func(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{Width: 10, Height: 5}
@@ -176,8 +153,6 @@ func TestHandleCommonMsg(t *testing.T) {
 		assert.Equal(t, 50, g.Height)
 	})
 
-	// Same reason: a theme switch mid-session must reach the screen already on
-	// display, not only the views built after it.
 	t.Run("a background change swaps the theme in place", func(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{Theme: styles.NewTheme(true)}
@@ -194,8 +169,6 @@ func TestHandleCommonMsg(t *testing.T) {
 		assert.True(t, g.Palette().Dark)
 	})
 
-	// The view on screen holds its own context too, and it seats, browses and leaves
-	// as GlobalContext.Player: a reseat it did not take would act with the login's ratings.
 	t.Run("a reseated player replaces the session's", func(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{Player: lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"})}
@@ -219,7 +192,6 @@ func TestHandleCommonMsg(t *testing.T) {
 		assert.IsType(t, tea.QuitMsg{}, cmd())
 	})
 
-	// Every other key has to fall through, or no view could bind a key of its own.
 	t.Run("any other key is left to the view", func(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{}
@@ -227,7 +199,6 @@ func TestHandleCommonMsg(t *testing.T) {
 		for _, key := range []tea.KeyPressMsg{
 			tuitest.Key("g"),
 			tuitest.Key("enter"),
-			// A bare c, without the ctrl modifier.
 			{Code: 'c'},
 		} {
 			handled, cmd := views.HandleCommonMsg(key, &g)
@@ -247,9 +218,6 @@ func TestHandleCommonMsg(t *testing.T) {
 	})
 }
 
-// ScreenContentHeight is the budget a view pages by and RenderScreen is what draws
-// it. They are two derivations of the same number, and the moment they disagree the
-// view either overflows the terminal or leaves a gap it could have filled.
 func TestRenderScreen_AgreesWithScreenContentHeight(t *testing.T) {
 	t.Parallel()
 
@@ -265,7 +233,7 @@ func TestRenderScreen_AgreesWithScreenContentHeight(t *testing.T) {
 		t.Run(size.name, func(t *testing.T) {
 			t.Parallel()
 			g := router.GlobalContext{Theme: styles.NewTheme(true), Width: size.w, Height: size.h}
-			actions := []string{"g - Filter", "↑/↓ - Page"}
+			actions := []styles.Hint{{Key: "g", Label: "filter"}, {Key: "↑/↓", Label: "page"}}
 
 			budget := views.ScreenContentHeight(g, "Leaderboard", actions)
 			require.Positive(t, budget, "a supported size must leave room for content")
@@ -284,55 +252,42 @@ func TestRenderScreen_AgreesWithScreenContentHeight(t *testing.T) {
 	}
 }
 
-// The global footer is one slice shared by every session. Appending the local
-// actions onto it would write into the array the other sessions are reading, so
-// the footer is built with slices.Concat - this is what notices if that regresses.
-func TestRenderScreen_LeavesGlobalActionsAlone(t *testing.T) {
+func TestRenderScreen_LeavesTheCallersHintsAlone(t *testing.T) {
 	t.Parallel()
 
-	before := slices.Clone(views.GlobalFooter)
 	g := router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 30}
+	backing := make([]styles.Hint, 3)
+	local := backing[:2:3]
+	local[0], local[1] = styles.Hint{Key: "g", Label: "game"}, styles.Hint{Key: "r", Label: "result"}
 
-	views.RenderScreen(g, "Profile", []string{"g - Game", "r - Result"}, func(int) string { return "" })
-	views.ScreenContentHeight(g, "Profile", []string{"x - One", "y - Two", "z - Three"})
+	views.RenderScreen(g, "Profile", local, func(int) string { return "" })
+	views.ScreenContentHeight(g, "Profile", local)
 
-	assert.Equal(t, before, views.GlobalFooter, "the shared footer list must not be written through")
-	assert.Len(t, views.GlobalFooter, len(before))
+	assert.Equal(t, styles.Hint{}, backing[2], "the back hint must not be written into the caller's array")
 }
 
-// The local actions come first so a view's own keys read before the global ones.
-func TestRenderScreen_ShowsLocalAndGlobalActions(t *testing.T) {
+func TestRenderScreen_ShowsLocalActionsAndTheWayBack(t *testing.T) {
 	t.Parallel()
 
 	g := router.GlobalContext{Theme: styles.NewTheme(true), Width: 120, Height: 50}
-	out := views.RenderScreen(g, "Profile", []string{"g - Game"}, func(int) string { return "body" })
+	out := tuitest.StripANSI(views.RenderScreen(g, "Profile", []styles.Hint{{Key: "g", Label: "game"}},
+		func(int) string { return "body" }))
 
-	assert.Contains(t, out, "g - Game")
+	assert.Contains(t, out, "g game · esc back")
 	assert.Contains(t, out, "body")
-	for _, action := range views.GlobalFooter {
-		assert.Contains(t, out, action, "the footer must still advertise %q", action)
-	}
+	assert.NotContains(t, out, "n new game", "the destinations live on the home screen")
 }
 
-// RenderCenteredLayout is what places the framed box on the screen. A zero size is
-// the window every session opens in, before the first WindowSizeMsg arrives.
-// A seated player's menus all lead back to their table, so their screen offers the
-// view's own keys and quit, and none of the global shortcuts.
-func TestRenderSeatedScreen_OffersOnlyLocalActionsAndQuit(t *testing.T) {
+func TestRenderSeatedScreen_OffersOnlyItsOwnHints(t *testing.T) {
 	t.Parallel()
 
 	g := router.GlobalContext{Theme: styles.NewTheme(true), Width: 120, Height: 50}
-	out := views.RenderSeatedScreen(g, "Lobby", []string{"r - Ready"}, func(int) string { return "body" })
+	out := tuitest.StripANSI(views.RenderSeatedScreen(g, "Lobby", []styles.Hint{{Key: "r", Label: "ready"}},
+		func(int) string { return "body" }))
 
-	assert.Contains(t, out, "r - Ready")
-	assert.Contains(t, out, "body")
-	for _, action := range views.GlobalFooter {
-		if action == "ctrl+c - Quit" {
-			assert.Contains(t, out, action)
-			continue
-		}
-		assert.NotContains(t, out, action)
-	}
+	assert.Contains(t, out, "r ready")
+	assert.NotContains(t, out, "esc back")
+	assert.NotContains(t, out, "n new game")
 }
 
 func TestRenderCenteredLayout(t *testing.T) {

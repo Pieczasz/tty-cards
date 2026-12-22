@@ -46,9 +46,6 @@ func TestMatch_ScoresCarryIntoNextHand(t *testing.T) {
 	assert.Equal(t, PhaseAwaitingDraw, extra.Phase)
 }
 
-// Two players who only ever take the upcard never touch the stock, so the ordinary
-// wall is unreachable. Before TakenUpcard + maxHandTurns this ran forever: each player
-// laid the card they had just picked up straight back and nothing in the hand changed.
 func TestMatch_UpcardTradingCannotStallTheHand(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -168,9 +165,6 @@ func TestMatch_FirstActorAlternates(t *testing.T) {
 	assert.Equal(t, 1, state.CurrentTurn)
 }
 
-// "hand 7" matches every gin table on the server, so the hand's result line has to go
-// through the table's logger to say which one it is about. One line a hand, the knock
-// or the wall, is what keeps it at Info.
 func TestHandResult_LogsOnceAHandThroughTheTableLogger(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}

@@ -11,8 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Draw then discard is one turn (State.ContinueTurn): the draw leaves the clock
-// running, and only the discard starts the next seat's.
 func TestClock_DrawThenDiscardKeepsTheClock(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -27,7 +25,6 @@ func TestClock_DrawThenDiscardKeepsTheClock(t *testing.T) {
 		_, hand, remaining := engine.Frame(onTurn, nil)
 		assert.Equal(t, 15*time.Second, remaining, "the draw does not restart the turn")
 
-		// The card just drawn from the stock is always a legal discard.
 		require.NoError(t, engine.SubmitAction(onTurn, ActionDiscard{Card: hand[len(hand)-1]}))
 		snap, _, remaining := engine.Frame(onTurn, nil)
 		assert.NotEqual(t, onTurn, snap.CurrentPlayerID)

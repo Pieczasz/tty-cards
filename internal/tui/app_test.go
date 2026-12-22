@@ -22,10 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A game in the catalog with no route is a game the lobby can start and then fail to
-// navigate to: the player sits in a lobby whose match has begun without them. The
-// catalog's own test pins that every entry has a view; this pins that the view is
-// actually reachable by the route the lobby derives from the slug.
 func TestRegisterGameViews_EveryCatalogSlugResolves(t *testing.T) {
 	t.Parallel()
 
@@ -38,9 +34,6 @@ func TestRegisterGameViews_EveryCatalogSlugResolves(t *testing.T) {
 	}
 }
 
-// sessionModel builds the root model exactly as the ssh layer does, over a real lobby
-// manager: every route factory reaches through LobbyManager, so a fake would only
-// prove the fake works.
 func sessionModel(t *testing.T) (*router.Router, *lobby.Manager, *db.User) {
 	t.Helper()
 
@@ -57,8 +50,6 @@ func sessionModel(t *testing.T) (*router.Router, *lobby.Manager, *db.User) {
 	return r, manager, user
 }
 
-// The menus and the routes read one list: a game offered with no route is a table the
-// player creates and can never sit down at.
 func TestNew_MenusOfferTheGamesItRoutes(t *testing.T) {
 	t.Parallel()
 	only := catalog.Games[1:2]
@@ -71,9 +62,6 @@ func TestNew_MenusOfferTheGamesItRoutes(t *testing.T) {
 	assert.False(t, r.HasRoute(router.GameRoute(catalog.Games[0].Slug)), "a game not handed in has no route")
 }
 
-// The session's player is built once, at auth, so the seat a view takes and the copy
-// it later compares that seat against are one pointer until a ranked match reseats
-// it. New must keep that pointer rather than build or copy its own.
 func TestNew_KeepsTheSessionPlayerItIsGiven(t *testing.T) {
 	t.Parallel()
 	p := lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"})
@@ -82,8 +70,6 @@ func TestNew_KeepsTheSessionPlayerItIsGiven(t *testing.T) {
 	assert.Same(t, p, r.Global.Player)
 }
 
-// Every route the views navigate to has to be registered, or Goto is a silent no-op
-// and the player's key press does nothing at all.
 func TestModel_RegistersEveryRoute(t *testing.T) {
 	t.Parallel()
 	r, _, _ := sessionModel(t)
@@ -100,9 +86,6 @@ func TestModel_RegistersEveryRoute(t *testing.T) {
 	}
 }
 
-// Navigating away from a lobby unsubscribes but keeps the seat, so a seated player who
-// reached a menu would never see the game start - the engine would auto-play their
-// turns until the idle timer took the seat. Every menu route bounces them back.
 func TestModel_ASeatedPlayerIsBouncedBackToTheirLobby(t *testing.T) {
 	t.Parallel()
 
@@ -129,6 +112,22 @@ func TestModel_ASeatedPlayerIsBouncedBackToTheirLobby(t *testing.T) {
 	}
 }
 
+func TestModel_ARemovalNoticeLandsOnHomeEvenBeforeTheSeatIsDropped(t *testing.T) {
+	t.Parallel()
+	const notice = "You missed three turns in a row and lost your seat."
+	r, manager, user := sessionModel(t)
+	l, err := manager.CreateLobby(lobby.NewPlayer(user), lobby.WithCardGame(catalog.Games[0].Slug))
+	require.NoError(t, err)
+	t.Cleanup(func() { manager.LeaveLobby(lobby.NewPlayer(user)) })
+	t.Cleanup(r.Close)
+
+	r.Update(router.NavigateHomeWithNotice(notice)())
+
+	out := tuitest.StripANSI(r.View().Content)
+	assert.Contains(t, out, notice)
+	assert.NotContains(t, out, l.Code(), "the notice was swapped for the lobby it reports leaving")
+}
+
 func TestModel_AnUnseatedPlayerGetsTheOrdinaryScreens(t *testing.T) {
 	t.Parallel()
 	r, _, _ := sessionModel(t)
@@ -138,9 +137,6 @@ func TestModel_AnUnseatedPlayerGetsTheOrdinaryScreens(t *testing.T) {
 	assert.True(t, greets(r.View().Content, "alice"), "home greets the player by name")
 }
 
-// The payload a route is handed comes from another view, so a missing one - or a seat
-// bound to some other player - must land somewhere usable rather than panicking,
-// rendering an empty screen or letting this session play another seat.
 func TestModel_AWrongPayloadFallsBackToHome(t *testing.T) {
 	t.Parallel()
 
@@ -174,13 +170,7 @@ func TestModel_AWrongPayloadFallsBackToHome(t *testing.T) {
 	}
 }
 
-// A player who reconnects inside the disconnect grace still holds a seat at a match
-// already in play, so the session has to open at their lobby - which routes onward
-// into the game, seated as this session's player. A home screen would pretend nothing
-// is happening while the engine auto-plays their hand.
-//
-// The router's first commands include its idle tick, so this runs in a synctest bubble
-// where running that tick costs no real time.
+// A synctest bubble, because the router's first commands include its idle tick.
 func TestModel_AReconnectingPlayerResumesTheirSeat(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -193,7 +183,6 @@ func TestModel_AReconnectingPlayerResumesTheirSeat(t *testing.T) {
 			lobby.WithMaxPlayers(2),
 		)
 		require.NoError(t, err)
-		// Closing the table closes its engine, which is what ends the lobby's watcher.
 		t.Cleanup(func() { manager.RemoveLobby(l.Code()) })
 
 		guest := &game.Player{ID: testutil.SeatID(2), UserID: testutil.UID(2), Name: "bob"}
@@ -203,7 +192,6 @@ func TestModel_AReconnectingPlayerResumesTheirSeat(t *testing.T) {
 		require.NoError(t, manager.ToggleReady(guest))
 		require.NotNil(t, l.Seat(host.ID), "the match has to be under way for the seat to survive")
 
-		// The grace window is what keeps the seat; without it the drop is a forfeit.
 		manager.DisconnectPlayer(t.Context(), host)
 
 		r := New(Deps{
@@ -228,7 +216,6 @@ func TestModel_AReconnectingPlayerResumesTheirSeat(t *testing.T) {
 	})
 }
 
-// navigationIn runs cmd, unpacking batches, and returns the one ChangeViewMsg it sends.
 func navigationIn(t *testing.T, cmd tea.Cmd) router.ChangeViewMsg {
 	t.Helper()
 	var found []router.ChangeViewMsg
@@ -251,19 +238,12 @@ func navigationIn(t *testing.T, cmd tea.Cmd) router.ChangeViewMsg {
 	return found[0]
 }
 
-// Every route the session registers has to build a view that renders inside the
-// terminal. A factory that panics or returns an oversized frame is a dead screen, and
-// the router has no fallback once it has replaced the active view.
 func TestModel_EveryRouteRendersInsideTheTerminal(t *testing.T) {
 	t.Parallel()
 
-	routes := []router.Route{
-		router.RouteHome,
-		router.RouteProfile,
-		router.RouteLeaderboard,
-		router.RouteLobbyCreate,
-		router.RouteLobbyJoin,
-	}
+	probe, _, _ := sessionModel(t)
+	routes := probe.Routes()
+	require.Contains(t, routes, router.RouteHome)
 
 	for _, size := range tuitest.FitSizes {
 		for _, route := range routes {
@@ -284,8 +264,6 @@ func TestModel_EveryRouteRendersInsideTheTerminal(t *testing.T) {
 	}
 }
 
-// The catalog is the single point of game registration, and a view constructor that
-// cannot be built from a live engine is a match the lobby starts and nobody can join.
 func TestModel_EveryCatalogGameBuildsItsViewFromAnEngine(t *testing.T) {
 	t.Parallel()
 
@@ -311,7 +289,6 @@ func TestModel_EveryCatalogGameBuildsItsViewFromAnEngine(t *testing.T) {
 	}
 }
 
-// greets reports whether screen is home greeting name, which it draws as a banner.
 func greets(screen, name string) bool {
 	plain := tuitest.StripANSI(screen)
 	for row := range strings.Lines(styles.RenderFigureUncached(name, 200, 20)) {
