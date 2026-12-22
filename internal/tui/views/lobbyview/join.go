@@ -377,7 +377,7 @@ var (
 
 func (m *joinModel) render() string {
 	if m.writingCode {
-		return views.RenderModalScreen(m.global, screenTitle, codeEntryHints, m.renderContent)
+		return views.RenderSeatedScreen(m.global, screenTitle, codeEntryHints, m.renderContent)
 	}
 	return views.RenderScreen(m.global, screenTitle, browseHints, m.renderContent)
 }

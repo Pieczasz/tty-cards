@@ -126,7 +126,7 @@ func (g restGrid) shown() int {
 
 func (g restGrid) row(tb table, s standing) string {
 	line := fmt.Sprintf("%*s%*s%s%*s%*s",
-		placeWidth, ordinal(s.Place), fieldGap, "", fitName(s, g.nameW), fieldGap, "", g.valueW, tb.value(s, s.Result))
+		placeWidth, styles.Ordinal(s.Place), fieldGap, "", fitName(s, g.nameW), fieldGap, "", g.valueW, tb.value(s, s.Result))
 	if g.ratingW > 0 && s.Rated && !s.Left {
 		line += fmt.Sprintf("%*s%*s", fieldGap, "", g.ratingW, signed(s.RatingDelta))
 	}

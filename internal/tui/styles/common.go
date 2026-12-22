@@ -2,6 +2,7 @@ package styles
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -178,4 +179,19 @@ func (t *Theme) RenderMainLayout(width, height int, header, content, footer stri
 
 	stacked := JoinVertical(lg.Center, headerArea, contentArea, footerArea)
 	return renderBox(t.Box, boxWidth(width), boxHeight(height), stacked)
+}
+
+func Ordinal(n int) string {
+	suffix := "th"
+	if tens := n % 100; tens < 11 || tens > 13 {
+		switch n % 10 {
+		case 1:
+			suffix = "st"
+		case 2:
+			suffix = "nd"
+		case 3:
+			suffix = "rd"
+		}
+	}
+	return strconv.Itoa(n) + suffix
 }

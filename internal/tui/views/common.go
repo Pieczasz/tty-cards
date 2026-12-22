@@ -140,7 +140,3 @@ func RenderCenteredLayout(g router.GlobalContext, header, content, footer string
 		g.Palette().RenderMainLayout(g.Width, g.Height, header, content, footer),
 	)
 }
-
-func RenderModalScreen(g router.GlobalContext, title string, promptActions []styles.Hint, content func(height int) string) string {
-	return RenderSeatedScreen(g, title, promptActions, content)
-}
