@@ -4,7 +4,11 @@
 # put back into the backend's volume. Works on a fresh host (nothing started yet) and
 # on a running one. Destructive: it asks first unless given -y.
 #
-#   scripts/restore.sh [-y] backups/tty-cards-<stamp>.tar
+# Accounts deleted since the archive was made are deleted again, read from the live
+# database before it is replaced. If that cannot be read this stops; --lose-erasures
+# skips it and lets them come back. docs/operations.md, "What a restore cannot do".
+#
+#   scripts/restore.sh [-y] [--lose-erasures] backups/tty-cards-<stamp>.tar
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
@@ -14,10 +18,37 @@ die() {
 	exit 1
 }
 
-yes=
-[ "${1:-}" = -y ] && { yes=1; shift; }
+yes='' lose_erasures=''
+while :; do
+	case ${1:-} in
+	-y) yes=1 ;;
+	--lose-erasures) lose_erasures=1 ;;
+	*) break ;;
+	esac
+	shift
+done
 archive=${1:-}
-[ -f "$archive" ] || die "usage: scripts/restore.sh [-y] <backup.tar>"
+[ -f "$archive" ] || die "usage: scripts/restore.sh [-y] [--lose-erasures] <backup.tar>"
+
+# Runs the SQL on stdin as the application's role, in the live database ('') or the
+# restored one (_restore). Never as the superuser: either may carry code.
+app_sql() {
+	docker compose exec -T db sh -c \
+		'exec psql -XAtq -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$POSTGRES_DB$1"' sh "$1"
+}
+
+erased_accounts() {
+	local has_users ids
+	has_users=$(app_sql '' <<<"SELECT to_regclass('public.users') IS NOT NULL") || return
+	if [ "$has_users" != t ]; then
+		echo "restore: no accounts here yet, so any deleted since this archive was made come back" >&2
+		return 0
+	fi
+	ids=$(app_sql '' <scripts/erased-accounts.sql) || return
+	# psql reads these lines back, and a tampered database could make them commands.
+	if [ -n "$ids" ] && grep -qvxE '[0-9a-f-]{36}' <<<"$ids"; then return 1; fi
+	echo "$ids"
+}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -34,19 +65,40 @@ fi
 docker compose stop backend
 docker compose up -d --wait db
 
+if [ -n "$lose_erasures" ]; then
+	erased=''
+	echo "restore: accounts deleted since this archive was made come back (--lose-erasures)"
+else
+	erased=$(erased_accounts) ||
+		die "cannot read which accounts were deleted since this archive was made, so nothing was replaced; the backend is stopped (docs/operations.md, \"What a restore cannot do\")"
+fi
+
 # A fresh database rather than pg_restore --clean over the old one: --clean drops
 # only what the dump contains, so a table from a newer migration would survive and
 # make the next `migrate up` fail. It is restored beside the live one and swapped
 # in only once pg_restore succeeds, so a truncated or corrupt dump leaves the live
 # database as it was. template1, not postgres, so DB_NAME=postgres works too.
 # POSTGRES_* and DB_USER are the db container's own, so no password is handled here.
-# --role: a restore owned by the superuser is one the backend's role cannot read.
+# Logged in as the backend's role, not as the superuser with --role: a dump can carry
+# code, and code can undo a SET ROLE.
 docker compose exec -T db sh -euc '
 	dropdb --if-exists --maintenance-db=template1 -U "$POSTGRES_USER" "${POSTGRES_DB}_restore"
 	createdb --maintenance-db=template1 -U "$POSTGRES_USER" --owner="$DB_USER" "${POSTGRES_DB}_restore"'
 docker compose exec -T db sh -c \
-	'exec pg_restore --exit-on-error --no-owner --role="$DB_USER" -U "$POSTGRES_USER" -d "${POSTGRES_DB}_restore"' <"$work/db.dump" ||
+	'exec pg_restore --exit-on-error --no-owner -U "$DB_USER" -d "${POSTGRES_DB}_restore"' <"$work/db.dump" ||
 	die "pg_restore failed; the live database is untouched and the backend stopped (docker compose up -d)"
+
+if [ -n "$erased" ]; then
+	{
+		echo 'BEGIN; CREATE TEMP TABLE erased (id uuid) ON COMMIT DROP; COPY erased FROM stdin;'
+		printf '%s\n' "$erased" '\.'
+		cat scripts/erase-accounts.sql
+		echo 'COMMIT;'
+	} | app_sql _restore ||
+		die "could not delete the erased accounts again; the live database is untouched and the backend stopped (docker compose up -d)"
+	echo "restore: accounts deleted again: $(wc -l <<<"$erased")"
+fi
+
 docker compose exec -T db sh -euc '
 	dropdb --if-exists --force --maintenance-db=template1 -U "$POSTGRES_USER" "$POSTGRES_DB"
 	psql -Xq -v ON_ERROR_STOP=1 -d template1 -U "$POSTGRES_USER" \
