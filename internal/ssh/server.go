@@ -147,7 +147,7 @@ func sessionModel(deps Deps, reg *sessionRegistry, registerBudget registrationBu
 			reg.failSessionf(s, "rejected_full", err, serverFullNotice)
 			return nil
 		}
-		return reportingModel{Model: model, session: s, reg: reg}
+		return reportingModel{Model: paced(model), session: s, reg: reg}
 	}
 }
 

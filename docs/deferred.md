@@ -16,4 +16,3 @@ Held here, not as `TODO` comments (`godox` fails the lint). Delete an entry in t
 | Hold a reconnecting player's slot at `MAX_CONNECTIONS`: between the old session's release and the new one's claim another login can take it | Players reporting "server full" on reconnect |
 | A separate env knob for the per-network session-start limit; it reuses `RATE_LIMIT_CONNECTIONS` | An operator needing the two limits apart |
 | The table host's name in the join browser (`lobby.BrowseEntry` has no host; a 12-column `PadTruncate` column fits every size) | Players asking who they are joining |
-| Coalesce redraws: every key message renders the whole view (about 1ms), so 32 sessions flooding keys at the 60/s limit used 2.3 of 3 cores. Lowering the limit would drop a fast key repeat; the fix is to render at most once a frame, with a trailing render so the last state is always drawn | Players' redraw latency rising while CPU is high, or sessions seen holding the message limit |

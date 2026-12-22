@@ -62,6 +62,7 @@ internal and holds only Alloy and the docker socket proxy.
 | session input | 1 KiB/s after a 16 KiB burst; 32 KiB without a pause; bytes >= 0x80 dropped; read at most every 16ms; signals refused | `ssh.inputGuard`, `ssh.pacedReader` |
 | terminal messages | 60/s after a burst of 120 (keys, mouse, paste, reports); the excess is dropped | `ssh.sessionState.filter` |
 | window changes | at most one per 100ms, latest wins | `ssh.resizeThrottle` |
+| views built | one per 50ms while the screen changes, always ending on the last state | `ssh.pacedModel` |
 | terminal size | tiers 250x80 down to a 120x40 floor inside a 5M-cell budget | `internal/ssh/termsize.go` |
 | stats API | `API_REQUESTS_PER_MINUTE` per network | `httpapi.withRateLimit` |
 | disconnect grace | 90s mid-game; waiting seats leave immediately | `lobby.DisconnectPlayer` |
