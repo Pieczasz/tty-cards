@@ -452,7 +452,8 @@ func (m *model) IdleExempt() bool {
 	return seated && time.Since(m.openedAt) < waitingTableIdleExemption
 }
 
-const waitingTableIdleExemption = 30 * time.Minute
+// The router's five idle minutes start when this ends: half an hour in all.
+const waitingTableIdleExemption = 25 * time.Minute
 
 var _ router.IdleExempt = (*model)(nil)
 

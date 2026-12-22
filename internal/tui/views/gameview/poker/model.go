@@ -82,10 +82,11 @@ func (m *model) syncState() {
 
 	var t table
 	m.Sync(func(state *game.State) { t = readTable(state, heroID) })
+	sameDecision := m.Base.MyTurn && t.handNumber == m.handNumber && t.street == m.street && t.handComplete == m.handComplete
 	m.table = t
 	m.PlayedOut = m.heroPlayedOut()
 
-	if !m.Base.MyTurn {
+	if !sameDecision {
 		m.raising = false
 		m.pendingAllIn = nil
 	}
