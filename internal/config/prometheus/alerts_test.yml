@@ -137,7 +137,7 @@ tests:
       - series: 'ttycards_ssh_sessions_active{job="tty-cards-server"}'
         values: '100x40'
       - series: 'go_goroutine_count{job="tty-cards-server"}'
-        values: '900x10 5000x30'
+        values: '1900x10 5000x30'
     alert_rule_test:
       - eval_time: 10m
         alertname: GoroutineGrowth

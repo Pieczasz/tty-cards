@@ -16,3 +16,4 @@ Held here, not as `TODO` comments (`godox` fails the lint). Delete an entry in t
 | Hold a reconnecting player's slot at `MAX_CONNECTIONS`: between the old session's release and the new one's claim another login can take it | Players reporting "server full" on reconnect |
 | A separate env knob for the per-network session-start limit; it reuses `RATE_LIMIT_CONNECTIONS` | An operator needing the two limits apart |
 | The table host's name in the join browser (`lobby.BrowseEntry` has no host; a 12-column `PadTruncate` column fits every size) | Players asking who they are joining |
+| `GOMEMLIMIT` 2560 to 3072MiB: 1250 players on 250x80 terminals used 0.9 cores instead of 1.9, with nothing to gain at a few hundred. Only where `/sys/kernel/mm/transparent_hugepage/enabled` says `madvise`: on `always` resident memory was measured 25% above the limit, 3.75 of the 4GiB | The backend near `GOMEMLIMIT` with its CPU high |

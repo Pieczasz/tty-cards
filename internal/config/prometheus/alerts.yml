@@ -61,7 +61,7 @@ groups:
         expr: >-
           go_goroutine_count > 500
           and
-          go_goroutine_count > 12 * scalar(max(ttycards_ssh_sessions_active))
+          go_goroutine_count > 30 * scalar(max(ttycards_ssh_sessions_active))
         for: 15m
         labels:
           severity: warn
