@@ -5,8 +5,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
+	"github.com/Pieczasz/tty-cards/internal/rating"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 
 	"uuid"
@@ -34,7 +36,7 @@ func TestCheckDistinctPlayers(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := checkDistinctPlayers(tt.ids)
+			err := checkDistinctPlayers(testutil.FinishOrder(tt.ids...))
 			if tt.wantErr == "" {
 				assert.NoError(t, err)
 				return
@@ -42,6 +44,29 @@ func TestCheckDistinctPlayers(t *testing.T) {
 			assert.ErrorContains(t, err, tt.wantErr)
 		})
 	}
+}
+
+func TestUnerasedSeats_AnErasedSeatDoesNotShiftTheOthers(t *testing.T) {
+	t.Parallel()
+	created := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	seats := []db.Seat{
+		{UserID: testutil.UID(1), Place: 1},
+		{UserID: testutil.UID(2), Place: 2, Left: true},
+		{UserID: testutil.UID(3), Place: 2},
+		{UserID: testutil.UID(4), Place: 4, Left: true},
+	}
+
+	got := unerasedSeats(seats, map[uuid.UUID]db.User{
+		testutil.UID(1): {Username: "alice", CreatedAt: created},
+		testutil.UID(2): {Username: db.AnonymisedPrefix + "1"},
+		testutil.UID(3): {Username: "carol"},
+	})
+
+	assert.Equal(t, []rating.Seat{
+		{UserID: testutil.UID(1), Place: 1, AccountCreated: created},
+		{UserID: testutil.UID(3), Place: 2},
+		{UserID: testutil.UID(4), Place: 4, Left: true},
+	}, got, "a seat with no account row still plays")
 }
 
 func TestFinalize_ErrorsNameTheirOwnPath(t *testing.T) {
@@ -57,20 +82,22 @@ func TestFinalize_ErrorsNameTheirOwnPath(t *testing.T) {
 		{
 			name: "ranked",
 			call: func() error {
-				return finalizeErr(repo.FinalizeRankedMatch(t.Context(), db.GameRef{Slug: "x"}, dup, nil, nil))
+				return finalizeErr(repo.FinalizeRankedMatch(t.Context(), db.GameRef{Slug: "x"}, testutil.FinishOrder(dup...)))
 			},
 			want: "finalize ranked match: duplicate user id",
 		},
 		{
 			name: "interrupted",
 			call: func() error {
-				return finalizeErr(repo.FinalizeInterruptedMatch(t.Context(), db.GameRef{Slug: "x"}, dup, nil, nil))
+				return finalizeErr(repo.FinalizeInterruptedMatch(t.Context(), db.GameRef{Slug: "x"}, testutil.FinishOrder(dup...)))
 			},
 			want: "finalize interrupted match: duplicate user id",
 		},
 		{
 			name: "casual",
-			call: func() error { return repo.RecordCasualMatch(t.Context(), db.GameRef{Slug: "x"}, dup, nil) },
+			call: func() error {
+				return repo.RecordCasualMatch(t.Context(), db.GameRef{Slug: "x"}, testutil.FinishOrder(dup...))
+			},
 			want: "record casual match: duplicate user id",
 		},
 	}

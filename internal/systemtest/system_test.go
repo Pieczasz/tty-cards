@@ -83,7 +83,7 @@ func assertFinalizedOnceWithEverySeat(t *testing.T, repo *rankedFinalizeRecorder
 	finalized := repo.calls()
 	require.Len(t, finalized, 1, "a ranked hand finalizes exactly once")
 	assert.Equal(t, pokerGame, finalized[0].gameName)
-	assert.Len(t, finalized[0].userIDs, seats, "every player is ranked, including the one who left mid-hand")
+	assert.Len(t, finalized[0].userIDs(), seats, "every player is ranked, including the one who left mid-hand")
 }
 
 func TestSystemLobbyRespectsGameBounds(t *testing.T) {

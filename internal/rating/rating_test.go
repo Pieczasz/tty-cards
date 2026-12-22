@@ -237,54 +237,6 @@ func TestScopeWritten(t *testing.T) {
 	assert.Empty(t, LeaversOnly.Written([]Seat{stayed(uid(1), 1)}))
 }
 
-func TestFinishUnerasedSeats(t *testing.T) {
-	t.Parallel()
-	finish := Finish{
-		UserIDs: []uuid.UUID{uid(1), uid(2), uid(3), uid(4)},
-		Places:  []int{1, 2, 2, 4},
-		Leavers: []uuid.UUID{uid(4), uid(2), uid(9)},
-	}
-	accounts := map[uuid.UUID]Account{
-		uid(1): {Created: oldAccount},
-		uid(2): {Created: oldAccount, Erased: true},
-		uid(3): {Created: youngAccount},
-	}
-
-	got := finish.UnerasedSeats(accounts)
-
-	assert.Equal(t, []Seat{
-		{UserID: uid(1), Place: 1, AccountCreated: oldAccount},
-		{UserID: uid(3), Place: 2, AccountCreated: youngAccount},
-		{UserID: uid(4), Place: 4, Left: true},
-	}, got, "an erased seat must not shift the others' places, and a leaver not seated is ignored")
-	assert.Equal(t, []uuid.UUID{uid(1), uid(3), uid(4)}, IDs(got))
-	assert.Equal(t, []Seat{{UserID: uid(1), Place: 1}, {UserID: uid(2), Place: 2}},
-		Finish{UserIDs: []uuid.UUID{uid(1), uid(2)}}.UnerasedSeats(nil))
-}
-
-func TestPlaceAt(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name   string
-		places []int
-		index  int
-		want   int
-	}{
-		{name: "no tie information", places: nil, index: 2, want: 3},
-		{name: "explicit places", places: []int{1, 1, 3}, index: 1, want: 1},
-		{name: "index past the slice", places: []int{1}, index: 4, want: 5},
-		{name: "a zero place is no place", places: []int{0, 2}, index: 0, want: 1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, PlaceAt(tt.places, tt.index))
-		})
-	}
-}
-
 func TestPairOfIgnoresOrder(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, pairOf(uid(7), uid(8)), pairOf(uid(8), uid(7)))

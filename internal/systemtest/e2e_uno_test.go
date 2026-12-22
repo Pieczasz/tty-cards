@@ -85,10 +85,10 @@ func TestUno_RankedLeaveFinalizesLeaver(t *testing.T) {
 	finalized := repo.calls()
 	require.Len(t, finalized, 1)
 	require.Equal(t, unoGame, finalized[0].gameName)
-	require.Len(t, finalized[0].userIDs, len(players))
-	require.Contains(t, finalized[0].userIDs, leaver.UserID)
+	require.Len(t, finalized[0].userIDs(), len(players))
+	require.Contains(t, finalized[0].userIDs(), leaver.UserID)
 	for _, p := range players {
-		require.Contains(t, finalized[0].userIDs, p.UserID)
+		require.Contains(t, finalized[0].userIDs(), p.UserID)
 	}
 }
 

@@ -19,8 +19,19 @@ type Match struct {
 // Unplaced is the Placement of every seat of an interrupted match, which nobody finished.
 const Unplaced = 0
 
-func UnplacedSeats(n int) []int {
-	return slices.Repeat([]int{Unplaced}, n)
+// Seat is how one player ended a match. Places are 1-based, and seats that drew share one.
+type Seat struct {
+	UserID uuid.UUID
+	Place  int
+	Left   bool
+}
+
+func WithoutPlaces(seats []Seat) []Seat {
+	unplaced := slices.Clone(seats)
+	for i := range unplaced {
+		unplaced[i].Place = Unplaced
+	}
+	return unplaced
 }
 
 type MatchParticipant struct {

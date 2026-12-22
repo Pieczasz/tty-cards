@@ -123,9 +123,9 @@ func newSignallingMatchRepo(inner db.MatchRepository) *signallingMatchRepo {
 }
 
 func (s *signallingMatchRepo) FinalizeRankedMatch(
-	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int, leavers []uuid.UUID,
+	ctx context.Context, ref db.GameRef, seats []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
-	ratings, err := s.MatchRepository.FinalizeRankedMatch(ctx, ref, orderedUserIDs, places, leavers)
+	ratings, err := s.MatchRepository.FinalizeRankedMatch(ctx, ref, seats)
 	s.fire()
 	return ratings, err
 }

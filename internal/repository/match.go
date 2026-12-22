@@ -58,13 +58,13 @@ func transactRetrying(ctx context.Context, conn *gorm.DB, fn func(tx *gorm.DB) e
 	}
 }
 
-func checkDistinctPlayers(userIDs []uuid.UUID) error {
-	seen := make(map[uuid.UUID]struct{}, len(userIDs))
-	for _, id := range userIDs {
-		if _, dup := seen[id]; dup {
-			return fmt.Errorf("duplicate user id %s in match standings", id)
+func checkDistinctPlayers(seats []db.Seat) error {
+	seen := make(map[uuid.UUID]struct{}, len(seats))
+	for _, seat := range seats {
+		if _, dup := seen[seat.UserID]; dup {
+			return fmt.Errorf("duplicate user id %s in match standings", seat.UserID)
 		}
-		seen[id] = struct{}{}
+		seen[seat.UserID] = struct{}{}
 	}
 	return nil
 }
@@ -130,18 +130,16 @@ func upsertGame(tx *gorm.DB, ref db.GameRef) (*db.Game, error) {
 	return &game, nil
 }
 
-func (q *MatchRepository) RecordCasualMatch(
-	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int,
-) (err error) {
-	if len(orderedUserIDs) == 0 {
+func (q *MatchRepository) RecordCasualMatch(ctx context.Context, ref db.GameRef, seats []db.Seat) (err error) {
+	if len(seats) == 0 {
 		return nil
 	}
 
 	ctx, span := tracer.Start(ctx, "db.RecordCasualMatch",
-		trace.WithAttributes(attribute.String("game", ref.Slug), attribute.Int("players", len(orderedUserIDs))))
+		trace.WithAttributes(attribute.String("game", ref.Slug), attribute.Int("players", len(seats))))
 	defer func() { recordSpanResult(span, err); span.End() }()
 
-	if err = checkDistinctPlayers(orderedUserIDs); err != nil {
+	if err = checkDistinctPlayers(seats); err != nil {
 		return fmt.Errorf("record casual match: %w", err)
 	}
 
@@ -150,7 +148,7 @@ func (q *MatchRepository) RecordCasualMatch(
 		if err != nil {
 			return err
 		}
-		return recordMatch(tx, game.ID, rating.Finish{UserIDs: orderedUserIDs, Places: places}, nil, false)
+		return recordMatch(tx, game.ID, seats, nil, false)
 	}); err != nil {
 		return fmt.Errorf("record casual match: %w", err)
 	}
@@ -158,17 +156,15 @@ func (q *MatchRepository) RecordCasualMatch(
 }
 
 func (q *MatchRepository) FinalizeRankedMatch(
-	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int, leavers []uuid.UUID,
+	ctx context.Context, ref db.GameRef, seats []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
-	finish := rating.Finish{UserIDs: orderedUserIDs, Places: places, Leavers: leavers}
-	return q.finalizeRanked(ctx, ref, finish, rating.EverySeat)
+	return q.finalizeRanked(ctx, ref, seats, rating.EverySeat)
 }
 
 func (q *MatchRepository) FinalizeInterruptedMatch(
-	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int, leavers []uuid.UUID,
+	ctx context.Context, ref db.GameRef, seats []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
-	finish := rating.Finish{UserIDs: orderedUserIDs, Places: places, Leavers: leavers}
-	return q.finalizeRanked(ctx, ref, finish, rating.LeaversOnly)
+	return q.finalizeRanked(ctx, ref, seats, rating.LeaversOnly)
 }
 
 func finalizeOp(scope rating.Scope) (span, msg string) {
@@ -179,21 +175,21 @@ func finalizeOp(scope rating.Scope) (span, msg string) {
 }
 
 func (q *MatchRepository) finalizeRanked(
-	ctx context.Context, ref db.GameRef, finish rating.Finish, scope rating.Scope,
+	ctx context.Context, ref db.GameRef, seats []db.Seat, scope rating.Scope,
 ) (_ map[uuid.UUID]uint32, err error) {
-	if len(finish.UserIDs) == 0 {
+	if len(seats) == 0 {
 		return map[uuid.UUID]uint32{}, nil
 	}
 
 	spanName, op := finalizeOp(scope)
 	ctx, span := tracer.Start(ctx, spanName,
-		trace.WithAttributes(attribute.String("game", ref.Slug), attribute.Int("players", len(finish.UserIDs))))
+		trace.WithAttributes(attribute.String("game", ref.Slug), attribute.Int("players", len(seats))))
 	defer func() { recordSpanResult(span, err); span.End() }()
 
-	if err = checkDistinctPlayers(finish.UserIDs); err != nil {
+	if err = checkDistinctPlayers(seats); err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
-	result, err := q.rateAndRecord(ctx, ref, finish, scope)
+	result, err := q.rateAndRecord(ctx, ref, seats, scope)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
@@ -205,7 +201,7 @@ func (q *MatchRepository) finalizeRanked(
 }
 
 func (q *MatchRepository) rateAndRecord(
-	ctx context.Context, ref db.GameRef, finish rating.Finish, scope rating.Scope,
+	ctx context.Context, ref db.GameRef, seats []db.Seat, scope rating.Scope,
 ) (rating.Result, error) {
 	var committed rating.Result
 	err := transactRetrying(ctx, q.db, func(tx *gorm.DB) error {
@@ -213,12 +209,12 @@ func (q *MatchRepository) rateAndRecord(
 		if err != nil {
 			return err
 		}
-		thisAttempt, err := updateRankings(ctx, tx, game.ID, finish, scope)
+		thisAttempt, err := updateRankings(ctx, tx, game.ID, seats, scope)
 		if err != nil {
 			return err
 		}
 		committed = thisAttempt
-		return recordMatch(tx, game.ID, finishToRecord(finish, scope), deltasOf(thisAttempt.Writes), thisAttempt.Rated())
+		return recordMatch(tx, game.ID, seatsToRecord(seats, scope), deltasOf(thisAttempt.Writes), thisAttempt.Rated())
 	})
 	if err != nil {
 		return rating.Result{}, err
@@ -226,11 +222,11 @@ func (q *MatchRepository) rateAndRecord(
 	return committed, nil
 }
 
-func finishToRecord(finish rating.Finish, scope rating.Scope) rating.Finish {
+func seatsToRecord(seats []db.Seat, scope rating.Scope) []db.Seat {
 	if scope == rating.LeaversOnly {
-		finish.Places = db.UnplacedSeats(len(finish.UserIDs))
+		return db.WithoutPlaces(seats)
 	}
-	return finish
+	return seats
 }
 
 func storedRatings(writes []rating.Write) map[uuid.UUID]uint32 {
@@ -280,19 +276,21 @@ func insertMissingRankings(tx *gorm.DB, gameID uint, userIDs []uuid.UUID) error 
 }
 
 func updateRankings(
-	ctx context.Context, tx *gorm.DB, gameID uint, finish rating.Finish, scope rating.Scope,
+	ctx context.Context, tx *gorm.DB, gameID uint, seats []db.Seat, scope rating.Scope,
 ) (rating.Result, error) {
-	if err := lockPairing(tx, finish.UserIDs); err != nil {
+	userIDs := userIDsOf(seats)
+	if err := lockPairing(tx, userIDs); err != nil {
 		return rating.Result{}, err
 	}
-	seats, err := unerasedSeatsReadUnderTheirLocks(tx, finish)
+	accounts, err := accountsReadUnderTheirLocks(tx, userIDs)
 	if err != nil {
 		return rating.Result{}, err
 	}
-	if len(scope.Written(seats)) == 0 {
+	rateable := unerasedSeats(seats, accounts)
+	if len(scope.Written(rateable)) == 0 {
 		return rating.Result{}, nil
 	}
-	return rateSeats(ctx, tx, gameID, seats, scope)
+	return rateSeats(ctx, tx, gameID, rateable, scope)
 }
 
 func rateSeats(
@@ -370,17 +368,39 @@ func writeRanking(tx *gorm.DB, r *db.Ranking, stored uint32) error {
 	return nil
 }
 
-func unerasedSeatsReadUnderTheirLocks(tx *gorm.DB, finish rating.Finish) ([]rating.Seat, error) {
+func userIDsOf(seats []db.Seat) []uuid.UUID {
+	ids := make([]uuid.UUID, len(seats))
+	for i, seat := range seats {
+		ids[i] = seat.UserID
+	}
+	return ids
+}
+
+func accountsReadUnderTheirLocks(tx *gorm.DB, userIDs []uuid.UUID) (map[uuid.UUID]db.User, error) {
 	var users []db.User
 	if err := tx.Unscoped().Select("id", "username", "created_at").
-		Where("id IN ?", uuidStrings(finish.UserIDs)).Find(&users).Error; err != nil {
+		Where("id IN ?", uuidStrings(userIDs)).Find(&users).Error; err != nil {
 		return nil, fmt.Errorf("query seat accounts: %w", err)
 	}
-	accounts := make(map[uuid.UUID]rating.Account, len(users))
+	accounts := make(map[uuid.UUID]db.User, len(users))
 	for _, user := range users {
-		accounts[user.ID] = rating.Account{Created: user.CreatedAt, Erased: isErased(user)}
+		accounts[user.ID] = user
 	}
-	return finish.UnerasedSeats(accounts), nil
+	return accounts, nil
+}
+
+func unerasedSeats(seats []db.Seat, accounts map[uuid.UUID]db.User) []rating.Seat {
+	unerased := make([]rating.Seat, 0, len(seats))
+	for _, seat := range seats {
+		account := accounts[seat.UserID]
+		if isErased(account) {
+			continue
+		}
+		unerased = append(unerased, rating.Seat{
+			UserID: seat.UserID, Place: seat.Place, Left: seat.Left, AccountCreated: account.CreatedAt,
+		})
+	}
+	return unerased
 }
 
 func isErased(user db.User) bool {
@@ -473,32 +493,25 @@ func seatAdvisoryKey(userID uuid.UUID) int64 {
 	return int64(hi ^ lo) //nolint:gosec // G115: advisory key, not an id
 }
 
-func recordMatch(tx *gorm.DB, gameID uint, finish rating.Finish, eloDeltas map[uuid.UUID]int, ranked bool) error {
+func recordMatch(tx *gorm.DB, gameID uint, seats []db.Seat, eloDeltas map[uuid.UUID]int, ranked bool) error {
 	match := db.Match{GameID: gameID, Ranked: ranked}
 	if err := tx.Create(&match).Error; err != nil {
 		return fmt.Errorf("create match: %w", err)
 	}
 
-	participants := make([]db.MatchParticipant, len(finish.UserIDs))
-	for i, userID := range finish.UserIDs {
+	participants := make([]db.MatchParticipant, len(seats))
+	for i, seat := range seats {
 		participants[i] = db.MatchParticipant{
 			MatchID:   match.ID,
-			UserID:    userID,
-			Placement: placementAt(finish.Places, i),
-			EloDelta:  eloDeltas[userID],
+			UserID:    seat.UserID,
+			Placement: seat.Place,
+			EloDelta:  eloDeltas[seat.UserID],
 		}
 	}
 	if err := tx.Create(&participants).Error; err != nil {
 		return fmt.Errorf("create match participants: %w", err)
 	}
 	return nil
-}
-
-func placementAt(places []int, i int) int {
-	if i < len(places) && places[i] == db.Unplaced {
-		return db.Unplaced
-	}
-	return rating.PlaceAt(places, i)
 }
 
 func fetchRankings(tx *gorm.DB, gameID uint, userIDs []uuid.UUID) (map[uuid.UUID]*db.Ranking, error) {

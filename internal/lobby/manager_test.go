@@ -11,8 +11,6 @@ import (
 
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 
-	"uuid"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -356,7 +354,7 @@ func TestFinalize_WriteOutlivesACancelledAppContext(t *testing.T) {
 	repo.On("RecordCasualMatch", mock.MatchedBy(func(ctx context.Context) bool {
 		_, hasDeadline := ctx.Deadline()
 		return ctx.Err() == nil && hasDeadline
-	}), gameRef("Mock"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).Return(nil).Once()
+	}), gameRef("Mock"), seatsOf(testutil.UID(1), testutil.UID(2))).Return(nil).Once()
 
 	ctx, cancel := context.WithCancel(t.Context())
 	m := NewManager(ctx, repo, testGames)

@@ -4,6 +4,7 @@ package repository_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func TestFinalizeRankedMatchSkipsAnErasedSeat(t *testing.T) {
 	require.NoError(t, users.DeleteAccount(ctx, erased))
 
 	written, err := repository.NewMatchRepository(gormDB).
-		FinalizeRankedMatch(ctx, gameRef(antiFarmGame), ids, nil, nil)
+		FinalizeRankedMatch(ctx, gameRef(antiFarmGame), testutil.FinishOrder(ids...))
 	require.NoError(t, err)
 	assert.NotContains(t, written, erased, "a rating was reported for a seat nothing was written for")
 
@@ -64,7 +65,9 @@ func TestEraseAndFinalizeSerialize(t *testing.T) {
 	matches := repository.NewMatchRepository(gormDB)
 	errs := make(chan error, 2)
 	go func() { errs <- users.DeleteAccount(ctx, ids[0]) }()
-	go func() { errs <- finalizeErr(matches.FinalizeRankedMatch(ctx, gameRef(antiFarmGame), ids, nil, nil)) }()
+	go func() {
+		errs <- finalizeErr(matches.FinalizeRankedMatch(ctx, gameRef(antiFarmGame), testutil.FinishOrder(ids...)))
+	}()
 	for range 2 {
 		require.NoError(t, <-errs)
 	}
@@ -82,7 +85,7 @@ func TestRecordCasualMatchDoesNotWaitOnTheGameRow(t *testing.T) {
 	u := &db.User{Username: "solo"}
 	require.NoError(t, gormDB.Create(u).Error)
 	repo := repository.NewMatchRepository(gormDB)
-	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), []uuid.UUID{u.ID}, nil))
+	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), testutil.FinishOrder(u.ID)))
 
 	holder := gormDB.Begin()
 	require.NoError(t, holder.Error)
@@ -91,7 +94,7 @@ func TestRecordCasualMatchDoesNotWaitOnTheGameRow(t *testing.T) {
 
 	quick, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	assert.NoError(t, repo.RecordCasualMatch(quick, gameRef("Poker"), []uuid.UUID{u.ID}, nil),
+	assert.NoError(t, repo.RecordCasualMatch(quick, gameRef("Poker"), testutil.FinishOrder(u.ID)),
 		"a finalize queued behind another transaction's hold on the game row")
 }
 
@@ -105,10 +108,12 @@ func TestFinalizeInterruptedMatchChargesOnlyTheLeaver(t *testing.T) {
 
 	newcomer := db.User{Username: "newcomer"}
 	require.NoError(t, gormDB.Create(&newcomer).Error)
-	standings := []uuid.UUID{first, second, newcomer.ID, leaver}
+	seats := []db.Seat{
+		{UserID: first, Place: 1}, {UserID: second, Place: 2}, {UserID: newcomer.ID, Place: 3}, {UserID: leaver, Place: 4, Left: true},
+	}
 
 	written, err := repository.NewMatchRepository(gormDB).FinalizeInterruptedMatch(
-		ctx, gameRef(antiFarmGame), standings, nil, []uuid.UUID{leaver})
+		ctx, gameRef(antiFarmGame), seats)
 	require.NoError(t, err)
 
 	for id, was := range map[uuid.UUID]uint32{first: 1600, second: 1500} {
@@ -133,14 +138,14 @@ func TestFinalizeInterruptedMatchChargesOnlyTheLeaver(t *testing.T) {
 	var match db.Match
 	require.NoError(t, gormDB.Order("id DESC").First(&match).Error)
 	assert.True(t, match.Ranked, "a match that moved a rating is ranked history")
-	assertNobodyPlaced(t, gormDB, match.ID, len(standings))
+	assertNobodyPlaced(t, gormDB, match.ID, len(seats))
 }
 
 func assertNobodyPlaced(t *testing.T, gormDB *gorm.DB, matchID uint, seats int) {
 	t.Helper()
 	var placements []int
 	require.NoError(t, gormDB.Model(&db.MatchParticipant{}).Where("match_id = ?", matchID).Pluck("placement", &placements).Error)
-	assert.Equal(t, db.UnplacedSeats(seats), placements, "an unfinished match placed somebody")
+	assert.Equal(t, slices.Repeat([]int{db.Unplaced}, seats), placements, "an unfinished match placed somebody")
 }
 
 func TestRecordCasualMatchKeepsAnInterruptedMatchUnplaced(t *testing.T) {
@@ -149,7 +154,7 @@ func TestRecordCasualMatchKeepsAnInterruptedMatchUnplaced(t *testing.T) {
 	_, ids := antiFarmTable(t, gormDB, seat{elo: 1500, played: 10}, seat{elo: 1500, played: 10})
 
 	require.NoError(t, repository.NewMatchRepository(gormDB).
-		RecordCasualMatch(t.Context(), gameRef(antiFarmGame), ids, db.UnplacedSeats(2)))
+		RecordCasualMatch(t.Context(), gameRef(antiFarmGame), db.WithoutPlaces(testutil.FinishOrder(ids...))))
 
 	var match db.Match
 	require.NoError(t, gormDB.Order("id DESC").First(&match).Error)
@@ -164,7 +169,9 @@ func TestFinalizeInterruptedMatchChargesEveryLeaverAndPaysNone(t *testing.T) {
 		seat{elo: 1500, played: 10}, seat{elo: 1900, played: 10}, seat{elo: 1100, played: 10})
 
 	require.NoError(t, finalizeErr(repository.NewMatchRepository(gormDB).FinalizeInterruptedMatch(
-		ctx, gameRef(antiFarmGame), ids, []int{1, 2, 2}, []uuid.UUID{ids[1], ids[2]})))
+		ctx, gameRef(antiFarmGame), []db.Seat{
+			{UserID: ids[0], Place: 1}, {UserID: ids[1], Place: 2, Left: true}, {UserID: ids[2], Place: 2, Left: true},
+		})))
 
 	assert.Equal(t, []uint32{1500, 1885, 1099}, eloOfEach(t, gormDB, gameID, ids),
 		"the seat that stayed is not written; each leaver pays it and the two exchange nothing")
@@ -176,7 +183,7 @@ func TestFinalizeInterruptedMatchWithNobodyToChargeMovesNoRating(t *testing.T) {
 	gameID, ids := antiFarmTable(t, gormDB, seat{elo: 1600, played: 10}, seat{elo: 1400, played: 10})
 
 	require.NoError(t, finalizeErr(repository.NewMatchRepository(gormDB).FinalizeInterruptedMatch(
-		t.Context(), gameRef(antiFarmGame), ids, nil, []uuid.UUID{uuid.New()})))
+		t.Context(), gameRef(antiFarmGame), testutil.FinishOrder(ids...))))
 
 	for id, was := range map[uuid.UUID]uint32{ids[0]: 1600, ids[1]: 1400} {
 		r := rankingOf(t, gormDB, id, gameID)
@@ -199,9 +206,9 @@ func TestFinalizeInterruptedMatchWithNobodyToChargeDoesNotDampTheNextMatch(t *te
 
 	for range 3 {
 		require.NoError(t, finalizeErr(repo.FinalizeInterruptedMatch(
-			t.Context(), gameRef(antiFarmGame), ids, nil, []uuid.UUID{uuid.New()})))
+			t.Context(), gameRef(antiFarmGame), testutil.FinishOrder(ids...))))
 	}
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef(antiFarmGame), ids, nil, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef(antiFarmGame), testutil.FinishOrder(ids...))))
 
 	assert.Greater(t, rankingOf(t, gormDB, ids[0], gameID).Elo, uint32(1500), "the winner was damped")
 }
