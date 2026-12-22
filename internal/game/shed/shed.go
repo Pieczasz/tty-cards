@@ -111,11 +111,11 @@ func (s *State) Leave(state *game.State, playerID string) {
 }
 
 func returnHandToStock(state *game.State, playerID string) {
-	i := slices.IndexFunc(state.Players, func(p *game.Player) bool { return p.ID == playerID })
-	if i < 0 {
+	seat := state.SeatIndex(playerID)
+	if seat < 0 {
 		return
 	}
-	leaver := state.Players[i]
+	leaver := state.Players[seat]
 	state.Deck.Add(leaver.Cards...)
 	leaver.Cards = nil
 	state.Deck.Shuffle()

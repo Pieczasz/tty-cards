@@ -62,17 +62,19 @@ func firstToActPostflop(state *game.State, extra *State) int {
 
 func settleAndAdvance(state *game.State, extra *State) error {
 	extra.closeBettingRound()
-	dealt, err := advanceStreet(state, extra)
-	if err != nil {
-		return err
+	for {
+		dealt, err := advanceStreet(state, extra)
+		if err != nil {
+			return err
+		}
+		if !dealt {
+			runShowdown(state, extra)
+			return nil
+		}
+		if len(playersAbleToAct(state, extra)) >= MinPlayers {
+			return nil
+		}
 	}
-	if !dealt {
-		return runShowdown(state, extra)
-	}
-	if len(playersAbleToAct(state, extra)) < MinPlayers {
-		return runOutBoard(state, extra)
-	}
-	return nil
 }
 
 func (s *State) closeBettingRound() {
@@ -122,19 +124,7 @@ func dealCommunity(state *game.State, extra *State, n int) error {
 	return nil
 }
 
-func runOutBoard(state *game.State, extra *State) error {
-	for {
-		dealt, err := advanceStreet(state, extra)
-		if err != nil {
-			return err
-		}
-		if !dealt {
-			return runShowdown(state, extra)
-		}
-	}
-}
-
-func runShowdown(state *game.State, extra *State) error {
+func runShowdown(state *game.State, extra *State) {
 	extra.Phase = PhaseShowdown
 	extra.ReachedShowdown = true
 	live := contenders(state, extra)
@@ -142,7 +132,6 @@ func runShowdown(state *game.State, extra *State) error {
 	refundUncalled(extra)
 	extra.Pots = buildSidePots(extra, live)
 	extra.Winners = awardPots(state, extra, live, scores)
-	return nil
 }
 
 func contenders(state *game.State, extra *State) []*game.Player {
@@ -258,9 +247,8 @@ func splitEvenly(extra *State, ids []string, amount uint) {
 
 func appendNewWinners(winners, live []*game.Player, ids []string) []*game.Player {
 	for _, id := range ids {
-		seat := slices.IndexFunc(live, func(p *game.Player) bool { return p.ID == id })
-		if !slices.Contains(winners, live[seat]) {
-			winners = append(winners, live[seat])
+		if winner := playerByID(live, id); !slices.Contains(winners, winner) {
+			winners = append(winners, winner)
 		}
 	}
 	return winners

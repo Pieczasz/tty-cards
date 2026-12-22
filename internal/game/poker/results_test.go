@@ -131,7 +131,7 @@ func TestPotResults_NameTheWinnerOfEachPot(t *testing.T) {
 	t.Parallel()
 	state, extra := multiPotShowdown(t)
 
-	require.NoError(t, runShowdown(state, extra))
+	runShowdown(state, extra)
 
 	assert.Equal(t, []PotResult{
 		{Amount: 1200, Winners: []string{"short"}, Hand: "flush"},
