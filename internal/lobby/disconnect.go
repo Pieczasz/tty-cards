@@ -65,7 +65,7 @@ func (d *graceTimers) arm(id string, wait time.Duration, fire func(gen uint64)) 
 
 func (d *graceTimers) claimExpire(id string, gen uint64) *graceHold {
 	h, ok := d.pending[id]
-	if !ok || (gen != 0 && h.gen != gen) {
+	if !ok || h.gen != gen {
 		return nil
 	}
 	h.timer.Stop()
@@ -116,7 +116,7 @@ const (
 func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
 	held := m.holdLocks()
 	defer held.unlock()
-	delete(m.written, p.ID)
+	delete(m.freshRatings, p.ID)
 	// Read under m.mu: BeginShutdown sets the flag, then takes m.mu to drain the holds.
 	if m.shuttingDown.Load() {
 		return seatGivenUp
@@ -170,24 +170,24 @@ func (m *Manager) ResumePlayer(ctx context.Context, p *game.Player) {
 }
 
 func (m *Manager) releaseHeldSeats(l *Lobby) {
-	m.mu.Lock()
-	held := m.heldSeatsLocked(l)
-	m.mu.Unlock()
-	if m.heldSeatsCollected != nil {
-		m.heldSeatsCollected()
-	}
-	// Claimed by the generation seen under m.mu, so a racing resume is refused and a newer hold survives.
-	for id, gen := range held {
+	m.expireHolds(m.heldSeats(l))
+}
+
+// By generation: a player who resumed since has no hold to claim, and one who dropped again keeps the newer.
+func (m *Manager) expireHolds(generations map[string]uint64) {
+	for id, gen := range generations {
 		m.expireLeaveGen(&game.Player{ID: id}, gen)
 	}
 }
 
-func (m *Manager) heldSeatsLocked(l *Lobby) map[string]uint64 {
-	held := make(map[string]uint64, len(m.grace.pending))
+func (m *Manager) heldSeats(l *Lobby) (generations map[string]uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	generations = make(map[string]uint64, len(m.grace.pending))
 	for id, h := range m.grace.pending {
 		if l == nil || m.playerLobby[id] == l {
-			held[id] = h.gen
+			generations[id] = h.gen
 		}
 	}
-	return held
+	return generations
 }
