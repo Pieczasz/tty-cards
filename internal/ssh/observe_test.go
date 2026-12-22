@@ -19,7 +19,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace/noop"
 )
 
 type logSink struct {
@@ -170,8 +169,7 @@ func TestFinishSession_RecordsHowTheSessionEnded(t *testing.T) {
 			before := metricTotal(t, durations, "outcome", tt.want)
 			normal := metricTotal(t, durations, "outcome", "normal")
 			s := &stubSession{addr: stubAddr{"10.0.0.30:1"}}
-			_, span := noop.NewTracerProvider().Tracer("test").Start(t.Context(), "ssh.session")
-			st := &sessionState{traceCtx: t.Context(), span: span, started: time.Now()}
+			st := &sessionState{traceCtx: t.Context(), started: time.Now()}
 			reg := &sessionRegistry{}
 			reg.store(s, st)
 

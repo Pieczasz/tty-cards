@@ -14,6 +14,10 @@ func (s termSize) cells() int { return s.w * s.h }
 
 func (s termSize) known() bool { return s.w > 0 && s.h > 0 }
 
+func (s termSize) clampedTo(limit termSize) termSize {
+	return termSize{min(s.w, limit.w), min(s.h, limit.h)}
+}
+
 var defaultTermSize = termSize{80, 24}
 
 var sizeTiers = [...]termSize{{120, 40}, {160, 50}, {200, 60}, {250, 80}}
@@ -83,8 +87,7 @@ func (b *sizeBudget) grant(held int, want termSize) (termSize, int) {
 	for t > held && !b.takeExtra(sizeTiers[t].cells()-sizeTiers[held].cells()) {
 		t--
 	}
-	limit := sizeTiers[t]
-	return termSize{min(want.w, limit.w), min(want.h, limit.h)}, max(held, t)
+	return want.clampedTo(sizeTiers[t]), max(held, t)
 }
 
 func (b *sizeBudget) takeExtra(n int) bool {
@@ -127,8 +130,8 @@ func (sz *sessionSize) regrant() termSize {
 
 func (sz *sessionSize) stale() bool {
 	want := *sz.wanted.Load()
-	limit := sizeTiers[min(tierFor(want), int(sz.budget.tier.Load()))]
-	return termSize{min(want.w, limit.w), min(want.h, limit.h)} != *sz.granted.Load()
+	tier := min(tierFor(want), int(sz.budget.tier.Load()))
+	return want.clampedTo(sizeTiers[tier]) != *sz.granted.Load()
 }
 
 func (sz *sessionSize) filter(msg tea.Msg) tea.Msg {
