@@ -39,42 +39,12 @@ type Seat struct {
 	AccountCreated time.Time
 }
 
-type Account struct {
-	Created time.Time
-	Erased  bool
-}
-
-type Finish struct {
-	UserIDs []uuid.UUID
-	Places  []int
-	Leavers []uuid.UUID
-}
-
-func (f Finish) UnerasedSeats(accounts map[uuid.UUID]Account) []Seat {
-	seats := make([]Seat, 0, len(f.UserIDs))
-	for i, id := range f.UserIDs {
-		if account := accounts[id]; !account.Erased {
-			seats = append(seats, Seat{
-				UserID: id, Place: PlaceAt(f.Places, i), Left: slices.Contains(f.Leavers, id), AccountCreated: account.Created,
-			})
-		}
-	}
-	return seats
-}
-
 func IDs(seats []Seat) []uuid.UUID {
 	ids := make([]uuid.UUID, len(seats))
 	for i, s := range seats {
 		ids[i] = s.UserID
 	}
 	return ids
-}
-
-func PlaceAt(places []int, i int) int {
-	if i < len(places) && places[i] > 0 {
-		return places[i]
-	}
-	return i + 1
 }
 
 type Standing struct {

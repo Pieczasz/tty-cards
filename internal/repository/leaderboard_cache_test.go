@@ -14,8 +14,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/repository"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 
-	"uuid"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -152,12 +150,13 @@ func TestUserRepository_BestPlayersShowsARankedResultAtOnce(t *testing.T) {
 			_, err := board.BestPlayers(ctx, "board", 10)
 			require.NoError(t, err)
 
-			ids := []uuid.UUID{users[0].ID, users[1].ID}
 			finalize := matches.FinalizeRankedMatch
 			if interrupted {
 				finalize = matches.FinalizeInterruptedMatch
 			}
-			written, err := finalize(ctx, db.GameRef{Slug: "board", Name: "Board"}, ids, nil, ids[1:])
+			written, err := finalize(ctx, db.GameRef{Slug: "board", Name: "Board"}, []db.Seat{
+				{UserID: users[0].ID, Place: 1}, {UserID: users[1].ID, Place: 2, Left: true},
+			})
 			require.NoError(t, err)
 
 			best, err := board.BestPlayers(ctx, "board", 10)

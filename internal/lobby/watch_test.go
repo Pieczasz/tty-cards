@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
-
-	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -71,8 +70,8 @@ func TestFinalize_EveryFinishedGameIsCounted(t *testing.T) {
 			setup: func(t *testing.T, games *game.Registry) *Manager {
 				t.Helper()
 				repo := new(MockMatchRepo)
-				repo.On("FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
-				repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+				repo.On("FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+				repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 				return newManagerFor(t, repo, games)
 			},
 		},
@@ -98,7 +97,7 @@ func TestFeedEnd_UnobservedEndIsFinalizedWithTheEnginesReason(t *testing.T) {
 	seats := []*game.Player{mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2))}
 	repo := new(MockMatchRepo)
 	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"),
-		[]uuid.UUID{testutil.UID(2), testutil.UID(1)}, []int{1, 2}, mock.Anything).Return(nil).Once()
+		[]db.Seat{{UserID: testutil.UID(2), Place: 1}, {UserID: testutil.UID(1), Place: 2, Left: true}}).Return(nil).Once()
 	m := newTestManager(t, repo)
 	l, err := m.CreateLobby(seats[0], WithCardGame("mock"), WithRanked(true))
 	require.NoError(t, err)
@@ -117,7 +116,7 @@ func TestFeedEnd_UnobservedEndIsFinalizedWithTheEnginesReason(t *testing.T) {
 
 	require.True(t, m.WaitForFinalizers(2*time.Second))
 	repo.AssertExpectations(t)
-	repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything)
 }
 
 //nolint:paralleltest // slog.SetDefault is process-wide, so this cannot share the process

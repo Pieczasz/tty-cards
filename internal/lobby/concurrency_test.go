@@ -521,20 +521,20 @@ type countingMatchRepo struct {
 	writes atomic.Int64
 }
 
-func (r *countingMatchRepo) RecordCasualMatch(context.Context, db.GameRef, []uuid.UUID, []int) error {
+func (r *countingMatchRepo) RecordCasualMatch(context.Context, db.GameRef, []db.Seat) error {
 	r.writes.Add(1)
 	return nil
 }
 
 func (r *countingMatchRepo) FinalizeRankedMatch(
-	context.Context, db.GameRef, []uuid.UUID, []int, []uuid.UUID,
+	context.Context, db.GameRef, []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
 	r.writes.Add(1)
 	return nil, nil
 }
 
 func (r *countingMatchRepo) FinalizeInterruptedMatch(
-	context.Context, db.GameRef, []uuid.UUID, []int, []uuid.UUID,
+	context.Context, db.GameRef, []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
 	r.writes.Add(1)
 	return nil, nil

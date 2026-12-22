@@ -48,7 +48,7 @@ func TestConcurrent_FinalizeRacesRemoveLobby(t *testing.T) {
 
 	repo := new(MockMatchRepo)
 	recorded := make(chan struct{}, 4)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), seatsOf(testutil.UID(1), testutil.UID(2))).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).
 		Return(nil)
 
@@ -70,7 +70,7 @@ func TestFinalize_IsNotAppliedTwice(t *testing.T) {
 
 	repo := new(MockMatchRepo)
 	calls := make(chan struct{}, 4)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), seatsOf(testutil.UID(1), testutil.UID(2))).
 		Run(func(mock.Arguments) { calls <- struct{}{} }).
 		Return(nil)
 
@@ -93,9 +93,9 @@ func TestShutdown_MatchEndingDuringDrainIsRecorded(t *testing.T) {
 	for i := range 20 {
 		var recorded atomic.Int32
 		repo := new(MockMatchRepo)
-		repo.On("FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		repo.On("FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything).
 			Run(func(mock.Arguments) { recorded.Add(1) }).Return(nil)
-		repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything).
 			Run(func(mock.Arguments) { recorded.Add(1) }).Return(nil)
 
 		m, l, engine := newFinishedGameLobby(t, repo)
@@ -121,7 +121,7 @@ func TestShutdown_AGameEndingAfterBeginShutdownIsRecorded(t *testing.T) {
 		t.Run(fmt.Sprintf("ends_while_waiting=%t", endsWhileWaiting), func(t *testing.T) {
 			t.Parallel()
 			repo := new(MockMatchRepo)
-			repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), mock.Anything, mock.Anything).Return(nil).Once()
+			repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), mock.Anything).Return(nil).Once()
 			m, l, _ := newFinishedGameLobby(t, repo)
 			guest := l.Snapshot().Guests[0].Player
 			m.BeginShutdown()
@@ -134,7 +134,7 @@ func TestShutdown_AGameEndingAfterBeginShutdownIsRecorded(t *testing.T) {
 
 			require.True(t, m.WaitForFinalizers(2*time.Second))
 			repo.AssertExpectations(t)
-			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -159,7 +159,7 @@ func TestStopNewGames_RefusesAStartButKeepsTheMatchInPlayRated(t *testing.T) {
 	t.Parallel()
 	repo := new(MockMatchRepo)
 	recorded := make(chan struct{}, 1)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), seatsOf(testutil.UID(1), testutil.UID(2))).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).
 		Return(nil)
 	m, _, engine := newFinishedGameLobby(t, repo)
@@ -180,7 +180,7 @@ func TestStopNewGames_RefusesAStartButKeepsTheMatchInPlayRated(t *testing.T) {
 		t.Fatal("the match in play was not rated after new games stopped")
 	}
 	require.True(t, m.WaitForFinalizers(2*time.Second))
-	repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything)
 }
 
 type syncBuffer struct {
@@ -270,7 +270,7 @@ func TestFinalize_RankedMatchEndingDuringShutdownIsRecordedWithoutElo(t *testing
 
 	repo := new(MockMatchRepo)
 	recorded := make(chan struct{}, 1)
-	repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).
+	repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), seatsOf(testutil.UID(1), testutil.UID(2))).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).
 		Return(nil)
 
@@ -286,7 +286,7 @@ func TestFinalize_RankedMatchEndingDuringShutdownIsRecordedWithoutElo(t *testing
 	}
 	require.True(t, m.WaitForFinalizers(2*time.Second))
 	repo.AssertNotCalled(t, "FinalizeRankedMatch",
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestFinalize_RulesErrorIsRecordedWithoutElo(t *testing.T) {
@@ -294,7 +294,7 @@ func TestFinalize_RulesErrorIsRecordedWithoutElo(t *testing.T) {
 
 	repo := new(MockMatchRepo)
 	recorded := make(chan struct{}, 1)
-	repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).
+	repo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), seatsOf(testutil.UID(1), testutil.UID(2))).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).
 		Return(nil)
 
@@ -307,7 +307,7 @@ func TestFinalize_RulesErrorIsRecordedWithoutElo(t *testing.T) {
 		t.Fatal("the rules-error match was never recorded")
 	}
 	repo.AssertNotCalled(t, "FinalizeRankedMatch",
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestDisconnectPlayer_MidGameSeatSurvivesTheGraceWindow(t *testing.T) {
@@ -803,10 +803,9 @@ func TestFinalize_SilentDropsAreCountedAndLogged(t *testing.T) {
 			m.finalize(finishedGame{tt.req, engine, tt.reason})
 
 			assert.True(t, logged.contains(tt.wantLog), "the drop was silent: %s", logged.String())
-			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			repo.AssertNotCalled(t, "FinalizeInterruptedMatch",
-				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "FinalizeInterruptedMatch", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -815,7 +814,7 @@ func TestFinalize_AbandonedRankedMatchIsRecordedWithoutElo(t *testing.T) {
 	t.Parallel()
 	seats := []*game.Player{mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2))}
 	repo := new(MockMatchRepo)
-	repo.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).
+	repo.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), seatsOf(testutil.UID(1), testutil.UID(2))).
 		Return(nil).Once()
 	m := newTestManager(t, repo)
 	engine := game.NewEngine(&stubRules{}, seats)
@@ -826,7 +825,7 @@ func TestFinalize_AbandonedRankedMatchIsRecordedWithoutElo(t *testing.T) {
 	}, engine, game.EndReasonAbandoned})
 
 	repo.AssertExpectations(t)
-	repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything)
 }
 
 type noStandingsRules struct{ stubRules }
@@ -848,7 +847,8 @@ func TestFinalize_CasualMatchKeepsSharedPlaces(t *testing.T) {
 	}
 	repo := new(MockMatchRepo)
 	repo.On("RecordCasualMatch", mock.Anything, gameRef("Mock"),
-		[]uuid.UUID{testutil.UID(1), testutil.UID(2), testutil.UID(3)}, []int{1, 1, 3}).Return(nil).Once()
+		[]db.Seat{{UserID: testutil.UID(1), Place: 1}, {UserID: testutil.UID(2), Place: 1}, {UserID: testutil.UID(3), Place: 3}}).
+		Return(nil).Once()
 	m := newTestManager(t, repo)
 	engine := game.NewEngine(&sharedPlaceRules{}, seats)
 	t.Cleanup(engine.Close)
@@ -879,9 +879,9 @@ func TestFinalize_DrainWaitsForAWatcherStillReopeningTheTable(t *testing.T) {
 
 	repo := new(MockMatchRepo)
 	recorded := make(chan struct{}, 1)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), mock.Anything, mock.Anything, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), mock.Anything).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).Return(nil)
-	repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	repo.On("RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) { recorded <- struct{}{} }).Return(nil)
 
 	m, l, engine := newFinishedGameLobby(t, repo)
@@ -910,8 +910,9 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 
 	seated := []*game.Player{mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2))}
 	leaver := mockPlayer("c", testutil.UID(3))
-	standings := []uuid.UUID{testutil.UID(1), testutil.UID(2), testutil.UID(3)}
-	unplaced := []int{db.Unplaced, db.Unplaced, db.Unplaced}
+	finish := []db.Seat{
+		{UserID: testutil.UID(1), Place: 1}, {UserID: testutil.UID(2), Place: 2}, {UserID: testutil.UID(3), Place: 3, Left: true},
+	}
 
 	tests := []struct {
 		name     string
@@ -923,14 +924,13 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 			name:   "ranked: only the leaver is rated",
 			ranked: true,
 			expect: func(r *MockMatchRepo) {
-				r.On("FinalizeInterruptedMatch", mock.Anything, gameRef("Mock"), standings, mock.Anything,
-					[]uuid.UUID{testutil.UID(3)}).Return(nil).Once()
+				r.On("FinalizeInterruptedMatch", mock.Anything, gameRef("Mock"), finish).Return(nil).Once()
 			},
 		},
 		{
 			name: "casual: history only, and nobody is placed",
 			expect: func(r *MockMatchRepo) {
-				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), standings, unplaced).Return(nil).Once()
+				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), db.WithoutPlaces(finish)).Return(nil).Once()
 			},
 		},
 		{
@@ -938,7 +938,7 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 			ranked:   true,
 			shutdown: true,
 			expect: func(r *MockMatchRepo) {
-				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), standings, unplaced).Return(nil).Once()
+				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), db.WithoutPlaces(finish)).Return(nil).Once()
 			},
 		},
 	}
@@ -961,7 +961,7 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 			}, engine, game.EndReasonInterrupted})
 
 			repo.AssertExpectations(t)
-			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -971,28 +971,28 @@ func TestFinalize_OrdinaryRankedFinishNamesItsLeavers(t *testing.T) {
 	stayers := []*game.Player{mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2))}
 
 	tests := []struct {
-		name        string
-		left        []*game.Player
-		standings   []uuid.UUID
-		wantLeavers []uuid.UUID
+		name string
+		left []*game.Player
+		want []db.Seat
 	}{
 		{
-			name:        "a forfeit hands over who walked out",
-			left:        []*game.Player{mockPlayer("c", testutil.UID(3)), mockPlayer("d", testutil.UID(4))},
-			standings:   []uuid.UUID{testutil.UID(1), testutil.UID(2), testutil.UID(4), testutil.UID(3)},
-			wantLeavers: []uuid.UUID{testutil.UID(4), testutil.UID(3)},
+			name: "a forfeit hands over who walked out",
+			left: []*game.Player{mockPlayer("c", testutil.UID(3)), mockPlayer("d", testutil.UID(4))},
+			want: []db.Seat{
+				{UserID: testutil.UID(1), Place: 1}, {UserID: testutil.UID(2), Place: 2},
+				{UserID: testutil.UID(4), Place: 3, Left: true}, {UserID: testutil.UID(3), Place: 4, Left: true},
+			},
 		},
 		{
-			name:      "a match everyone finished names nobody",
-			standings: []uuid.UUID{testutil.UID(1), testutil.UID(2)},
+			name: "a match everyone finished names nobody",
+			want: testutil.FinishOrder(testutil.UID(1), testutil.UID(2)),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			repo := new(MockMatchRepo)
-			repo.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), tt.standings, mock.Anything, tt.wantLeavers).
-				Return(nil).Once()
+			repo.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), tt.want).Return(nil).Once()
 			m := newTestManager(t, repo)
 			engine := game.NewEngine(&stubRules{}, stayers)
 			t.Cleanup(engine.Close)
@@ -1003,8 +1003,7 @@ func TestFinalize_OrdinaryRankedFinishNamesItsLeavers(t *testing.T) {
 			}, engine, game.EndReasonForfeit})
 
 			repo.AssertExpectations(t)
-			repo.AssertNotCalled(t, "FinalizeInterruptedMatch",
-				mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "FinalizeInterruptedMatch", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -1018,7 +1017,7 @@ func TestFinalize_RefreshesTheSeatedPlayersRatings(t *testing.T) {
 	leader, guest := seated(1), seated(2)
 	written := map[uuid.UUID]uint32{leader.UserID: 1516, guest.UserID: 1484}
 	repo := new(MockMatchRepo)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), mock.Anything, mock.Anything, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), mock.Anything).
 		Return(written, nil)
 	m := newTestManager(t, repo)
 	l, err := m.CreateLobby(leader, WithMaxPlayers(2), WithCardGame("mockgame"), WithRanked(true))

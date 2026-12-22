@@ -3,7 +3,10 @@ package testutil
 import (
 	"fmt"
 
+	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
+
+	"uuid"
 )
 
 func Players(n int) []*game.Player {
@@ -20,4 +23,12 @@ func NamedPlayers(names ...string) []*game.Player {
 		players[i] = &game.Player{ID: SeatID(i + 1), UserID: UID(i + 1), Name: name}
 	}
 	return players
+}
+
+func FinishOrder(userIDs ...uuid.UUID) []db.Seat {
+	seats := make([]db.Seat, len(userIDs))
+	for i, id := range userIDs {
+		seats[i] = db.Seat{UserID: id, Place: i + 1}
+	}
+	return seats
 }

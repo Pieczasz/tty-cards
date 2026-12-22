@@ -102,10 +102,10 @@ func TestFinalizeRankedMatchCountsADampedMatch(t *testing.T) {
 	countedBeforeThisRun := dampedCount(t, unsharedGame.Slug)
 
 	for range 3 {
-		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), unsharedGame, userIDs, nil, nil)))
+		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), unsharedGame, testutil.FinishOrder(userIDs...))))
 	}
 	require.Equal(t, countedBeforeThisRun, dampedCount(t, unsharedGame.Slug), "the first three pairings of the day pay")
 
-	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), unsharedGame, userIDs, nil, nil)))
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), unsharedGame, testutil.FinishOrder(userIDs...))))
 	assert.Equal(t, countedBeforeThisRun+1, dampedCount(t, unsharedGame.Slug))
 }

@@ -40,7 +40,7 @@ func newGinRepo() *ginRepo {
 	return &ginRepo{rankedFinalizeRecorder: newRankedFinalizeRecorder()}
 }
 
-func (r *ginRepo) RecordCasualMatch(ctx context.Context, _ db.GameRef, _ []uuid.UUID, _ []int) error {
+func (r *ginRepo) RecordCasualMatch(ctx context.Context, _ db.GameRef, _ []db.Seat) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func (r *ginRepo) RecordCasualMatch(ctx context.Context, _ db.GameRef, _ []uuid.
 }
 
 func (r *ginRepo) FinalizeInterruptedMatch(
-	context.Context, db.GameRef, []uuid.UUID, []int, []uuid.UUID,
+	context.Context, db.GameRef, []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
 	return map[uuid.UUID]uint32{}, nil
 }
@@ -162,7 +162,7 @@ func TestGinRummyRankedHeadsUpFinalizesOnce(t *testing.T) {
 	finalized := repo.calls()
 	require.Len(t, finalized, 1, "a ranked match finalizes once")
 	assert.Equal(t, ginName, finalized[0].gameName)
-	assert.ElementsMatch(t, []uuid.UUID{players[0].UserID, players[1].UserID}, finalized[0].userIDs)
+	assert.ElementsMatch(t, []uuid.UUID{players[0].UserID, players[1].UserID}, finalized[0].userIDs())
 }
 
 func TestGinRummyLeaveMidHandForfeit(t *testing.T) {

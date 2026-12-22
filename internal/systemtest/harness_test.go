@@ -25,7 +25,7 @@ const eventTimeout = 10 * time.Second
 
 type finalizedMatch struct {
 	gameName string
-	userIDs  []uuid.UUID
+	seats    []db.Seat
 }
 
 type finalizeSignal struct {
@@ -67,9 +67,7 @@ func newRankedFinalizeRecorder() *rankedFinalizeRecorder {
 func (r *rankedFinalizeRecorder) FinalizeRankedMatch(
 	ctx context.Context,
 	ref db.GameRef,
-	orderedUserIDs []uuid.UUID,
-	_ []int,
-	_ []uuid.UUID,
+	seats []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -78,12 +76,20 @@ func (r *rankedFinalizeRecorder) FinalizeRankedMatch(
 	r.mu.Lock()
 	r.finalized = append(r.finalized, finalizedMatch{
 		gameName: ref.Name,
-		userIDs:  slices.Clone(orderedUserIDs),
+		seats:    slices.Clone(seats),
 	})
 	r.mu.Unlock()
 
 	r.fire()
 	return map[uuid.UUID]uint32{}, nil
+}
+
+func (f finalizedMatch) userIDs() []uuid.UUID {
+	ids := make([]uuid.UUID, len(f.seats))
+	for i, seat := range f.seats {
+		ids[i] = seat.UserID
+	}
+	return ids
 }
 
 func (r *rankedFinalizeRecorder) calls() []finalizedMatch {
@@ -94,7 +100,7 @@ func (r *rankedFinalizeRecorder) calls() []finalizedMatch {
 	for i, call := range r.finalized {
 		calls[i] = finalizedMatch{
 			gameName: call.gameName,
-			userIDs:  slices.Clone(call.userIDs),
+			seats:    slices.Clone(call.seats),
 		}
 	}
 	return calls

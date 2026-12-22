@@ -26,12 +26,12 @@ func newPokerRepo() *pokerRepo {
 	return &pokerRepo{rankedFinalizeRecorder: newRankedFinalizeRecorder()}
 }
 
-func (pokerRepo) RecordCasualMatch(context.Context, db.GameRef, []uuid.UUID, []int) error {
+func (pokerRepo) RecordCasualMatch(context.Context, db.GameRef, []db.Seat) error {
 	return nil
 }
 
 func (pokerRepo) FinalizeInterruptedMatch(
-	context.Context, db.GameRef, []uuid.UUID, []int, []uuid.UUID,
+	context.Context, db.GameRef, []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
 	return map[uuid.UUID]uint32{}, nil
 }
@@ -123,9 +123,9 @@ func runFullMatch(t *testing.T, seats int, ranked, clock bool) {
 		calls := repo.calls()
 		require.Len(t, calls, 1)
 		require.Equal(t, pokerGame, calls[0].gameName)
-		require.Len(t, calls[0].userIDs, len(players))
+		require.Len(t, calls[0].userIDs(), len(players))
 		for _, p := range players {
-			require.Contains(t, calls[0].userIDs, p.UserID)
+			require.Contains(t, calls[0].userIDs(), p.UserID)
 		}
 	}
 	require.True(t, manager.WaitForFinalizers(5*time.Second))

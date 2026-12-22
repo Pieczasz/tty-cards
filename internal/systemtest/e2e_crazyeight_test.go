@@ -170,9 +170,9 @@ func TestCrazyEights_RankedMidGameLeaveFinalizes(t *testing.T) {
 	finalized := repo.calls()
 	require.Len(t, finalized, 1)
 	assert.Equal(t, mod.Name, finalized[0].gameName)
-	require.Len(t, finalized[0].userIDs, len(players))
+	require.Len(t, finalized[0].userIDs(), len(players))
 	for _, p := range players {
-		assert.Contains(t, finalized[0].userIDs, p.UserID)
+		assert.Contains(t, finalized[0].userIDs(), p.UserID)
 	}
 }
 

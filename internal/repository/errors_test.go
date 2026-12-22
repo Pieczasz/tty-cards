@@ -9,8 +9,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/repository"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 
-	"uuid"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -73,13 +71,13 @@ func TestRepositoriesReportDatabaseFailures(t *testing.T) {
 		},
 		{
 			name: "recording a casual match",
-			call: func() error { return matches.RecordCasualMatch(ctx, ref, []uuid.UUID{user.ID}, nil) },
+			call: func() error { return matches.RecordCasualMatch(ctx, ref, testutil.FinishOrder(user.ID)) },
 			want: "record casual match",
 		},
 		{
 			name: "finalizing a ranked match",
 			call: func() error {
-				return finalizeErr(matches.FinalizeRankedMatch(ctx, ref, []uuid.UUID{user.ID}, nil, nil))
+				return finalizeErr(matches.FinalizeRankedMatch(ctx, ref, testutil.FinishOrder(user.ID)))
 			},
 			want: "finalize ranked match",
 		},
