@@ -171,3 +171,19 @@ func TestUserRepository_BestPlayersShowsARankedResultAtOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestUserRepository_BestPlayersServesTheLongestPageFromTheCache(t *testing.T) {
+	t.Parallel()
+	database := testutil.SetupTestDB(t)
+	repo := repository.NewUserRepository(database)
+	seedLeaderboard(t, database, "one", "two")
+	_, release, reads := holdRankingsQueries(t, database)
+	release()
+
+	for range 2 {
+		_, err := repo.BestPlayers(t.Context(), "", db.MaxLeaderboardRows)
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, int32(1), reads.Load(), "the longest page a caller may ask for is read from the database every time")
+}

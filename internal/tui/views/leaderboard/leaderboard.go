@@ -23,8 +23,7 @@ const (
 	fullChrome     = 6
 	compactChrome  = 4
 
-	screenTitle           = "Leaderboard"
-	maxLeaderboardPlayers = 200
+	screenTitle = "Leaderboard"
 
 	minPlayerWidth = 10
 	maxPlayerWidth = 16
@@ -107,7 +106,7 @@ func (m *model) needsFetch(page int) int {
 	if page*rows < len(m.rankings) || m.exhausted {
 		return 0
 	}
-	need := min(max((page+1)*rows, maxRowsPerPage), maxLeaderboardPlayers)
+	need := min(max((page+1)*rows, maxRowsPerPage), db.MaxLeaderboardRows)
 	if need <= len(m.rankings) {
 		return 0
 	}
@@ -198,7 +197,7 @@ func (m *model) applyLoaded(msg loadedMsg) tea.Cmd {
 		slog.ErrorContext(m.global.RequestContext(), "database error while fetching leaderboard", "error", msg.err)
 		return nil
 	}
-	m.exhausted = len(msg.rankings) < msg.limit || len(msg.rankings) >= maxLeaderboardPlayers
+	m.exhausted = len(msg.rankings) < msg.limit || len(msg.rankings) >= db.MaxLeaderboardRows
 	m.page = min(msg.wantPage, max(m.pageCount()-1, 0))
 	return nil
 }

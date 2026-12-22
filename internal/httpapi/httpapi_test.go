@@ -174,7 +174,7 @@ func TestLeaderboard_Limit(t *testing.T) {
 	}{
 		{name: "absent uses the default", query: "", wantCode: http.StatusOK, wantLimit: defaultLimit},
 		{name: "in range passes through", query: "?limit=10", wantCode: http.StatusOK, wantLimit: 10},
-		{name: "over the cap is clamped", query: "?limit=1000", wantCode: http.StatusOK, wantLimit: maxLeaderboardLimit},
+		{name: "over the cap is clamped", query: "?limit=1000", wantCode: http.StatusOK, wantLimit: db.MaxLeaderboardRows},
 		{name: "zero is refused", query: "?limit=0", wantCode: http.StatusBadRequest},
 		{name: "negative is refused", query: "?limit=-3", wantCode: http.StatusBadRequest},
 		{name: "nonsense is refused", query: "?limit=all", wantCode: http.StatusBadRequest},
