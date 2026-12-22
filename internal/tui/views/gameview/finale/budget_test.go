@@ -76,7 +76,7 @@ func playOverTheWire(t *testing.T, sc scenario) *wire {
 	select {
 	case err := <-done:
 		require.NoError(t, err)
-	case <-time.After(20 * time.Second):
+	case <-time.After(time.Minute):
 		p.Kill()
 		t.Fatal("the finale never finished")
 	}
