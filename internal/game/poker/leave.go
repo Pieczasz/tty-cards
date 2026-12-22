@@ -11,6 +11,7 @@ func (r *Rules) OnPlayerLeave(state *game.State, playerID string) {
 		return
 	}
 	seat.LeftAtHand = extra.HandNumber
+	seat.PlayedOut = seat.BustedAtHand > 0
 	if extra.HandComplete() || seat.AllIn {
 		return
 	}

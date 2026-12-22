@@ -48,6 +48,8 @@ type Standing struct {
 	Player *Player
 	Place  int
 	Left   bool
+	// PlayedOut is a leaver who was already out of the match: placed on the result, not as a leaver.
+	PlayedOut bool
 }
 
 func AnyScoreAtLeast(scores map[string]int, target int) bool {

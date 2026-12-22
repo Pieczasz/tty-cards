@@ -21,7 +21,7 @@ func MatchStandings(state *game.State, viewer string) []Placing {
 	ranked := rankPlayers(state, extra)
 	out := make([]Placing, len(ranked))
 	for i, s := range ranked {
-		out[i] = Placing{SeatView: seatView(extra, s.Player, viewer), Place: s.Place, Left: hasLeft(state, s.Player)}
+		out[i] = Placing{SeatView: seatView(extra, s.Player, viewer), Place: s.Place, Left: !s.PlayedOut && hasLeft(state, s.Player)}
 	}
 	return out
 }

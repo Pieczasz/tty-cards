@@ -23,10 +23,14 @@ type Seat struct {
 
 	BustedAtHand int
 	LeftAtHand   int
+	PlayedOut    bool
 }
 
 func (s *Seat) resetForHand() {
-	*s = Seat{Chips: s.Chips, ChipsAtDeal: s.Chips, BustedAtHand: s.BustedAtHand, LeftAtHand: s.LeftAtHand}
+	*s = Seat{
+		Chips: s.Chips, ChipsAtDeal: s.Chips,
+		BustedAtHand: s.BustedAtHand, LeftAtHand: s.LeftAtHand, PlayedOut: s.PlayedOut,
+	}
 }
 
 type State struct {

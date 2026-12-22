@@ -308,8 +308,24 @@ func chipsInPlay(extra *State) uint {
 
 func rankPlayers(state *game.State, extra *State) []game.Standing {
 	level := stackThenSurvival(extra)
-	seated := placeByResult(slices.Clone(state.Players), level, 1)
-	return append(seated, placeByResult(slices.Clone(state.LeftPlayers), level, len(seated)+1)...)
+	playedOut, forfeited := splitLeavers(state.LeftPlayers, extra)
+	ranked := placeByResult(slices.Concat(state.Players, playedOut), level, 1)
+	ranked = append(ranked, placeByResult(forfeited, level, len(ranked)+1)...)
+	for i, s := range ranked {
+		ranked[i].PlayedOut = slices.Contains(playedOut, s.Player)
+	}
+	return ranked
+}
+
+func splitLeavers(leavers []*game.Player, extra *State) (playedOut, forfeited []*game.Player) {
+	for _, p := range leavers {
+		if extra.seatOrZero(p.ID).PlayedOut {
+			playedOut = append(playedOut, p)
+		} else {
+			forfeited = append(forfeited, p)
+		}
+	}
+	return playedOut, forfeited
 }
 
 func placeByResult(players []*game.Player, level func(a, b *game.Player) int, first int) []game.Standing {

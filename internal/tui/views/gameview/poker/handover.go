@@ -100,20 +100,23 @@ func (m *model) handOverBoard(h gameview.HandOver) string {
 	return m.renderBoard(true)
 }
 
-var forfeitChipsHint = styles.Hint{Key: components.KeyEsc, Label: "forfeit chips and leave"}
+var (
+	forfeitChipsHint = styles.Hint{Key: components.KeyEsc, Label: "forfeit chips and leave"}
+	keepPlaceHint    = styles.Hint{Key: components.KeyEsc, Label: "leave, keeping your place"}
+)
 
 func (m *model) handOverHint() []styles.Hint {
 	if m.matchComplete {
 		return gameview.LobbyHints
 	}
-	next := styles.Hint{Label: "waiting for the next hand"}
+	next, leave := styles.Hint{Label: "waiting for the next hand"}, forfeitChipsHint
 	switch {
 	case m.heroBusted():
-		next.Label = "out of chips, watching until the match ends"
+		next.Label, leave = "out of chips, watching until the match ends", keepPlaceHint
 	case m.canDeal():
 		next = styles.Hint{Key: components.KeyEnter, Label: "deal hand " + strconv.Itoa(m.handNumber+1)}
 	case m.Base.CurrentPlayerName != "":
 		next.Label = "waiting for " + m.Base.CurrentPlayerName + " to deal hand " + strconv.Itoa(m.handNumber+1)
 	}
-	return []styles.Hint{next, forfeitChipsHint}
+	return []styles.Hint{next, leave}
 }

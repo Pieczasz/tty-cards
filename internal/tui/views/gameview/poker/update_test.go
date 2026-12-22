@@ -14,6 +14,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -119,8 +120,52 @@ func TestHandOverHint_SaysWhatEscCosts(t *testing.T) {
 
 	assert.Contains(t, hintText(m.handOverHint()), "forfeit")
 
+	chips := m.heroSeat().Chips
+	m.heroSeat().Chips = 0
+	assert.Contains(t, hintText(m.handOverHint()), "keeping your place")
+	m.heroSeat().Chips = chips
+
 	m.matchComplete = true
 	assert.NotContains(t, hintText(m.handOverHint()), "forfeit", "the match is over, esc costs nothing")
+}
+
+func TestLeaving_AnEliminatedPlayerKeepsTheirPlace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		chips        uint
+		allIn        bool
+		handComplete bool
+		wantKeeps    bool
+	}{
+		{name: "eliminated, watching a later hand", wantKeeps: true},
+		{name: "just eliminated", allIn: true, handComplete: true, wantKeeps: true},
+		{name: "all in with the hand still open", allIn: true},
+		{name: "still has chips", chips: 500, handComplete: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, m := startedTable(t)
+			hero := m.heroSeat()
+			require.NotNil(t, hero)
+			hero.Chips, hero.AllIn, m.handComplete = tt.chips, tt.allIn, tt.handComplete
+
+			m.PlayedOut = m.heroPlayedOut()
+			m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+			prompt, asking := m.LeaveConfirmScreen()
+
+			require.True(t, asking)
+			if tt.wantKeeps {
+				assert.Contains(t, tuitest.StripANSI(prompt), "You keep your place")
+				assert.NotContains(t, prompt, "forfeit")
+			} else {
+				assert.Contains(t, tuitest.StripANSI(prompt), "forfeit")
+			}
+		})
+	}
 }
 
 func TestHandOverHint_NamesTheHandAboutToBeDealt(t *testing.T) {
