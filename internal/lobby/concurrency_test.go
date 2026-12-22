@@ -300,6 +300,7 @@ func TestConcurrent_GraceExpiryRacesReconnect(t *testing.T) {
 		for i := range iterations {
 			m, l, _, guest := startedGame(t)
 			m.DisconnectPlayer(t.Context(), guest)
+			held := m.heldSeats(l)
 
 			var (
 				wg   sync.WaitGroup
@@ -307,7 +308,7 @@ func TestConcurrent_GraceExpiryRacesReconnect(t *testing.T) {
 			)
 			wg.Go(func() {
 				<-gate
-				m.expireLeaveGen(guest, 0)
+				m.expireHolds(held)
 			})
 			wg.Go(func() {
 				<-gate
@@ -588,9 +589,7 @@ var waysEverySeatLeavesAtOnce = map[string]func(*testing.T, *Manager, []*game.Pl
 		for _, p := range players {
 			m.DisconnectPlayer(t.Context(), p)
 		}
-		m.mu.Lock()
-		generations := m.heldSeatsLocked(nil)
-		m.mu.Unlock()
+		generations := m.heldSeats(nil)
 		require.Len(t, generations, len(players))
 		atTheSameMoment(players, func(p *game.Player) { m.expireLeaveGen(p, generations[p.ID]) })
 	},

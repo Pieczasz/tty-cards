@@ -364,9 +364,9 @@ func TestFinalize_WriteOutlivesACancelledAppContext(t *testing.T) {
 	engine := game.NewEngine(&stubRules{}, seats)
 	t.Cleanup(engine.Close)
 
-	m.finalizeFinishedGame(finalizeRequest{
+	m.finalize(finishedGame{finalizeRequest{
 		lobbyCode: "FFFFFFFF", game: gameRef("Mock"), startedAt: time.Now(),
-	}, engine, game.EndReasonWin)
+	}, engine, game.EndReasonWin})
 
 	repo.AssertExpectations(t)
 }

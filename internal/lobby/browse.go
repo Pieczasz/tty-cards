@@ -91,7 +91,7 @@ func (m *Manager) currentRatings(p *game.Player) map[string]uint32 {
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return withRatings(p, m.written[p.ID]).Ratings
+	return withRatings(p, m.freshRatings[p.ID]).Ratings
 }
 
 func (f BrowseFilter) limit() int {

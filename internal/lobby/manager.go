@@ -30,20 +30,19 @@ const (
 var lobbyCodePattern = regexp.MustCompile(`^[A-Z0-9]{8}$`)
 
 type Manager struct {
-	mu                 sync.RWMutex
-	lobbies            map[string]*Lobby
-	playerLobby        map[string]*Lobby
-	written            map[string]map[string]uint32
-	games              *game.Registry
-	browse             browseCache
-	matchRepo          db.MatchRepository
-	appCtx             context.Context
-	joinLimiter        *ratelimit.SlidingWindow
-	watchers           drain.Gate
-	shuttingDown       atomic.Bool
-	grace              graceTimers
-	engineOpts         []game.EngineOption
-	heldSeatsCollected func()
+	mu           sync.RWMutex
+	lobbies      map[string]*Lobby
+	playerLobby  map[string]*Lobby
+	freshRatings map[string]map[string]uint32
+	games        *game.Registry
+	browse       browseCache
+	matchRepo    db.MatchRepository
+	appCtx       context.Context
+	joinLimiter  *ratelimit.SlidingWindow
+	watchers     drain.Gate
+	shuttingDown atomic.Bool
+	grace        graceTimers
+	engineOpts   []game.EngineOption
 }
 
 func NewManager(ctx context.Context, matchRepo db.MatchRepository, games *game.Registry) *Manager {
@@ -51,14 +50,14 @@ func NewManager(ctx context.Context, matchRepo db.MatchRepository, games *game.R
 		panic("lobby.NewManager: nil game registry")
 	}
 	return &Manager{
-		lobbies:     make(map[string]*Lobby),
-		playerLobby: make(map[string]*Lobby),
-		written:     make(map[string]map[string]uint32),
-		games:       games,
-		grace:       newGraceTimers(),
-		matchRepo:   matchRepo,
-		appCtx:      ctx,
-		joinLimiter: ratelimit.New(joinRateLimitCount, joinRateLimitWindow),
+		lobbies:      make(map[string]*Lobby),
+		playerLobby:  make(map[string]*Lobby),
+		freshRatings: make(map[string]map[string]uint32),
+		games:        games,
+		grace:        newGraceTimers(),
+		matchRepo:    matchRepo,
+		appCtx:       ctx,
+		joinLimiter:  ratelimit.New(joinRateLimitCount, joinRateLimitWindow),
 	}
 }
 
@@ -90,7 +89,7 @@ func (m *Manager) CreateLobby(leader *game.Player, opts ...Option) (*Lobby, erro
 	if err != nil {
 		return nil, err
 	}
-	lobby := m.newLobby(code, mod, options, withRatings(leader, m.written[leader.ID]))
+	lobby := m.newLobby(code, mod, options, withRatings(leader, m.freshRatings[leader.ID]))
 	m.lobbies[code] = lobby
 	m.playerLobby[lobby.leader.ID] = lobby
 	m.browse.invalidate()
@@ -179,7 +178,7 @@ func (m *Manager) join(code string, p *game.Player) (_ *Lobby, outcome string, _
 	if !exists {
 		return nil, "not_found", errLobbyNotFound
 	}
-	p = withRatings(p, m.written[p.ID])
+	p = withRatings(p, m.freshRatings[p.ID])
 	if err := lobby.addGuest(p); err != nil {
 		return nil, "refused", err
 	}
