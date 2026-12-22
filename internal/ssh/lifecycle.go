@@ -105,7 +105,7 @@ func (reg *sessionRegistry) startSession(s ssh.Session) *sessionState {
 	pty, _, _ := s.Pty()
 	tracer := otel.Tracer("tty-cards/ssh")
 	//nolint:spancheck // the span outlives this function: finishSession ends it, and release runs after that
-	ctx, span := tracer.Start(s.Context(), "ssh.session",
+	ctx, _ := tracer.Start(s.Context(), "ssh.session",
 		trace.WithAttributes(
 			// Neither address nor username: the log line with this trace's id carries the network, and the two stores must not name who used it.
 			attribute.String("client_version", printableVersion(s.Context())),
@@ -114,7 +114,7 @@ func (reg *sessionRegistry) startSession(s ssh.Session) *sessionState {
 		))
 
 	st := &sessionState{
-		traceCtx: ctx, span: span, started: time.Now(),
+		traceCtx: ctx, started: time.Now(),
 		messages: newTokenBucket(terminalMessagesPerSecond, terminalMessageBurst),
 	}
 	reg.store(s, st)
@@ -123,7 +123,7 @@ func (reg *sessionRegistry) startSession(s ssh.Session) *sessionState {
 		"client_net", clientNet(s.RemoteAddr()),
 		"client_version", printableVersion(s.Context()),
 	)
-	return st //nolint:spancheck // the span outlives this call: finishSession ends it, and release runs after that
+	return st
 }
 
 func (reg *sessionRegistry) finishSession(s ssh.Session, st *sessionState) {
@@ -142,7 +142,7 @@ func (reg *sessionRegistry) finishSession(s ssh.Session, st *sessionState) {
 		"outcome", outcome,
 	)
 
-	st.span.End()
+	trace.SpanFromContext(st.traceCtx).End()
 }
 
 // The client picks these bytes: a C1 control or a bidi override would act on the terminal an operator reads the log in.
@@ -180,15 +180,12 @@ func (reg *sessionRegistry) recordSessionPanic(s ssh.Session, r any) {
 	err := fmt.Errorf("panic during ssh session: %v", r)
 	var ctx context.Context = s.Context()
 	if st, ok := reg.load(s); ok {
-		if st.traceCtx != nil {
-			ctx = st.traceCtx
-		}
 		st.panicked = true
-		if st.span != nil {
-			st.span.RecordError(err, trace.WithStackTrace(true))
-			st.span.SetStatus(codes.Error, "panic during ssh session")
-		}
+		ctx = st.traceCtx
 	}
+	span := trace.SpanFromContext(ctx)
+	span.RecordError(err, trace.WithStackTrace(true))
+	span.SetStatus(codes.Error, "panic during ssh session")
 	observability.SSHPanicRecovered(ctx)
 	slog.ErrorContext(ctx, "critical panic recovered during ssh session",
 		"panic", r,

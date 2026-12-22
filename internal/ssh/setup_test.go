@@ -414,7 +414,7 @@ func TestFailSessionf_MarksTheSessionSpan(t *testing.T) {
 	ctx, span := provider.Tracer("test").Start(t.Context(), "ssh.session")
 	s := &stubSession{addr: stubAddr{"10.0.0.12:1"}}
 	reg := &sessionRegistry{}
-	reg.store(s, &sessionState{traceCtx: ctx, span: span})
+	reg.store(s, &sessionState{traceCtx: ctx})
 
 	reg.failSessionf(s, "rejected_full", errServerFull, "full\n")
 	span.End()
