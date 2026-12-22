@@ -172,6 +172,14 @@ unnoticed for so long.
 - **Terminal input is bounded per session**: about 60 messages a second (bursts to
   120) and one window resize per 100 ms. Typing and key repeat never come near it.
   Only ASCII input is read; nothing here takes anything else.
+- **A stranger could run the server out of memory.** The ssh library keeps whatever
+  a client sends until something reads it, about 100 MB a connection, and a few
+  dozen connections were enough. Unread data is now thrown away, signals are
+  refused, and a connection is slowed to 32 KiB a second after its first 256 KiB.
+- **Expensive key exchanges are no longer offered**: a client could ask for one after
+  another and keep the CPU busy. Any OpenSSH since 6.5 connects as before; a client
+  that knows only Diffie-Hellman groups, P-384 or P-521 cannot.
+- **Traces no longer carry the username**, which tied it to a network by way of the logs.
 - **One connection can open at most 16 session channels**, new sessions are
   limited per network before any database read, a channel that never asks for a
   shell is closed after 30 seconds, and a login gives up after 5 seconds with a
