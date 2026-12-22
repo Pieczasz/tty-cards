@@ -69,20 +69,9 @@ func readTable(t *testing.T, engine *game.Engine) tableView {
 	return view
 }
 
-func pokerPlayer(t *testing.T, players []*game.Player, id string) *game.Player {
-	t.Helper()
-	for _, p := range players {
-		if p.ID == id {
-			return p
-		}
-	}
-	t.Fatalf("no seated player %s", id)
-	return nil
-}
-
 func leaveSeat(t *testing.T, manager *lobby.Manager, table *lobby.Lobby, players []*game.Player, id string) {
 	t.Helper()
-	p := pokerPlayer(t, players, id)
+	p := playerByID(t, players, id)
 	manager.LeaveLobby(p)
 	require.False(t, table.HasPlayer(p), "leaving must drop %s from the roster", id)
 }
@@ -267,7 +256,7 @@ func leaveLastAgainstAllIn(t *testing.T, seats int) {
 
 	last := engine.CurrentPlayerID()
 	require.NotContains(t, allIn, last)
-	manager.LeaveLobby(pokerPlayer(t, players, last))
+	manager.LeaveLobby(playerByID(t, players, last))
 
 	require.True(t, engine.IsFinished())
 	require.Equal(t, game.EndReasonAbandoned, engine.EndReason())
@@ -283,13 +272,7 @@ func TestPokerE2E_IllegalActionsThenTimeout(t *testing.T) {
 	before := chipsInPlay(t, engine)
 	actor := engine.CurrentPlayerID()
 
-	var other string
-	for _, p := range players {
-		if p.ID != actor {
-			other = p.ID
-			break
-		}
-	}
+	other := otherSeatID(players, actor)
 	require.NotEmpty(t, other)
 
 	require.ErrorContains(t, engine.SubmitAction(other, poker.ActionFold{}), "wait for your turn")
@@ -365,16 +348,7 @@ func TestPokerE2E_WrongSeatAndLeaveRace(t *testing.T) {
 	}
 	close(start)
 
-	done := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("wrong-seat actions raced with LeaveLobby and hung")
-	}
+	waitOrFail(t, &wg, 15*time.Second)
 	var recovered []any
 	close(panics)
 	for r := range panics {

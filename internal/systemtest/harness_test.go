@@ -184,24 +184,60 @@ func playerByID(t *testing.T, players []*game.Player, id string) *game.Player {
 	return nil
 }
 
+func otherSeatID(players []*game.Player, id string) string {
+	for _, p := range players {
+		if p.ID != id {
+			return p.ID
+		}
+	}
+	return ""
+}
+
+func requireLeft(t *testing.T, engine *game.Engine, id string) {
+	t.Helper()
+	for _, s := range engine.Standings() {
+		if s.Player != nil && s.Player.ID == id {
+			require.True(t, s.Left)
+			return
+		}
+	}
+	t.Fatalf("leaver %s missing from standings", id)
+}
+
 const clockPlayOutSteps = 5000
 
 func playOutByClock(t *testing.T, engine *game.Engine) {
 	t.Helper()
-	for step := range clockPlayOutSteps {
+	for range clockPlayOutSteps {
 		if engine.IsFinished() {
 			return
 		}
-		id := engine.CurrentPlayerID()
-		require.NotEmpty(t, id, "step %d: finished tables have no actor, unfinished ones must", step)
-		var act game.Action
-		engine.WithState(func(s *game.State) {
-			act = s.Rules.TimeoutAction(s)
-		})
-		require.NotNil(t, act, "step %d: TimeoutAction returned nil", step)
-		require.NoError(t, engine.SubmitAction(id, act), "step %d: %s", step, act.Name())
+		clockStep(t, engine)
 	}
 	require.True(t, engine.IsFinished(), "match did not end within %d auto-play steps", clockPlayOutSteps)
+}
+
+func clockSteps(t *testing.T, engine *game.Engine, steps int) {
+	t.Helper()
+	for step := range steps {
+		require.False(t, engine.IsFinished(), "ended at auto-play step %d of %d", step, steps)
+		clockStep(t, engine)
+	}
+}
+
+func clockStep(t *testing.T, engine *game.Engine) {
+	t.Helper()
+	id := engine.CurrentPlayerID()
+	require.NotEmpty(t, id, "a table in play has a seat to act")
+	act := timeoutAction(engine)
+	require.NotNil(t, act, "TimeoutAction returned nil")
+	require.NoError(t, engine.SubmitAction(id, act), "%s", act.Name())
+}
+
+func timeoutAction(engine *game.Engine) game.Action {
+	var act game.Action
+	engine.WithState(func(s *game.State) { act = s.Rules.TimeoutAction(s) })
+	return act
 }
 
 func startFilledLobby(
@@ -209,17 +245,18 @@ func startFilledLobby(
 ) (*lobby.Lobby, *game.Engine, []*game.Player) {
 	t.Helper()
 	require.GreaterOrEqual(t, n, 2)
-	players := numberedPlayers(n)
+	players := nPlayers(1, n)
 	l := seatPlayers(t, manager, players, lobby.WithCardGame(slug), lobby.WithMaxPlayers(n), lobby.WithRanked(ranked))
 	return l, startGame(t, manager, l, players), players
 }
 
-func numberedPlayers(n int) []*game.Player {
-	players := make([]*game.Player, n)
+func nPlayers(start, n int) []*game.Player {
+	out := make([]*game.Player, n)
 	for i := range n {
-		players[i] = newPlayer(testutil.UID(i+1), fmt.Sprintf("p%d", i+1))
+		id := start + i
+		out[i] = newPlayer(testutil.UID(id), fmt.Sprintf("p%d", id))
 	}
-	return players
+	return out
 }
 
 func seatPlayers(t *testing.T, manager *lobby.Manager, players []*game.Player, opts ...lobby.Option) *lobby.Lobby {
@@ -257,4 +294,28 @@ func subscribeLobby(t *testing.T, l *lobby.Lobby, playerID string) <-chan lobby.
 	require.NoError(t, err)
 	t.Cleanup(func() { l.Unsubscribe(playerID, events) })
 	return events
+}
+
+func waitOrFail(t *testing.T, wg *sync.WaitGroup, d time.Duration) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(d):
+		t.Fatal("timed out waiting for lobby operations")
+	}
+}
+
+func removeAtCleanup(t *testing.T, manager *lobby.Manager, codes ...string) {
+	t.Helper()
+	t.Cleanup(func() {
+		for _, code := range codes {
+			manager.RemoveLobby(code)
+		}
+		require.True(t, manager.WaitForFinalizers(15*time.Second), "watchers did not drain")
+	})
 }

@@ -69,7 +69,7 @@ func TestUno_RankedLeaveFinalizesLeaver(t *testing.T) {
 
 	l, engine, players := startFilledLobby(t, m, unoSlug, n, true)
 	cards := unoCards(engine)
-	clockUno(t, engine, 5)
+	clockSteps(t, engine, 5)
 	require.False(t, engine.IsFinished(), "five draws must not end a fresh uno hand")
 
 	leaver := players[1]
@@ -123,11 +123,7 @@ func TestUno_IllegalActionsThenClock(t *testing.T) {
 		}), "must choose a valid color")
 	}
 
-	other := players[0]
-	if other.ID == current {
-		other = players[1]
-	}
-	require.ErrorContains(t, engine.SubmitAction(other.ID, unorules.ActionDrawCard{}), "wait for your turn")
+	require.ErrorContains(t, engine.SubmitAction(otherSeatID(players, current), unorules.ActionDrawCard{}), "wait for your turn")
 	require.Equal(t, before, unoSnap(engine))
 	require.False(t, engine.IsFinished())
 
@@ -186,9 +182,7 @@ func TestUno_ConcurrentWrongSeat(t *testing.T) {
 		if id == "" {
 			break
 		}
-		var act game.Action
-		engine.WithState(func(s *game.State) { act = s.Rules.TimeoutAction(s) })
-		_ = engine.SubmitAction(id, act)
+		_ = engine.SubmitAction(id, timeoutAction(engine))
 	}
 	wg.Wait()
 
@@ -311,26 +305,8 @@ func playUnoBiased(t *testing.T, engine *game.Engine, prefer []deck.Rank) deck.R
 		require.NoError(t, engine.SubmitAction(id, act))
 		return act.Card.Rank
 	}
-	var timeout game.Action
-	engine.WithState(func(s *game.State) { timeout = s.Rules.TimeoutAction(s) })
-	require.NotNil(t, timeout)
-	require.NoError(t, engine.SubmitAction(id, timeout))
+	clockStep(t, engine)
 	return 0
-}
-
-func clockUno(t *testing.T, engine *game.Engine, steps int) {
-	t.Helper()
-	for range steps {
-		if engine.IsFinished() {
-			return
-		}
-		id := engine.CurrentPlayerID()
-		require.NotEmpty(t, id)
-		var act game.Action
-		engine.WithState(func(s *game.State) { act = s.Rules.TimeoutAction(s) })
-		require.NotNil(t, act)
-		require.NoError(t, engine.SubmitAction(id, act))
-	}
 }
 
 func readyRematch(
@@ -372,17 +348,6 @@ func assertUnoMatch(t *testing.T, engine *game.Engine, players []*game.Player, c
 	for _, p := range players {
 		require.Contains(t, got, p.ID)
 	}
-}
-
-func requireLeft(t *testing.T, engine *game.Engine, id string) {
-	t.Helper()
-	for _, s := range engine.Standings() {
-		if s.Player != nil && s.Player.ID == id {
-			require.True(t, s.Left)
-			return
-		}
-	}
-	t.Fatalf("leaver %s missing from standings", id)
 }
 
 type unoView struct {

@@ -26,9 +26,8 @@ import (
 )
 
 const (
-	ginSlug       = "gin_rummy"
-	ginName       = "Gin Rummy"
-	ginClockSteps = 5000
+	ginSlug = "gin_rummy"
+	ginName = "Gin Rummy"
 )
 
 type ginRepo struct {
@@ -53,14 +52,6 @@ func (r *ginRepo) FinalizeInterruptedMatch(
 	context.Context, db.GameRef, []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
 	return map[uuid.UUID]uint32{}, nil
-}
-
-func releaseLobby(t *testing.T, manager *lobby.Manager, code string) {
-	t.Helper()
-	t.Cleanup(func() {
-		manager.RemoveLobby(code)
-		require.True(t, manager.WaitForFinalizers(5*time.Second), "watchers must drain")
-	})
 }
 
 func assertGinStandings(t *testing.T, engine *game.Engine, players []*game.Player) {
@@ -90,19 +81,9 @@ func ginExtra(t *testing.T, engine *game.Engine) (hand int, over, match bool) {
 	return hand, over, match
 }
 
-func clockStep(t *testing.T, engine *game.Engine) {
-	t.Helper()
-	id := engine.CurrentPlayerID()
-	require.NotEmpty(t, id)
-	var act game.Action
-	engine.WithState(func(s *game.State) { act = s.Rules.TimeoutAction(s) })
-	require.NotNil(t, act)
-	require.NoError(t, engine.SubmitAction(id, act))
-}
-
 func playUntilBetweenHands(t *testing.T, engine *game.Engine) {
 	t.Helper()
-	for step := range ginClockSteps {
+	for step := range clockPlayOutSteps {
 		if engine.IsFinished() {
 			t.Fatalf("match ended at step %d before a between-hands window", step)
 		}
@@ -112,16 +93,7 @@ func playUntilBetweenHands(t *testing.T, engine *game.Engine) {
 		}
 		clockStep(t, engine)
 	}
-	t.Fatalf("no between-hands window within %d steps", ginClockSteps)
-}
-
-func otherSeatID(players []*game.Player, id string) string {
-	for _, p := range players {
-		if p.ID != id {
-			return p.ID
-		}
-	}
-	return ""
+	t.Fatalf("no between-hands window within %d steps", clockPlayOutSteps)
 }
 
 func TestGinRummyCasualHeadsUpPlaysOut(t *testing.T) {
@@ -132,7 +104,7 @@ func TestGinRummyCasualHeadsUpPlaysOut(t *testing.T) {
 			repo := newGinRepo()
 			manager := lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
 			l, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
-			releaseLobby(t, manager, l.Code())
+			removeAtCleanup(t, manager, l.Code())
 
 			playOutByClock(t, engine)
 
@@ -150,7 +122,7 @@ func TestGinRummyRankedHeadsUpFinalizesOnce(t *testing.T) {
 	repo := newRankedFinalizeRecorder()
 	manager := lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
 	l, engine, players := startFilledLobby(t, manager, ginSlug, 2, true)
-	releaseLobby(t, manager, l.Code())
+	removeAtCleanup(t, manager, l.Code())
 
 	playOutByClock(t, engine)
 
@@ -170,7 +142,7 @@ func TestGinRummyLeaveMidHandForfeit(t *testing.T) {
 	repo := newGinRepo()
 	manager := lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
 	l, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
-	releaseLobby(t, manager, l.Code())
+	removeAtCleanup(t, manager, l.Code())
 
 	stayer, leaver := players[0], players[1]
 	require.NotPanics(t, func() { manager.LeaveLobby(leaver) })
@@ -214,7 +186,7 @@ func TestGinRummyForeignActionAndWrongSeat(t *testing.T) {
 	t.Parallel()
 	manager := lobby.NewManager(t.Context(), newGinRepo(), catalog.NewRegistry())
 	l, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
-	releaseLobby(t, manager, l.Code())
+	removeAtCleanup(t, manager, l.Code())
 
 	actor := engine.CurrentPlayerID()
 	wrong := otherSeatID(players, actor)
@@ -258,7 +230,7 @@ func TestGinRummyBetweenHandsRefusesOtherMoves(t *testing.T) {
 	t.Parallel()
 	manager := lobby.NewManager(t.Context(), newGinRepo(), catalog.NewRegistry())
 	l, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
-	releaseLobby(t, manager, l.Code())
+	removeAtCleanup(t, manager, l.Code())
 
 	actor := engine.CurrentPlayerID()
 	require.ErrorContains(t, engine.SubmitAction(actor, ginrummy.ActionNextHand{}), "still being played")

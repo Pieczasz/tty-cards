@@ -31,37 +31,31 @@ for tool in tmux ssh-keygen; do
 	}
 done
 
-PLAYERS=()
-for name in "${NAMES[@]}"; do
-	PLAYERS+=("$name:$KEY_DIR/$name")
-done
-
 ensure_key() {
-	local key="$1"
+	local key="$KEY_DIR/$1"
 	[ -r "$key" ] && return
 	mkdir -p "$KEY_DIR"
 	chmod 700 "$KEY_DIR"
-	ssh-keygen -q -t ed25519 -N '' -C "tty-cards-dev $(basename "$key")" -f "$key"
+	ssh-keygen -q -t ed25519 -N '' -C "tty-cards-dev $1" -f "$key"
 	echo "created $key"
 }
 
 if [ -z "${TC_DRY_RUN:-}" ]; then
-	for player in "${PLAYERS[@]}"; do
-		ensure_key "${player#*:}"
+	for name in "${NAMES[@]}"; do
+		ensure_key "$name"
 	done
 fi
 
 # IdentitiesOnly stops a loaded ssh-agent from offering another key first and
 # logging every player in as the same user.
 ssh_command() {
-	local user="$1" key="$2"
 	printf 'ssh -p %s -i %s -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR %s@%s' \
-		"$PORT" "$key" "$user" "$HOST"
+		"$PORT" "$KEY_DIR/$1" "$1" "$HOST"
 }
 
 if [ -n "${TC_DRY_RUN:-}" ]; then
-	for player in "${PLAYERS[@]}"; do
-		ssh_command "${player%%:*}" "${player#*:}"
+	for name in "${NAMES[@]}"; do
+		ssh_command "$name"
 		echo
 	done
 	exit 0
@@ -79,16 +73,15 @@ done || true
 tmux kill-session -t "$SESSION" 2>/dev/null || true
 
 first=1
-for player in "${PLAYERS[@]}"; do
-	user="${player%%:*}"
-	command="$(ssh_command "$user" "${player#*:}")"
+for name in "${NAMES[@]}"; do
+	command="$(ssh_command "$name")"
 	if [ "$first" = 1 ]; then
-		tmux new-session -d -s "$SESSION" -n "$user" "$command"
+		tmux new-session -d -s "$SESSION" -n "$name" "$command"
 		first=0
 	elif [ "$LAYOUT" = panes ]; then
 		tmux split-window -t "$SESSION" "$command"
 	else
-		tmux new-window -t "$SESSION" -n "$user" "$command"
+		tmux new-window -t "$SESSION" -n "$name" "$command"
 	fi
 done
 

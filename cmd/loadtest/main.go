@@ -348,7 +348,7 @@ const termWidth, termHeight = 80, 24
 var playerTermSize = termSize{termWidth, termHeight}
 
 func (r *results) termSizeFor(role role) termSize {
-	if role.plays() || r.menuSize == (termSize{}) {
+	if role.plays() {
 		return playerTermSize
 	}
 	return r.menuSize

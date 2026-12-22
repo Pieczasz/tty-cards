@@ -1,11 +1,9 @@
 ---
-import { getCollection } from "astro:content";
 import TerminalWindow from "../../components/TerminalWindow.astro";
 import Base from "../../layouts/Base.astro";
+import { publishedPosts } from "../../posts";
 
-const posts = (await getCollection("blog", ({ data }) => !data.draft)).sort(
-  (a, b) => b.data.date.valueOf() - a.data.date.valueOf(),
-);
+const posts = await publishedPosts();
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 

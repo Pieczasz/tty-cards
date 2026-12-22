@@ -55,6 +55,8 @@ const placeholderRows = [0, 1, 2, 3, 4];
 </div>
 
 <script>
+  import { escapeHtml } from "../scripts/escape-html";
+
   type Stats = {
     players_online: number;
     hands_in_play: number;
@@ -73,17 +75,6 @@ const placeholderRows = [0, 1, 2, 3, 4];
   const NOTE_LIVE = `<span class="text-ok">*</span> live from the server, refreshed every 30s`;
   const NOTE_UNREACHABLE = `server unreachable - the numbers are shy right now. The game still works: <span class="text-accent">ssh tty.cards</span>`;
   const EMPTY_BOARD = `<li class="py-row text-dim">No ranked games played yet. Be first.</li>`;
-
-  const HTML_ENTITIES: Record<string, string> = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  };
-
-  const escapeHtml = (value: unknown) =>
-    String(value ?? "").replace(/[&<>"']/g, (c) => HTML_ENTITIES[c] as string);
 
   const countsMayAnimate = !matchMedia("(prefers-reduced-motion: reduce)")
     .matches;

@@ -197,7 +197,7 @@ func stripCards(line string) (cards []card, cursor int) {
 		if m[1] == ">" {
 			cursor = len(cards)
 		}
-		cards = append(cards, card{rank: strings.TrimSpace(m[2]), suit: m[3]})
+		cards = append(cards, card{rank: m[2], suit: m[3]})
 	}
 	return cards, cursor
 }

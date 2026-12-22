@@ -1,14 +1,13 @@
 ---
 interface Props {
   href: string;
-  label?: string;
-  class?: string;
+  label: string;
 }
 
-const { href, label = "blog", class: className } = Astro.props;
+const { href, label } = Astro.props;
 ---
 
-<a href={href} class:list={["back", className]}>
+<a href={href} class="back">
   <span class="arrow" aria-hidden="true">
     <svg class="chev" viewBox="0 0 6 10" fill="none" focusable="false">
       <path d="M5.2 1 L1.2 5 L5.2 9" />

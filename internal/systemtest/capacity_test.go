@@ -56,26 +56,14 @@ func TestCapacity_MemoryPerTable(t *testing.T) {
 
 func openTable(t *testing.T, manager *lobby.Manager, idx, n int) *lobby.Lobby {
 	t.Helper()
-	leader := benchPlayer(idx, 0)
-	l, err := manager.CreateLobby(leader,
-		lobby.WithCardGame("poker"),
-		lobby.WithMaxPlayers(9),
-		lobby.WithPrivate(false),
-	)
-	require.NoError(t, err)
+	players := make([]*game.Player, n)
+	for seat := range players {
+		players[seat] = benchPlayer(idx, seat)
+	}
+	l := seatPlayers(t, manager, players,
+		lobby.WithCardGame(pokerSlug), lobby.WithMaxPlayers(9), lobby.WithPrivate(false))
 	t.Cleanup(func() { manager.RemoveLobby(l.Code()) })
-
-	guests := make([]*game.Player, 0, n-1)
-	for i := 1; i < n; i++ {
-		g := benchPlayer(idx, i)
-		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), g)))
-		guests = append(guests, g)
-	}
-
-	require.NoError(t, manager.ToggleReady(leader))
-	for _, g := range guests {
-		require.NoError(t, manager.ToggleReady(g))
-	}
+	readyAll(t, manager, players)
 	return l
 }
 

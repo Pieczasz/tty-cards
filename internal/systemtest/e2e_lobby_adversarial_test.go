@@ -13,7 +13,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
-	"github.com/Pieczasz/tty-cards/internal/testutil"
 
 	"github.com/stretchr/testify/require"
 )
@@ -400,9 +399,7 @@ func TestE2E_BrowseFiltersWhileTablesStart(t *testing.T) {
 	uno := mustCreate(t, manager, ps[3], "uno", 4, false)
 	require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), uno.Code(), ps[4])))
 	hearts := mustCreate(t, manager, ps[5], "hearts", 4, true)
-	t.Cleanup(func() {
-		releaseTables(t, manager, casual.Code(), ranked.Code(), uno.Code(), hearts.Code())
-	})
+	removeAtCleanup(t, manager, casual.Code(), ranked.Code(), uno.Code(), hearts.Code())
 
 	requireBrowse(t, manager, lobby.BrowseFilter{Slug: "poker"}, casual.Code(), ranked.Code())
 	requireBrowse(t, manager, lobby.BrowseFilter{Slug: "uno"}, uno.Code())
@@ -482,7 +479,7 @@ func TestE2E_ConcurrentLobbyTraffic(t *testing.T) {
 	for i, h := range hosts {
 		codes[i] = mustCreate(t, manager, h, "poker", 4, false).Code()
 	}
-	t.Cleanup(func() { releaseTables(t, manager, codes...) })
+	removeAtCleanup(t, manager, codes...)
 
 	var wg sync.WaitGroup
 	for seed := range 8 {
@@ -521,7 +518,7 @@ func TestE2E_SubscribeExhaustion(t *testing.T) {
 		manager := newAdversarialManager(t)
 		host := nPlayers(1, 1)[0]
 		l := mustCreate(t, manager, host, "poker", 4, true)
-		t.Cleanup(func() { releaseTables(t, manager, l.Code()) })
+		removeAtCleanup(t, manager, l.Code())
 
 		kept, err := l.Subscribe(host.ID)
 		require.NoError(t, err)
@@ -563,7 +560,7 @@ func TestE2E_SubscribeExhaustion(t *testing.T) {
 		t.Parallel()
 		manager := newAdversarialManager(t)
 		l, engine, _ := startFilledLobby(t, manager, "poker", 2, false)
-		t.Cleanup(func() { releaseTables(t, manager, l.Code()) })
+		removeAtCleanup(t, manager, l.Code())
 
 		n := 0
 		var one <-chan game.Event
@@ -592,7 +589,7 @@ func TestE2E_ReconnectOverlap(t *testing.T) {
 	t.Parallel()
 	manager := newAdversarialManager(t)
 	l, _, players := startFilledLobby(t, manager, "poker", 2, false)
-	t.Cleanup(func() { releaseTables(t, manager, l.Code()) })
+	removeAtCleanup(t, manager, l.Code())
 	guest := players[1]
 	other := nPlayers(50, 1)[0]
 
@@ -631,7 +628,7 @@ func TestE2E_CatalogGamesTakeClockSteps(t *testing.T) {
 			t.Parallel()
 			manager := newAdversarialManager(t)
 			l, engine, players := startFilledLobby(t, manager, entry.Slug, entry.MinPlayers, false)
-			t.Cleanup(func() { releaseTables(t, manager, l.Code()) })
+			removeAtCleanup(t, manager, l.Code())
 			clockSteps(t, engine, 8)
 			require.False(t, engine.IsFinished(), "a few clock steps must not play out the match")
 			require.NotNil(t, l.ActiveGame())
@@ -650,7 +647,7 @@ func TestE2E_CrackPlayingAndSpamCreate(t *testing.T) {
 		t.Parallel()
 		manager := newAdversarialManager(t)
 		l, engine, players := startFilledLobby(t, manager, "poker", 3, true)
-		t.Cleanup(func() { releaseTables(t, manager, l.Code()) })
+		removeAtCleanup(t, manager, l.Code())
 		leaver := players[2]
 		ranked := l.Snapshot().Ranked
 		limit := l.Snapshot().Limit
@@ -800,15 +797,6 @@ func newAdversarialManager(t *testing.T) *lobby.Manager {
 	return lobby.NewManager(t.Context(), newRankedFinalizeRecorder(), catalog.NewRegistry())
 }
 
-func nPlayers(start, n int) []*game.Player {
-	out := make([]*game.Player, n)
-	for i := range n {
-		id := start + i
-		out[i] = newPlayer(testutil.UID(id), fmt.Sprintf("p%d", id))
-	}
-	return out
-}
-
 func mustCreate(t *testing.T, m *lobby.Manager, leader *game.Player, slug string, maxPlayers int, private bool) *lobby.Lobby {
 	t.Helper()
 	l, err := m.CreateLobby(leader,
@@ -837,45 +825,6 @@ func requireBrowse(t *testing.T, m *lobby.Manager, f lobby.BrowseFilter, want ..
 		return
 	}
 	require.ElementsMatch(t, want, got)
-}
-
-func clockSteps(t *testing.T, engine *game.Engine, n int) {
-	t.Helper()
-	for step := range n {
-		if engine.IsFinished() {
-			return
-		}
-		id := engine.CurrentPlayerID()
-		require.NotEmpty(t, id, "step %d", step)
-		var act game.Action
-		engine.WithState(func(s *game.State) {
-			act = s.Rules.TimeoutAction(s)
-		})
-		require.NotNil(t, act, "step %d", step)
-		require.NoError(t, engine.SubmitAction(id, act), "step %d: %s", step, act.Name())
-	}
-}
-
-func releaseTables(t *testing.T, m *lobby.Manager, codes ...string) {
-	t.Helper()
-	for _, code := range codes {
-		m.RemoveLobby(code)
-	}
-	require.True(t, m.WaitForFinalizers(5*time.Second), "watchers did not drain")
-}
-
-func waitOrFail(t *testing.T, wg *sync.WaitGroup, d time.Duration) {
-	t.Helper()
-	done := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(d):
-		t.Fatal("timed out waiting for lobby operations")
-	}
 }
 
 func assertSettled(t *testing.T, m *lobby.Manager, codes []string, players []*game.Player) {

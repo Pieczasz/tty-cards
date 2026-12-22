@@ -30,7 +30,7 @@
     </div>
   </div>
 
-  <label class="sr-hidden" for="term-in">Terminal input</label>
+  <label class="sr-only" for="term-in">Terminal input</label>
   {/* Off-screen, not display:none: a hidden input does not raise a phone keyboard. */}
   <input
     id="term-in"
@@ -43,13 +43,15 @@
     spellcheck="false"
     aria-describedby="term-help"
   />
-  <p id="term-help" class="sr-hidden">
+  <p id="term-help" class="sr-only">
     A simulated terminal. Type help and press Enter to list commands. This is a
     demo; it does not connect to the real server.
   </p>
 </div>
 
 <script>
+  import { escapeHtml } from "../scripts/escape-html";
+
   type Cmd = { help?: string; run: (arg: string) => string };
 
   const GOLD = (s: string) => `<span class="text-accent">${s}</span>`;
@@ -281,17 +283,6 @@
     neofetch: "stack",
     "rm -rf /": "rm",
   };
-
-  const HTML_ENTITIES: Record<string, string> = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  };
-
-  const escapeHtml = (s: string) =>
-    s.replace(/[&<>"']/g, (c) => HTML_ENTITIES[c] as string);
 
   const ownEntry = <T,>(table: Record<string, T>, key: string) =>
     Object.hasOwn(table, key) ? table[key] : undefined;

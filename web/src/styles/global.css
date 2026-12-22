@@ -3,7 +3,6 @@
 /* Palette copied from internal/tui/styles/theme.go (dark branch): change it there first. */
 @theme {
   --color-bg: #0b0b0b;
-  --color-raised: #111111;
 
   --color-fg: #fafafa;
   --color-muted: #d4d4d4;
@@ -214,17 +213,6 @@
   }
 }
 
-@utility sr-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .fan .card-face {
   transition: transform 200ms var(--ease-out);
 }
@@ -276,10 +264,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fan .card-face,
-  .game-card:hover .fan .card-face {
-    transition: none !important;
-    animation: none !important;
+  .fan .card-face {
     transform: none !important;
   }
 }
