@@ -23,7 +23,7 @@ import (
 const (
 	pgUniqueViolationCode   = "23505"
 	bestPlayersCacheTTL     = 5 * time.Minute
-	bestPlayersQueryTimeout = 10 * time.Second
+	bestPlayersQueryTimeout = 5 * time.Second
 	firstKeyName            = "auto-generated key"
 
 	joinLiveUsers   = "JOIN users ON users.id = rankings.user_id AND users.deleted_at IS NULL"

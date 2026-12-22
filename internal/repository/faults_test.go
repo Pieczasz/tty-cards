@@ -67,18 +67,10 @@ func snapshotFinalize(t *testing.T, database *gorm.DB, slug string, ids []uuid.U
 	var s finalizeSnapshot
 	require.NoError(t, database.Model(&db.Game{}).Where("slug = ?", slug).Pluck("name", &s.gameName).Error)
 	require.NoError(t, database.Select("user_id", "game_id", "elo", "matches_played").
-		Where("user_id IN ?", uuidStrings(ids)).Order("user_id").Find(&s.rankings).Error)
+		Where("user_id IN ?", ids).Order("user_id").Find(&s.rankings).Error)
 	require.NoError(t, database.Model(&db.MatchParticipant{}).
-		Where("user_id IN ?", uuidStrings(ids)).Count(&s.participants).Error)
+		Where("user_id IN ?", ids).Count(&s.participants).Error)
 	return s
-}
-
-func uuidStrings(ids []uuid.UUID) []string {
-	out := make([]string, len(ids))
-	for i, id := range ids {
-		out[i] = id.String()
-	}
-	return out
 }
 
 func TestFinalizeFailureAtAnyStepWritesNothing(t *testing.T) {

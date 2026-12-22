@@ -36,7 +36,7 @@ func WithoutPlaces(seats []Seat) []Seat {
 
 type MatchParticipant struct {
 	MatchID   uint      `gorm:"primaryKey;autoIncrement:false"`
-	UserID    uuid.UUID `gorm:"primaryKey;autoIncrement:false;serializer:stduuid"`
+	UserID    uuid.UUID `gorm:"primaryKey;autoIncrement:false"`
 	Placement int
 	EloDelta  int
 
