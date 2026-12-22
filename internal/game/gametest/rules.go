@@ -150,7 +150,7 @@ func checkStandings(t TB, s *game.State, standings []game.Standing) {
 	require.Len(t, standings, len(everyone), "standings rank everyone who sat down, the leavers included")
 	requireEveryoneRankedOnce(t, everyone, standings)
 	requirePlacesInOrder(t, standings)
-	requireLeaversBelowSeated(t, s.LeftPlayers, standings)
+	requireForfeitsBelowFinishers(t, s.LeftPlayers, standings)
 }
 
 func requireEveryoneRankedOnce(t TB, everyone []*game.Player, standings []game.Standing) {
@@ -179,16 +179,22 @@ func requirePlacesInOrder(t TB, standings []game.Standing) {
 	}
 }
 
-func requireLeaversBelowSeated(t TB, leavers []*game.Player, standings []game.Standing) {
+func requireForfeitsBelowFinishers(t TB, leavers []*game.Player, standings []game.Standing) {
 	t.Helper()
 	left := make(map[string]bool, len(leavers))
 	for _, p := range leavers {
 		left[p.ID] = true
 	}
+	for _, st := range standings {
+		require.False(t, st.PlayedOut && !left[st.Player.ID], "%s played out without leaving", st.Player.ID)
+		if st.PlayedOut {
+			delete(left, st.Player.ID)
+		}
+	}
 	for i := 1; i < len(standings); i++ {
 		prev, st := standings[i-1], standings[i]
-		require.False(t, left[prev.Player.ID] && !left[st.Player.ID], "leaver %s ranks above seated %s", prev.Player.ID, st.Player.ID)
+		require.False(t, left[prev.Player.ID] && !left[st.Player.ID], "leaver %s ranks above finisher %s", prev.Player.ID, st.Player.ID)
 		require.False(t, left[st.Player.ID] && !left[prev.Player.ID] && st.Place == prev.Place,
-			"leaver %s shares a place with seated %s", st.Player.ID, prev.Player.ID)
+			"leaver %s shares a place with finisher %s", st.Player.ID, prev.Player.ID)
 	}
 }

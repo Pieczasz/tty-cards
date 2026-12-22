@@ -83,6 +83,7 @@ func (m *model) syncState() {
 	var t table
 	m.Sync(func(state *game.State) { t = readTable(state, heroID) })
 	m.table = t
+	m.PlayedOut = m.heroPlayedOut()
 
 	if !m.Base.MyTurn {
 		m.raising = false
@@ -173,6 +174,10 @@ func (m *model) canDeal() bool {
 func (m *model) heroBusted() bool {
 	hero := m.heroSeat()
 	return hero != nil && hero.Chips == 0
+}
+
+func (m *model) heroPlayedOut() bool {
+	return m.heroBusted() && (m.handComplete || !m.heroSeat().AllIn)
 }
 
 func (m *model) wholeStack(streetTotal uint) bool {

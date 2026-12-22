@@ -467,6 +467,24 @@ func TestEngine_Standings_MarksThePlayersWhoLeft(t *testing.T) {
 	assert.True(t, standings[1].Left)
 }
 
+type playedOutRules struct{ MockRules }
+
+func (*playedOutRules) Standings(s *State) []Standing {
+	return []Standing{{Player: s.Players[0], Place: 1}, {Player: s.LeftPlayers[0], Place: 2, PlayedOut: true}}
+}
+
+func TestEngine_Standings_APlayedOutPlayerIsNotALeaver(t *testing.T) {
+	t.Parallel()
+	engine := NewEngine(&playedOutRules{}, []*Player{{ID: "p1"}})
+	t.Cleanup(engine.Close)
+	engine.WithState(func(state *State) { state.LeftPlayers = []*Player{{ID: "p2"}} })
+
+	standings := engine.Standings()
+
+	assert.Equal(t, []string{"p1", "p2"}, standingIDs(engine))
+	assert.False(t, standings[1].Left)
+}
+
 func TestEngine_RemovePlayer_UnknownIDIsANoOp(t *testing.T) {
 	t.Parallel()
 	engine := newStartedEngine(t, "p1", "p2", "p3")
