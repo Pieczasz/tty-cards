@@ -60,6 +60,9 @@ if [ -z "$yes" ]; then
 	[ "$answer" = restore ] || die "aborted"
 fi
 
+# The image has to match this checkout: a deploy that failed left the newer one behind.
+docker compose build backend
+
 # Nothing may write while the database is replaced. --wait: dropdb below needs the
 # server accepting connections, not just its container started.
 docker compose stop backend
@@ -99,10 +102,17 @@ if [ -n "$erased" ]; then
 	echo "restore: accounts deleted again: $(wc -l <<<"$erased")"
 fi
 
+# Both renames commit together: interrupted anywhere, there is always one whole live database.
 docker compose exec -T db sh -euc '
-	dropdb --if-exists --force --maintenance-db=template1 -U "$POSTGRES_USER" "$POSTGRES_DB"
-	psql -Xq -v ON_ERROR_STOP=1 -d template1 -U "$POSTGRES_USER" \
-		-c "ALTER DATABASE \"${POSTGRES_DB}_restore\" RENAME TO \"$POSTGRES_DB\""'
+	dropdb --if-exists --force --maintenance-db=template1 -U "$POSTGRES_USER" "${POSTGRES_DB}_replaced"
+	psql -Xq -v ON_ERROR_STOP=1 -d template1 -U "$POSTGRES_USER" -v live="$POSTGRES_DB" >/dev/null
+	dropdb --if-exists --force --maintenance-db=template1 -U "$POSTGRES_USER" "${POSTGRES_DB}_replaced"' <<'SQL'
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN (:'live', :'live' || '_restore');
+BEGIN;
+SELECT format('ALTER DATABASE %I RENAME TO %I', datname, datname || '_replaced') FROM pg_database WHERE datname = :'live' \gexec
+SELECT format('ALTER DATABASE %I RENAME TO %I', :'live' || '_restore', :'live') \gexec
+COMMIT;
+SQL
 
 # The key goes in through a created-but-stopped backend: its image has no shell, and
 # docker cp writes into the container's volumes without starting it - into the
