@@ -147,13 +147,12 @@ link in the system: the `ssh.session` span carried the client address and the us
 together, so a trace joined an IP to an account to a session duration. **It no longer
 carries the address, but the two can still be joined:** the connect and disconnect lines
 in Loki carry `client_net` and the `trace_id` of that same span, and Grafana links one to
-the other. So for 48 hours an operator can read which network a username connected from.
-After that the same `trace_id` on lines with a `player_id` still ties a network to an
-account id for the logs' 14 days. `startSession` (`internal/ssh/server.go`) sets only
-`client_version` and the terminal size; `finishSession` adds `user` at the end. The
-comment in `startSession` states the reason.
+the other. The span no longer carries the username either; what is left is that a line
+with a `player_id` and the same `trace_id` ties a network to an account id for the logs'
+14 days. `startSession` (`internal/ssh/lifecycle.go`) sets only `client_version` and the
+terminal size, and a test holds the span to that.
 
-What remains: the username on `ssh.session` for 48h, and `user_id` on repository spans
+What remains: `user_id` on repository spans
 (`internal/repository/user.go`, including `db.DeleteAccount`). Every span is sampled
 (`internal/observability/otelsetup/otelsetup.go`); the resource names the service
 (`tty-cards-server`), its version, `deployment.environment.name` and the SDK's own
@@ -241,5 +240,3 @@ per-user endpoint, no writes, no auth.
    what was here before - but it is still one. (lobby / game)
 2. **Lobby codes at INFO** - `internal/lobby/finalize.go`, `manager.go`, `watch.go`. A live join code
    for a private room is a secret more than it is personal data. (lobby)
-3. **The username on the `ssh.session` span** for 48h. The `trace_id` in the logs
-   joins it to a client network (§3, Traces). (ssh)
