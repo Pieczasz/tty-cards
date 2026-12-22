@@ -354,14 +354,10 @@ func (m *model) renderForm(isLeader bool, innerWidth, maxHeight int) string {
 	if styles.Width(settingsStack)+styles.ColumnGap+styles.Width(styles.JoinVertical(lg.Left, rows...)) > innerWidth {
 		gap := min(max(maxHeight-settingsRows-len(rows), 0), stackedGap)
 		players := styles.JoinVertical(lg.Left, capRoster(rows, maxHeight-settingsRows-gap, focus)...)
-		settingsCol := lg.NewStyle().Align(lg.Left).Render(settingsStack)
-		playersCol := lg.NewStyle().Align(lg.Left).MarginTop(gap).Render(players)
-		return styles.JoinVertical(lg.Left, settingsCol, playersCol)
+		return styles.JoinVertical(lg.Left, settingsStack, styles.MarginTop(gap, players))
 	}
 	players := styles.JoinVertical(lg.Left, capRoster(rows, maxHeight, focus)...)
-	settingsCol := lg.NewStyle().Align(lg.Left).MarginRight(styles.ColumnGap).Render(settingsStack)
-	playersCol := lg.NewStyle().Align(lg.Left).Render(players)
-	return lg.NewStyle().Align(lg.Center).Render(styles.JoinHorizontal(lg.Top, settingsCol, playersCol))
+	return styles.JoinHorizontal(lg.Top, settingsStack, strings.Repeat(" ", styles.ColumnGap), players)
 }
 
 func (m *model) rosterFocus(isLeader bool) int {

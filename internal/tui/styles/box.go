@@ -79,7 +79,7 @@ func closedLine(line string) bool {
 	for i := 0; i < len(line); i++ {
 		c := line[i]
 		if c == ansi.ESC {
-			params, n, ok := sgrAt(line[i:])
+			params, n, ok := SGRAt(line[i:])
 			if !ok {
 				return false
 			}
@@ -92,7 +92,7 @@ func closedLine(line string) bool {
 	return !open
 }
 
-func sgrAt(s string) (params string, n int, ok bool) {
+func SGRAt(s string) (params string, n int, ok bool) {
 	if !strings.HasPrefix(s, "\x1b[") {
 		return "", 0, false
 	}

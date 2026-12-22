@@ -36,7 +36,7 @@ func lineWidth(line string) int {
 
 func beyondASCII(s string) (size, cells int) {
 	if s[0] < utf8.RuneSelf {
-		_, size, _ = sgrAt(s)
+		_, size, _ = SGRAt(s)
 		return size, 0
 	}
 	r, size := utf8.DecodeRuneInString(s)

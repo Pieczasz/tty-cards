@@ -13,12 +13,10 @@ import (
 )
 
 type Player struct {
-	Name        string
-	Place       int
-	Result      int
-	RatingDelta int
-	Rated       bool
-	Left        bool
+	Name   string
+	Place  int
+	Result int
+	Left   bool
 }
 
 type Match struct {
@@ -201,11 +199,4 @@ func (tb table) value(s standing, n int) string {
 		return "left"
 	}
 	return grouped(n) + " " + tb.Unit.of(s.Result)
-}
-
-func signed(n int) string {
-	if n > 0 {
-		return "+" + grouped(n)
-	}
-	return grouped(n)
 }

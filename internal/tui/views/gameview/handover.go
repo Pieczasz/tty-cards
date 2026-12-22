@@ -99,7 +99,7 @@ func (s handOverScreen) render() string {
 
 func (s handOverScreen) renderWithoutSpacing() string {
 	g, width := s.global, HandOverWidth(s.global)
-	boxWidth, boxHeight := s.boxSize()
+	boxWidth, boxHeight := styles.BoxSize(g.Width, g.Height)
 	stack := styles.JoinVertical(lg.Center,
 		styles.Place(width, lg.Height(s.header), lg.Center, lg.Top, s.header),
 		styles.Place(width, s.room(), lg.Center, lg.Center, s.contentInRoom()),
@@ -117,13 +117,9 @@ func (s handOverScreen) contentInRoom() string {
 }
 
 func (s handOverScreen) room() int {
-	_, height := s.boxSize()
+	_, height := styles.BoxSize(s.global.Width, s.global.Height)
 	inner := height - s.global.Palette().Box.GetVerticalFrameSize()
 	return max(inner-lg.Height(s.header)-lg.Height(s.footer), 0)
-}
-
-func (s handOverScreen) boxSize() (width, height int) {
-	return lg.Size(s.global.Palette().RenderMainLayout(s.global.Width, s.global.Height, "", "", ""))
 }
 
 func (h *HandOver) headerLines(t *styles.Theme) []string {

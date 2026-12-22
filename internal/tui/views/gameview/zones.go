@@ -44,13 +44,12 @@ func RenderOpponentTop(t *styles.Theme, base BaseState, width int, compact bool)
 	if len(zones.Top) == 0 {
 		return ""
 	}
-	pad := lg.NewStyle().Padding(0, seatPaddingColumns/2)
 	budget := seatBudget(width, len(zones.Top)) - seatPaddingColumns
 
 	parts := make([]string, 0, len(zones.Top))
 	minimal := minimalSeats(base, compact)
 	for _, o := range zones.Top {
-		parts = append(parts, pad.Render(renderOpponentSeat(t, base, o, OrientationTop, budget, minimal)))
+		parts = append(parts, styles.PadSides(seatPaddingColumns/2, renderOpponentSeat(t, base, o, OrientationTop, budget, minimal)))
 	}
 	return styles.Clamp(width, 0, styles.JoinHorizontal(lg.Bottom, parts...))
 }

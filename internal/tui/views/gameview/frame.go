@@ -85,6 +85,18 @@ var (
 	}
 )
 
+var (
+	nextHandHints  = []styles.Hint{{Key: components.KeyEnter, Label: "next hand"}, LeaveHint}
+	awaitDealHints = []styles.Hint{{Label: "waiting for the next hand"}, LeaveHint}
+)
+
+func (s *Session) NextHandHints() []styles.Hint {
+	if s.Base.MyTurn {
+		return nextHandHints
+	}
+	return awaitDealHints
+}
+
 func HandWidth(width int) int {
 	return max(width-2, 0)
 }

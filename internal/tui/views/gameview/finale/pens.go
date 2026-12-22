@@ -23,7 +23,8 @@ type pens struct {
 	text, bold, muted, dim  string
 	accent, heading, sheen  string
 	border, floor, tip, you string
-	success, failure, alarm string
+
+	alarm string
 
 	textFade, ringFade fade
 
@@ -50,8 +51,7 @@ func newPens(t *styles.Theme, f Flavour) pens {
 		text: fg(t.Text), bold: boldFg(t.Text), muted: fg(t.TextMuted), dim: fg(t.TextDim),
 		accent: boldFg(t.Accent), heading: boldFg(t.Heading), sheen: boldFg(sheenColour(t)),
 		border: fg(t.Border), floor: fg(t.BorderMuted), tip: boldFg(t.Accent), you: boldFg(t.Selection),
-		success: boldFg(t.Success), failure: boldFg(t.Error), alarm: fg(t.Warning),
-		gone: fg(t.TextDim), goneInk: filled(t.UnoInk, t.TextDim),
+		alarm: fg(t.Warning), gone: fg(t.TextDim), goneInk: filled(t.UnoInk, t.TextDim),
 	}
 	p.textFade = fade{fg(t.TextDim), fg(t.TextMuted), fg(t.Text)}
 	p.ringFade = fade{fg(t.TextDim), fg(t.Heading), boldFg(t.Accent)}
