@@ -24,7 +24,7 @@ func (m *model) View() tea.View {
 		return tea.NewView(m.renderHandOver())
 	}
 	if m.Base.Phase != game.Playing {
-		return tea.NewView(gameview.RenderWaitingScreen(m.Global, m.Base.Phase, m.Base.WinnerName))
+		return tea.NewView(gameview.RenderWaitingScreen(m.Global))
 	}
 
 	return tea.NewView(m.renderTable())

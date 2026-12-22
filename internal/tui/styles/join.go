@@ -101,17 +101,7 @@ func splitBlock(s string) block {
 }
 
 func (b block) lineAt(row, height int, pos lg.Position) (string, int) {
-	extra := height - len(b.lines)
-	var above int
-	switch pos {
-	case lg.Top:
-		above = 0
-	case lg.Bottom:
-		above = extra
-	default:
-		top := extra - int(math.Round(float64(extra)*positionValue(pos)))
-		above = extra - top
-	}
+	above := int(math.Round(float64(height-len(b.lines)) * positionValue(pos)))
 	i := row - above
 	if i < 0 || i >= len(b.lines) {
 		return "", 0
@@ -120,7 +110,7 @@ func (b block) lineAt(row, height int, pos lg.Position) (string, int) {
 }
 
 func positionValue(pos lg.Position) float64 {
-	return math.Min(1, math.Max(0, float64(pos)))
+	return min(max(float64(pos), 0), 1)
 }
 
 func MarginTop(n int, s string) string {

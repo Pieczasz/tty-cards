@@ -5,6 +5,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/finale"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -159,17 +160,13 @@ func (t *ShedTable) keyHints() []styles.Hint {
 func (t *ShedTable) renderOffTable() string {
 	switch {
 	case t.Base.Phase != game.Finished:
-		return RenderWaitingScreen(t.Global, t.Base.Phase, t.Base.WinnerName)
-	case endsWithStandings(t.Base.EndReason):
+		return RenderWaitingScreen(t.Global)
+	case finale.Wanted(t.Base.EndReason):
 		return renderShedResult(t.Global, t.Base, t.standings, t.HeroID())
 	}
 	var h HandOver
 	h.ApplyMatchEnd(t.Base.EndReason, true, t.Base.Phase, t.Base.WinnerName, nil)
 	return RenderHandOver(t.Global, h)
-}
-
-func endsWithStandings(reason game.EndReason) bool {
-	return reason == game.EndReasonWin || reason == game.EndReasonForfeit
 }
 
 func (t *ShedTable) renderHero() string {
