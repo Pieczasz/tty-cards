@@ -22,7 +22,6 @@ import (
 
 const (
 	pgUniqueViolationCode   = "23505"
-	bestPlayersCacheSize    = 200
 	bestPlayersCacheTTL     = 5 * time.Minute
 	bestPlayersQueryTimeout = 10 * time.Second
 	firstKeyName            = "auto-generated key"
@@ -176,10 +175,10 @@ func topCopy(rankings []db.Ranking, limit int) []db.Ranking {
 func (q *UserRepository) BestPlayers(ctx context.Context, gameSlug string, limit int) ([]db.Ranking, error) {
 	limit = max(limit, 0)
 	out, gen, fresh := q.cachedBestPlayers(gameSlug, limit)
-	if fresh && limit <= bestPlayersCacheSize {
+	if fresh && limit <= db.MaxLeaderboardRows {
 		return out, nil
 	}
-	rankings, err := q.readBestPlayersShared(ctx, gameSlug, max(limit, bestPlayersCacheSize), gen)
+	rankings, err := q.readBestPlayersShared(ctx, gameSlug, max(limit, db.MaxLeaderboardRows), gen)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +192,7 @@ func (q *UserRepository) readBestPlayersShared(
 		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bestPlayersQueryTimeout)
 		defer cancel()
 		rankings, err := q.fetchBestPlayers(readCtx, gameSlug, fetch)
-		if err == nil && fetch == bestPlayersCacheSize {
+		if err == nil && fetch == db.MaxLeaderboardRows {
 			q.storeBestPlayers(gameSlug, gen, rankings)
 		}
 		return rankings, err

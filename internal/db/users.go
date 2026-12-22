@@ -48,6 +48,9 @@ type PublicSSHKey struct {
 
 func (PublicSSHKey) TableName() string { return "public_keys" }
 
+// The repository caches exactly this many rows, so a longer read is a database query every time.
+const MaxLeaderboardRows = 200
+
 type Ranking struct {
 	UserID uuid.UUID `gorm:"primaryKey;serializer:stduuid"`
 	GameID uint      `gorm:"primaryKey"`

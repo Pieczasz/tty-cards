@@ -25,9 +25,7 @@ import (
 )
 
 const (
-	// Equal to the repository's bestPlayersCacheSize: a larger limit makes every request a database query.
-	maxLeaderboardLimit = 200
-	defaultLimit        = 5
+	defaultLimit = 5
 
 	cacheSeconds = 15
 
@@ -146,7 +144,7 @@ func leaderboardHandler(deps Deps) http.Handler {
 				writeError(w, r, http.StatusBadRequest, "limit must be a positive integer")
 				return
 			}
-			limit = min(n, maxLeaderboardLimit)
+			limit = min(n, db.MaxLeaderboardRows)
 		}
 
 		rankings, err := deps.Users.BestPlayers(r.Context(), "", limit)

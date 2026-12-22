@@ -140,9 +140,9 @@ func TestRenderRankings_DrawsExactlyOnePage(t *testing.T) {
 
 func TestNeedsFetch_CapsAtMax(t *testing.T) {
 	t.Parallel()
-	m := board(t, maxLeaderboardPlayers)
+	m := board(t, db.MaxLeaderboardRows)
 	rows := m.rowsPerPage()
-	firstPageBeyond := (maxLeaderboardPlayers + rows - 1) / rows
+	firstPageBeyond := (db.MaxLeaderboardRows + rows - 1) / rows
 	require.GreaterOrEqual(t, firstPageBeyond*rows, len(m.rankings), "the page asked for is past every row held")
 	assert.Equal(t, 0, m.needsFetch(firstPageBeyond),
 		"a full window does not ask the repository again")
@@ -187,7 +187,7 @@ func TestView_FitsTheTerminalAtEverySupportedSize(t *testing.T) {
 			t.Parallel()
 			m := &model{
 				global:   router.GlobalContext{Theme: styles.NewTheme(true), Width: size.Width, Height: size.Height},
-				rankings: rankings(maxLeaderboardPlayers),
+				rankings: rankings(db.MaxLeaderboardRows),
 				filters:  []boardFilter{{label: filterAll}, {label: "Poker", slug: "poker"}},
 			}
 
@@ -203,7 +203,7 @@ func TestRowsPerPage_PagesByWhatItDraws(t *testing.T) {
 	t.Parallel()
 	short := &model{
 		global:   router.GlobalContext{Theme: styles.NewTheme(true), Width: 80, Height: 24},
-		rankings: rankings(maxLeaderboardPlayers),
+		rankings: rankings(db.MaxLeaderboardRows),
 		filters:  []boardFilter{{label: filterAll}},
 	}
 	tall := *short
@@ -338,7 +338,7 @@ func TestUpdate_Loaded(t *testing.T) {
 		t.Parallel()
 		m := board(t, 0)
 
-		next, _ := m.Update(loadedMsg{rankings: rankings(maxLeaderboardPlayers)})
+		next, _ := m.Update(loadedMsg{rankings: rankings(db.MaxLeaderboardRows)})
 
 		assert.True(t, next.(*model).exhausted, "pagination must stop at the cap")
 	})
@@ -483,7 +483,7 @@ func TestView_FitsTheTerminalInEveryContentState(t *testing.T) {
 
 	states := map[string]func(m *model) *model{
 		"a full page of rows": func(m *model) *model {
-			m.rankings = rankings(maxLeaderboardPlayers)
+			m.rankings = rankings(db.MaxLeaderboardRows)
 			return m
 		},
 		"loading": func(m *model) *model { m.loading = true; return m },
