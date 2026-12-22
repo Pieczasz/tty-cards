@@ -19,8 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// bothGames offers Poker (max 9) and Crazy Eights (max 6), so switching between them
-// exercises the clamp.
 func bothGames() []game.Module {
 	return []game.Module{
 		{Name: "Poker", Slug: "poker", MinPlayers: poker.MinPlayers, MaxPlayers: poker.MaxPlayers},
@@ -41,8 +39,6 @@ func newCreateModel(t *testing.T) *createModel {
 	return m
 }
 
-// Switching from a game that allows 9 players to one that allows 6 must pull the
-// setting down, or the lobby is created with a size its own rules reject.
 func TestCreate_SwitchingGameClampsMaxPlayers(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
@@ -69,8 +65,6 @@ func TestCreate_SwitchingGameClampsMaxPlayers(t *testing.T) {
 	assert.Equal(t, 6, m.maxPlayers, "crazy eights caps at six, so the setting must come down")
 }
 
-// Stepping the setting down stops at the game's own minimum, not at two: a Hearts
-// table set to three seats is a lobby its rules can never start.
 func TestCreate_StepDownStopsAtTheGamesMinimum(t *testing.T) {
 	t.Parallel()
 	heartsOnly := []game.Module{{Name: "Hearts", Slug: "hearts", MinPlayers: hearts.MinPlayers, MaxPlayers: hearts.MaxPlayers}}
@@ -85,7 +79,6 @@ func TestCreate_StepDownStopsAtTheGamesMinimum(t *testing.T) {
 	assert.Equal(t, 4, m.maxPlayers, "hearts cannot go below four")
 }
 
-// The clamp must also raise a too-small setting to the game's minimum.
 func TestCreate_ClampRaisesBelowMinimum(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
@@ -95,7 +88,6 @@ func TestCreate_ClampRaisesBelowMinimum(t *testing.T) {
 	assert.GreaterOrEqual(t, m.maxPlayers, 2, "no game starts with fewer than two seats")
 }
 
-// An in-range value must be left alone.
 func TestCreate_ClampLeavesValidValueAlone(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
@@ -105,9 +97,6 @@ func TestCreate_ClampLeavesValidValueAlone(t *testing.T) {
 	assert.Equal(t, 4, m.maxPlayers)
 }
 
-// The form used to fall back to a hardcoded "Crazy Eights" when the registry came
-// back empty, which made this a second place a game was declared and offered a
-// game the registry could not build. No games on offer now means nothing offered.
 func TestCreate_OffersOnlyWhatTheSessionHas(t *testing.T) {
 	t.Parallel()
 
@@ -130,7 +119,6 @@ func TestCreate_OffersOnlyWhatTheSessionHas(t *testing.T) {
 	assert.ErrorIs(t, m.err, errNoGames)
 }
 
-// Every game on offer must be on the form, in menu order.
 func TestCreate_OffersEveryRegisteredGame(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
@@ -171,15 +159,11 @@ func TestCreate_NavigationKeys(t *testing.T) {
 	}
 }
 
-// The form is inert until a key arrives: an Init that scheduled anything would tick
-// against a screen that never changes on its own.
 func TestCreate_InitSchedulesNothing(t *testing.T) {
 	t.Parallel()
 	assert.Nil(t, newCreateModel(t).Init())
 }
 
-// Every row of the form is reachable by keyboard alone, and each one has to answer
-// left/right the way it renders - "< value >" promises both directions work.
 func TestCreate_AdjustSettingPerRow(t *testing.T) {
 	t.Parallel()
 
@@ -274,7 +258,6 @@ func TestCreate_AdjustSettingPerRow(t *testing.T) {
 	}
 }
 
-// The cursor walks the whole form and stops at both ends.
 func TestCreate_CursorStaysInBounds(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
@@ -290,8 +273,6 @@ func TestCreate_CursorStaysInBounds(t *testing.T) {
 	assert.Equal(t, createCursorGame, m.cursor)
 }
 
-// Submitting is the only thing this screen exists to do, so the settings on the form
-// have to be the settings the lobby is built with.
 func TestCreate_SubmitBuildsTheLobbyFromTheForm(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
@@ -316,8 +297,6 @@ func TestCreate_SubmitBuildsTheLobbyFromTheForm(t *testing.T) {
 	assert.NoError(t, m.err)
 }
 
-// A player already sitting at a table cannot open a second one. Without the error on
-// screen the button would simply look broken.
 func TestCreate_SubmitShowsTheManagersRefusal(t *testing.T) {
 	t.Parallel()
 	manager := newManager(t)
@@ -334,8 +313,6 @@ func TestCreate_SubmitShowsTheManagersRefusal(t *testing.T) {
 	assert.Contains(t, m.View().Content, "Error:")
 }
 
-// Enter anywhere but the submit row must not create anything: the row the cursor is on
-// is the only thing separating a settings tweak from a commit.
 func TestCreate_EnterOffTheSubmitRowDoesNothing(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
@@ -348,8 +325,6 @@ func TestCreate_EnterOffTheSubmitRowDoesNothing(t *testing.T) {
 	assert.NoError(t, m.err)
 }
 
-// The selected game is the only source of truth for seat counts, so a form with none to
-// select has to fall back to a bound rather than leave the row free to run away.
 func TestCreate_MaxPlayersFallsBackWithNoGameToSelect(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
@@ -360,8 +335,6 @@ func TestCreate_MaxPlayersFallsBackWithNoGameToSelect(t *testing.T) {
 	assert.Equal(t, fallbackMaxPlayers, maxP)
 }
 
-// Anything that is not a keystroke reaches this form too - a resize has to land on the
-// layout and everything else has to be ignored rather than mistaken for input.
 func TestCreate_UpdateIgnoresWhatIsNotAKey(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
@@ -376,8 +349,6 @@ func TestCreate_UpdateIgnoresWhatIsNotAKey(t *testing.T) {
 	assert.Zero(t, m.cursor, "and it is not read as a cursor move")
 }
 
-// The form is a full-screen view, so it has to fit every size the app claims to
-// support - with the error line showing, which is the tallest it ever gets.
 func TestCreateView_FitsTheTerminal(t *testing.T) {
 	t.Parallel()
 	for _, size := range tuitest.FitSizes {
@@ -396,13 +367,22 @@ func TestCreateView_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-// Toggling a setting must not shift the "<" and ">" around it, so each label reads the
-// same width in both states - on the create form and in the lobby alike.
+func TestCreateView_TheFooterNamesTheArrows(t *testing.T) {
+	t.Parallel()
+	m := newCreateModel(t)
+
+	out := tuitest.StripANSI(m.View().Content)
+
+	assert.Contains(t, out, "↑/↓ select · ←/→ change · esc back")
+
+	m.cursor = createCursorSubmit
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "↑/↓ select · enter create · esc back",
+		"enter is offered only where it creates")
+}
+
 func TestSettingLabels_KeepOneWidth(t *testing.T) {
 	t.Parallel()
 
-	// Toggling a row must not move its own "<" and ">": each option's labels share a
-	// width. The rows start at different columns, so they need not share one another's.
 	assert.Equal(t, "Ranked", modeLabel(true))
 	assert.Len(t, visibilityLabel(false), len(visibilityLabel(true)))
 	assert.Len(t, modeLabel(false), len(modeLabel(true)))

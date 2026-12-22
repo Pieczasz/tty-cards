@@ -11,7 +11,6 @@ import (
 	"pgregory.net/rapid"
 )
 
-// A piece of a line: plain text, a colour, a reset, a double-width glyph, a tab.
 var pieces = []string{"a", "bc", " ", "  ", "\x1b[31m", "\x1b[1;38;2;250;250;250m", "\x1b[m", "漢", "♥︎", "\t", "\r\n"}
 
 func blockGen() *rapid.Generator[string] {
@@ -32,8 +31,6 @@ func blockGen() *rapid.Generator[string] {
 
 var positions = []lg.Position{lg.Left, lg.Center, lg.Right, 0.2, 0.73, -0.5, 1.5}
 
-// The joins are drop-in replacements, so the proof is equality with lipgloss on
-// anything a view could hand them.
 func TestJoins_MatchLipgloss(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {

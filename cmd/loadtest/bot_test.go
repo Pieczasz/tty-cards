@@ -19,7 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// recorder is a run's botStats for a test.
 type recorder struct {
 	mu        sync.Mutex
 	moves     int
@@ -39,10 +38,6 @@ func (r *recorder) snapshot() *recorder {
 	return &recorder{moves: r.moves, unapplied: r.unapplied, games: r.games, errs: slices.Clone(r.errs)}
 }
 
-// A whole table of bots, each on the real TUI the ssh server runs, sharing one lobby
-// manager: the host creates a lobby, the guests join by the code read off its screen,
-// they play Crazy Eights to the end and then play again. This is the journey the load
-// test drives, minus only the network.
 func TestBots_PlayWholeGamesThroughTheRealTUI(t *testing.T) {
 	t.Parallel()
 	for _, seats := range []int{2, 4} {
@@ -56,11 +51,8 @@ func TestBots_PlayWholeGamesThroughTheRealTUI(t *testing.T) {
 	}
 }
 
-// maxMovesPerGame is far past any Crazy Eights game the bots play, which take tens
-// of moves; a table past it is cycling the draw pile rather than playing out.
 const maxMovesPerGame = 500
 
-// playTable runs one table of seats bots until it has finished games games.
 func playTable(t *testing.T, seats, games int) *recorder {
 	t.Helper()
 	mgr := lobby.NewManager(t.Context(), nil, catalog.NewRegistry())
@@ -86,17 +78,11 @@ func playTable(t *testing.T, seats, games int) *recorder {
 		bots.Wait()
 	})
 
-	// A game's length is random and every move is a full render, so under -race on a
-	// loaded machine two games can take minutes: a wall-clock budget fails a table
-	// that is still playing. A stuck table stops moving, so the test fails on silence
-	// instead: longer than the host waits on guests in the lobby, then the server's
-	// turn clock, which moves a stuck seat itself. A table that keeps moving but never
-	// finishes is caught by a move cap.
 	const stallAfter = lobbyPatience + game.DefaultTurnTimeout
 	maxMoves := games * maxMovesPerGame
-	budget := 10 * time.Minute // go test's default -timeout, for a binary run without one
+	budget := 10 * time.Minute
 	if d, ok := t.Deadline(); ok {
-		budget = time.Until(d) - 10*time.Second // fail here with the stats, not in go test's panic
+		budget = time.Until(d) - 10*time.Second
 	}
 	var snap *recorder
 	moves, lastMove := 0, time.Now()
@@ -114,30 +100,25 @@ func playTable(t *testing.T, seats, games int) *recorder {
 	return snap
 }
 
-// A seat the bot had and lost - it is back on the home screen - is reported rather
-// than silently turning into a menu session.
 func TestBot_ReportsALostSeat(t *testing.T) {
 	t.Parallel()
 	stats := &recorder{}
 	b := &bot{seated: true, stats: stats}
 
-	_, err := b.step([]string{"n - New Game | f - Join Game | p - Profile"})
+	_, err := b.step([]string{"n new game · f join game · p profile"})
 
 	require.Error(t, err)
 	require.NotErrorIs(t, err, errParked)
 	assert.Contains(t, err.Error(), "seat is gone")
 }
 
-// The move round-trip is keypress to applied. The eight's suit is confirmed after a
-// menu beat, and starting the clock before that beat reported the bot's own pause as
-// server latency - half a second on an idle server.
 func TestBot_TimesThePickerConfirmFromTheKeypress(t *testing.T) {
 	t.Parallel()
 	b := &bot{
 		scr: newScreen(termWidth, termHeight), keys: io.Discard, stats: &recorder{},
 		stop: make(chan struct{}), pace: pace{menu: 100 * time.Millisecond},
 	}
-	frame := []string{"Pick a suit:", "> YOUR TURN <", gameKeys + " | up/k: up | down/j: down | enter: pick | esc: back"}
+	frame := []string{"Pick a suit:", "> YOUR TURN <", gameKeys + " · enter play · esc back"}
 
 	before := time.Now()
 	_, err := b.step(frame)
@@ -147,9 +128,6 @@ func TestBot_TimesThePickerConfirmFromTheKeypress(t *testing.T) {
 	assert.GreaterOrEqual(t, b.pending.at.Sub(before), 50*time.Millisecond, "the clock started before the pause")
 }
 
-// The winning card's frame is the game-over screen. A move still in flight there was
-// left pending into the next game and counted the whole lobby round - seconds - as
-// its round-trip.
 func TestBot_TheGameOverScreenSettlesTheWinningMove(t *testing.T) {
 	t.Parallel()
 	stats := &recorder{}
@@ -158,7 +136,7 @@ func TestBot_TheGameOverScreenSettlesTheWinningMove(t *testing.T) {
 		pending: &pendingMove{at: time.Now(), hand: 1},
 	}
 
-	_, err := b.step([]string{"Game Over! Winner: load_0001"})
+	_, err := b.step([]string{"MATCH COMPLETE - load_0001 wins", "enter back to lobby"})
 
 	require.NoError(t, err)
 	assert.Nil(t, b.pending)

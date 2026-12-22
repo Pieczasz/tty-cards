@@ -43,8 +43,6 @@ func board(t *testing.T, n int) *model {
 	}
 }
 
-// boardRows is the page size board() produces, so tests page by what it draws
-// instead of assuming the cap.
 func boardRows(t *testing.T) int {
 	t.Helper()
 	return board(t, 0).rowsPerPage()
@@ -67,7 +65,7 @@ func TestCycleFilter_AdvancesAndClearsRows(t *testing.T) {
 
 func TestGoPage_StaysInsideLoadedPages(t *testing.T) {
 	t.Parallel()
-	m := board(t, boardRows(t)*2+3) // 3 pages, last short
+	m := board(t, boardRows(t)*2+3)
 
 	next, cmd := m.goPage(1)
 	require.Nil(t, cmd, "page 2 is already loaded")
@@ -87,7 +85,7 @@ func TestGoPage_StaysInsideLoadedPages(t *testing.T) {
 func TestGoPage_FetchesWhenTheNextPageIsMissing(t *testing.T) {
 	t.Parallel()
 	rows := boardRows(t)
-	m := board(t, rows) // only page 1 loaded
+	m := board(t, rows)
 
 	next, cmd := m.goPage(1)
 	nm := next.(*model)
@@ -98,7 +96,7 @@ func TestGoPage_FetchesWhenTheNextPageIsMissing(t *testing.T) {
 
 func TestGoPage_DoesNotRefetchAShortLastPage(t *testing.T) {
 	t.Parallel()
-	m := board(t, boardRows(t)*2+3) // pages 0-2 already held; last page short
+	m := board(t, boardRows(t)*2+3)
 	m.page = 1
 
 	next, cmd := m.goPage(1)
@@ -120,8 +118,6 @@ func TestGoPage_StopsWhenExhausted(t *testing.T) {
 	assert.Equal(t, 0, next.(*model).page)
 }
 
-// A page shows exactly rowsPerPage ranks and no more: a window that drew fewer than
-// it paged by would skip the difference on every page turn.
 func TestRenderRankings_DrawsExactlyOnePage(t *testing.T) {
 	t.Parallel()
 	rows := boardRows(t)
@@ -152,8 +148,6 @@ func TestNeedsFetch_CapsAtMax(t *testing.T) {
 		"a full window does not ask the repository again")
 }
 
-// An empty board is one page, and there is nowhere to page to once the repository
-// has said it holds nothing.
 func TestGoPage_AnEmptyExhaustedBoardStaysPut(t *testing.T) {
 	t.Parallel()
 	m := board(t, 0)
@@ -165,8 +159,6 @@ func TestGoPage_AnEmptyExhaustedBoardStaysPut(t *testing.T) {
 	assert.Zero(t, m.page)
 }
 
-// Paging past what is held keeps the current page on screen while the next loads, and
-// the pager says so instead of claiming ranks it does not have yet.
 func TestView_ShowsTheLoadingPagerWhilePaging(t *testing.T) {
 	t.Parallel()
 	m := board(t, boardRows(t))
@@ -188,9 +180,6 @@ func TestUpdate_TakesTheTerminalSize(t *testing.T) {
 	assert.Equal(t, 24, m.global.Height)
 }
 
-// The board is a full-screen view, so it has to fit the screen. It used to force
-// twenty rows plus chrome at every size, which overran a stock 80x24 terminal - and
-// TooSmall reports 80x24 as perfectly fine, so nothing anywhere caught it.
 func TestView_FitsTheTerminalAtEverySupportedSize(t *testing.T) {
 	t.Parallel()
 	for _, size := range tuitest.FitSizes {
@@ -210,8 +199,6 @@ func TestView_FitsTheTerminalAtEverySupportedSize(t *testing.T) {
 	}
 }
 
-// Paging must move by exactly what is drawn: a page that steps twenty while showing
-// six silently skips fourteen players.
 func TestRowsPerPage_PagesByWhatItDraws(t *testing.T) {
 	t.Parallel()
 	short := &model{
@@ -227,14 +214,12 @@ func TestRowsPerPage_PagesByWhatItDraws(t *testing.T) {
 	assert.GreaterOrEqual(t, shortRows, minRowsPerPage)
 	assert.Equal(t, maxRowsPerPage, tallRows, "a tall terminal still gets the full page")
 
-	// Page 2 starts where page 1 stopped drawing, at both sizes.
 	next, _ := short.goPage(1)
 	assert.Equal(t, 1, next.(*model).page)
 	assert.Contains(t, next.(*model).renderRankings(styles.InnerWidth(80)),
 		fmt.Sprintf("ranks %d-%d", shortRows+1, shortRows*2))
 }
 
-// fakeUsers stands in for the repository's leaderboard.
 type fakeUsers struct {
 	best func(ctx context.Context, limit int, gameName string) ([]db.Ranking, error)
 }
@@ -243,8 +228,6 @@ func (f fakeUsers) BestPlayers(ctx context.Context, gameName string, limit int) 
 	return f.best(ctx, limit, gameName)
 }
 
-// A game cannot be played that is not in the catalog, so the filter list is derived
-// from it: a game added to the catalog without a filter is unreachable on the board.
 func TestNew_BuildsAFilterPerCatalogGame(t *testing.T) {
 	t.Parallel()
 
@@ -260,8 +243,6 @@ func TestNew_BuildsAFilterPerCatalogGame(t *testing.T) {
 	assert.Empty(t, m.gameFilter(), "index 0 means every game, which is the empty slug")
 }
 
-// Init has to ask for a whole page: it runs before the first WindowSizeMsg, so
-// rowsPerPage would compute from a zero-sized terminal.
 func TestInit_AsksForAFullPageOfEveryGame(t *testing.T) {
 	t.Parallel()
 
@@ -286,8 +267,6 @@ func TestInit_AsksForAFullPageOfEveryGame(t *testing.T) {
 	assert.NoError(t, msg.err)
 }
 
-// An empty board is "no rows", whatever slice the repository returns for it. A nil
-// slice used to read as "not loaded yet", so an empty answer spun on the loading line.
 func TestUpdate_ANilEmptyAnswerIsAnEmptyBoard(t *testing.T) {
 	t.Parallel()
 
@@ -303,9 +282,6 @@ func TestUpdate_ANilEmptyAnswerIsAnEmptyBoard(t *testing.T) {
 	assert.Contains(t, out, "No players have ranked yet.")
 }
 
-// Pressing the filter key twice issues two queries, and the first one can be the
-// slower. Without the gameName on the response, the stale rows would be painted
-// under the newer filter's heading - a Poker board labelled Uno.
 func TestUpdate_DiscardsAResponseForAFilterAlreadyCycledPast(t *testing.T) {
 	t.Parallel()
 
@@ -319,9 +295,9 @@ func TestUpdate_DiscardsAResponseForAFilterAlreadyCycledPast(t *testing.T) {
 		next, _ := m.Update(tuitest.Key("g"))
 		return next.(*model)
 	}
-	m = press(m) // Poker
+	m = press(m)
 	require.Equal(t, "poker", m.gameFilter())
-	m = press(m) // Uno, before Poker has answered
+	m = press(m)
 	require.Equal(t, "uno", m.gameFilter())
 
 	uno := rankings(2)
@@ -329,12 +305,10 @@ func TestUpdate_DiscardsAResponseForAFilterAlreadyCycledPast(t *testing.T) {
 	poker := rankings(5)
 	poker[0].User.Username = "poker_player"
 
-	// The current filter's answer lands first...
 	next, _ := m.Update(loadedMsg{rankings: uno, gameSlug: "uno"})
 	m = next.(*model)
 	require.Len(t, m.rankings, 2)
 
-	// ...and the abandoned one arrives afterwards.
 	next, cmd := m.Update(loadedMsg{rankings: poker, gameSlug: "poker"})
 	m = next.(*model)
 
@@ -369,8 +343,6 @@ func TestUpdate_Loaded(t *testing.T) {
 		assert.True(t, next.(*model).exhausted, "pagination must stop at the cap")
 	})
 
-	// A page the response cannot fill would otherwise leave the cursor pointing past
-	// the last row, and renderRankings would slice an empty window.
 	t.Run("the cursor is clamped to what actually arrived", func(t *testing.T) {
 		t.Parallel()
 		m := board(t, 0)
@@ -380,8 +352,6 @@ func TestUpdate_Loaded(t *testing.T) {
 		assert.Equal(t, 0, next.(*model).page)
 	})
 
-	// A failed query must not clear the board silently; the error line is the only
-	// signal the player gets.
 	t.Run("an error is kept for the error screen", func(t *testing.T) {
 		t.Parallel()
 		m := board(t, 0)
@@ -422,7 +392,6 @@ func TestUpdate_Keys(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// Two full pages held, so a forward page turn resolves without a fetch.
 			m := board(t, boardRows(t)*2)
 
 			next, _ := m.Update(tuitest.Key(tt.key))
@@ -434,8 +403,6 @@ func TestUpdate_Keys(t *testing.T) {
 	}
 }
 
-// The navigation keys the footer advertises have to reach the shared handler; a
-// board that swallowed them would strand the player on the leaderboard.
 func TestUpdate_NavigationKeysStillNavigate(t *testing.T) {
 	t.Parallel()
 
@@ -483,8 +450,6 @@ func TestGoPage_CannotPageBeforeTheFirstPage(t *testing.T) {
 	assert.Equal(t, 0, next.(*model).page)
 }
 
-// The three empty-ish states are all a player ever sees when there is nothing to
-// draw, so each has to say which one it is rather than showing a blank box.
 func TestRenderStateMessages(t *testing.T) {
 	t.Parallel()
 
@@ -505,8 +470,6 @@ func TestRenderStateMessages(t *testing.T) {
 		assert.Contains(t, m.renderEmpty(), "No players have ranked yet.")
 	})
 
-	// Naming the filter is what tells a player the board is not broken, only empty
-	// for the game they picked.
 	t.Run("empty, filtered", func(t *testing.T) {
 		t.Parallel()
 		m := board(t, 0)
@@ -515,8 +478,6 @@ func TestRenderStateMessages(t *testing.T) {
 	})
 }
 
-// The board picks one of four bodies, and each has to fit the frame: a state that
-// only fits while rows are present overflows the first time a query comes back empty.
 func TestView_FitsTheTerminalInEveryContentState(t *testing.T) {
 	t.Parallel()
 
@@ -552,8 +513,6 @@ func TestView_FitsTheTerminalInEveryContentState(t *testing.T) {
 	}
 }
 
-// The viewer's own row is highlighted so a player can find themselves on a board of
-// two hundred; everyone else's is drawn plain.
 func TestRenderPlayerRow_HighlightsTheViewer(t *testing.T) {
 	t.Parallel()
 	m := board(t, 3)
@@ -568,9 +527,6 @@ func TestRenderPlayerRow_HighlightsTheViewer(t *testing.T) {
 	assert.Contains(t, tuitest.StripANSI(mine), "player02")
 }
 
-// A filter change used to ask for a screenful and judge the answer against a full
-// page: at 80x24 five rows came back, five is fewer than twenty, and a board of a
-// hundred players was declared exhausted after its first page.
 func TestCycleFilter_StillPagesAt80x24(t *testing.T) {
 	t.Parallel()
 
@@ -594,8 +550,6 @@ func TestCycleFilter_StillPagesAt80x24(t *testing.T) {
 	assert.Equal(t, 1, next.(*model).page, "the second page has to be reachable")
 }
 
-// Every row has to be as wide as the header: the board is centred line by line, so a
-// row one cell narrower lands one column right of the titles it sits under.
 func TestView_RowsLineUpUnderTheHeader(t *testing.T) {
 	t.Parallel()
 	sizes := append([]tuitest.Size{{Name: "100x30", Width: 100, Height: 30}}, tuitest.FitSizes...)
@@ -603,7 +557,7 @@ func TestView_RowsLineUpUnderTheHeader(t *testing.T) {
 		t.Run(size.Name, func(t *testing.T) {
 			t.Parallel()
 			ranks := rankings(3)
-			ranks[2].Elo = 987 // a 3-digit rating must not shift against the 4-digit ones
+			ranks[2].Elo = 987
 			m := &model{
 				global:   router.GlobalContext{Theme: styles.NewTheme(true), Width: size.Width, Height: size.Height},
 				rankings: ranks,

@@ -2,10 +2,10 @@ package hearts
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 
-	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/hearts"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
@@ -13,41 +13,31 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+var _ router.Closer = (*model)(nil)
+
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if cmd, handled := m.HandleFrame(msg, m.syncState); handled {
-		return m, cmd
-	}
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		cmd := m.handleKey(key)
-		return m, cmd
-	}
-	return m, nil
+	cmd := m.Dispatch(msg, m.syncState, m.handleKey)
+	return m, cmd
 }
 
-func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
-	if cmd, ok := m.HandleLeaveKey(msg.String()); ok {
+func (m *model) handleKey(key string) tea.Cmd {
+	if cmd, ok := m.HandleLeaveKey(key); ok {
 		return cmd
 	}
+	if m.HandleCursorKey(key) {
+		return nil
+	}
 
-	switch msg.String() {
-	case "left", "h":
-		m.MoveCursor(-1)
-	case "right", "l":
-		m.MoveCursor(1)
-	case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		m.SelectDigit(msg.String())
-	// "space", not " ": that is what KeyPressMsg.String() normalises the spacebar to,
-	// and matching the literal meant the pass phase could not be played by hand at all
-	// - the engine's 45-second auto-pass was the only way out of it.
+	switch key {
 	case "space":
-		m.handleSpace()
+		m.togglePassSelection()
 	case "enter":
 		m.handleEnter()
 	}
 	return nil
 }
 
-func (m *model) handleSpace() {
+func (m *model) togglePassSelection() {
 	if m.phase != logic.PhasePassing || !m.Base.MyTurn {
 		return
 	}
@@ -55,14 +45,16 @@ func (m *model) handleSpace() {
 	if !ok {
 		return
 	}
+	if errors.Is(m.ActionErr, errNeedThreeCards) {
+		m.ClearRefusal()
+	}
 	if _, staged := m.passSelected[card]; staged {
 		delete(m.passSelected, card)
 		return
 	}
-	if len(m.passSelected) >= 3 {
-		return
+	if len(m.passSelected) < logic.CardsToPass {
+		m.passSelected[card] = struct{}{}
 	}
-	m.passSelected[card] = struct{}{}
 }
 
 func (m *model) handleEnter() {
@@ -72,35 +64,30 @@ func (m *model) handleEnter() {
 		}
 		return
 	}
-
-	if !m.Base.MyTurn || len(m.Base.Hand) == 0 {
+	if !m.Base.MyTurn {
 		return
 	}
-
 	if m.phase == logic.PhasePassing {
 		m.submitPass()
 		return
 	}
-
 	if card, ok := m.SelectedCard(); ok {
 		m.submit(logic.ActionPlayCard{Card: card})
 	}
 }
 
+var errNeedThreeCards = fmt.Errorf("select exactly %d cards (space to toggle)", logic.CardsToPass)
+
 func (m *model) submitPass() {
-	if len(m.passSelected) != 3 {
+	if len(m.passSelected) != logic.CardsToPass {
 		m.Refuse(errNeedThreeCards)
 		return
 	}
 	m.submit(logic.ActionPassCards{Cards: slices.Collect(maps.Keys(m.passSelected))})
 }
 
-var errNeedThreeCards = errors.New("select exactly 3 cards (space to toggle)")
-
 func (m *model) submit(action game.Action) {
 	if m.Submit(action) == nil {
-		m.passSelected = map[deck.Card]struct{}{}
+		m.clearPassSelection()
 	}
 }
-
-var _ router.Closer = (*model)(nil)

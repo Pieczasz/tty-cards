@@ -13,9 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A failed query is the server's fault, so it is an ERROR, and it is logged under the
-// session's trace so it can be found from the session that hit it.
-//
 //nolint:paralleltest // CaptureLogs swaps the process-wide slog.Default
 func TestUpdate_AFailedQueryIsLoggedUnderTheSessionTrace(t *testing.T) {
 	logs := tuitest.CaptureLogs(t)

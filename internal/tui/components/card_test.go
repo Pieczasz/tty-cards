@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The cache key collapses the whole palette to Theme.Dark.
 func TestRenderCard_CacheKeyCoversTheWholePalette(t *testing.T) {
 	t.Parallel()
 
@@ -23,13 +22,10 @@ func TestRenderCard_CacheKeyCoversTheWholePalette(t *testing.T) {
 	light := RenderCard(styles.NewTheme(false), card, false)
 	assert.NotEqual(t, dark, light, "the two modes must not share a cache entry")
 
-	// A second Theme of the same mode has to be interchangeable with the first, which
-	// is exactly what the cache assumes when it serves an entry built from another.
 	assert.Equal(t, dark, RenderCard(styles.NewTheme(true), card, false))
 	assert.Equal(t, light, RenderCard(styles.NewTheme(false), card, false))
 }
 
-// Selection is part of the key because it changes the border and the margins.
 func TestRenderCard_SelectionIsNotCachedOverTheUnselectedCard(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -39,8 +35,6 @@ func TestRenderCard_SelectionIsNotCachedOverTheUnselectedCard(t *testing.T) {
 		"a selected card is lifted and recoloured, so it cannot reuse the plain one")
 }
 
-// Every rank and suit has to survive the cache: a key collision would silently draw the
-// wrong card, which at a poker table is the worst possible bug.
 func TestRenderCard_EveryCardIsDistinct(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -56,8 +50,6 @@ func TestRenderCard_EveryCardIsDistinct(t *testing.T) {
 	require.Len(t, seen, len(deck.Standard()))
 }
 
-// The cache must return the same string on the miss that fills it and every hit after, or
-// the first player to see a card would see a different one from everyone who follows.
 func TestRenderCard_HitMatchesMiss(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -67,11 +59,9 @@ func TestRenderCard_HitMatchesMiss(t *testing.T) {
 	for range 5 {
 		assert.Equal(t, first, RenderCard(theme, card, false))
 	}
-	assert.Equal(t, renderCard(theme, card, false), first, "the cached value is what the renderer produced")
+	assert.Equal(t, renderCard(theme, FrenchPack, card, false), first, "the cached value is what the renderer produced")
 }
 
-// The pip count is the whole point of the layout: a player reads a seven by its shape
-// before the corner, so a grid that draws the wrong number of pips is a misread card.
 func TestFaceCells_PipCountMatchesTheRank(t *testing.T) {
 	t.Parallel()
 
@@ -82,7 +72,6 @@ func TestFaceCells_PipCountMatchesTheRank(t *testing.T) {
 	for rank, want := range counts {
 		rows := faceCells(deck.Card{Rank: rank, Suit: deck.Spades}, "♠")
 		pips := 0
-		// The rank corners are the first and last rows; only the art rows carry pips.
 		for _, row := range rows[1 : len(rows)-1] {
 			for _, cell := range row {
 				if cell == "♠" {
@@ -94,8 +83,6 @@ func TestFaceCells_PipCountMatchesTheRank(t *testing.T) {
 	}
 }
 
-// Every row has to be exactly FaceWidth cells or the fan cannot slice a card at a
-// column boundary, and the hand shears.
 func TestFaceCells_EveryRowIsFaceWidth(t *testing.T) {
 	t.Parallel()
 
@@ -104,13 +91,11 @@ func TestFaceCells_EveryRowIsFaceWidth(t *testing.T) {
 		rows := faceCells(c, suit)
 		require.Lenf(t, rows, FaceHeight, "%v row count", c)
 		for i, row := range rows {
-			assert.Lenf(t, row, FaceWidth, "%v row %d", c, i)
+			assert.Lenf(t, row, faceWidth, "%v row %d", c, i)
 		}
 	}
 }
 
-// A card with no suit - the Joker - draws no pip rather than a stray glyph, and its
-// face keeps the same footprint as any other card's.
 func TestRenderCard_AnUnsuitedCardDrawsNoPip(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -126,7 +111,6 @@ func TestRenderCard_AnUnsuitedCardDrawsNoPip(t *testing.T) {
 	assert.Equal(t, lg.Height(spade), lg.Height(joker))
 }
 
-// Court cards get a portrait rather than a letter in a box.
 func TestFaceCells_CourtCardsCarryArtAndTheirSuit(t *testing.T) {
 	t.Parallel()
 
@@ -139,8 +123,6 @@ func TestFaceCells_CourtCardsCarryArtAndTheirSuit(t *testing.T) {
 		assert.Containsf(t, art.String(), "%", "%v should be drawn with art", rank)
 		assert.Containsf(t, art.String(), "H", "%v should still show its suit", rank)
 
-		// The suit belongs on the centre column, the same one a numbered card puts its
-		// middle pip on, or the courts read as sitting off to one side.
 		suitCol := -1
 		for _, row := range rows[1 : len(rows)-1] {
 			for col, cell := range row {
@@ -153,7 +135,6 @@ func TestFaceCells_CourtCardsCarryArtAndTheirSuit(t *testing.T) {
 	}
 }
 
-// The fan overlaps every card except the one on top, so only that one closes.
 func TestRenderFan_OnlyTheTopCardClosesItsEdge(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -163,7 +144,7 @@ func TestRenderFan_OnlyTheTopCardClosesItsEdge(t *testing.T) {
 		{Rank: deck.Three, Suit: deck.Hearts},
 	}
 
-	flat := tuitest.StripANSI(RenderFan(theme, hand, nil, overlapWidth))
+	flat := tuitest.StripANSI(RenderFan(theme, FrenchPack, hand, nil, overlapWidth))
 	assert.Equal(t, 1, strings.Count(flat, "╮"), "only the rightmost card closes")
 	wantWidth := 0
 	for i := range hand {
@@ -171,15 +152,12 @@ func TestRenderFan_OnlyTheTopCardClosesItsEdge(t *testing.T) {
 	}
 	assert.Equal(t, wantWidth, lg.Width(flat), "the fan is as wide as it claims")
 
-	picked := tuitest.StripANSI(RenderFan(theme, hand, Selection(1), overlapWidth))
+	picked := tuitest.StripANSI(RenderFan(theme, FrenchPack, hand, Selection(1), overlapWidth))
 	assert.Equal(t, 2, strings.Count(picked, "╮"), "the picked card closes over its neighbour")
 
-	assert.Empty(t, RenderFan(theme, nil, nil, overlapWidth), "no cards, nothing to draw")
+	assert.Empty(t, RenderFan(theme, FrenchPack, nil, nil, overlapWidth), "no cards, nothing to draw")
 }
 
-// rankLabels replaced an exhaustive switch, so the compiler no longer catches a
-// missing rank - a new one would render as a blank label instead. deck.AllRanks is
-// the substitute check, and deck's own test keeps that list honest.
 func TestRankLabels_CoversAllDeckRanks(t *testing.T) {
 	t.Parallel()
 
@@ -196,7 +174,6 @@ func TestRankLabels_CoversAllDeckRanks(t *testing.T) {
 	}
 }
 
-// A trick or a board slot must not change size when its card lands.
 func TestEmptyCardSlot_HasACardsFootprint(t *testing.T) {
 	t.Parallel()
 	th := styles.NewTheme(true)
@@ -206,9 +183,6 @@ func TestEmptyCardSlot_HasACardsFootprint(t *testing.T) {
 	assert.Equal(t, lg.Height(card), lg.Height(slot))
 }
 
-// Every rank has a face: the art rows, and the rank in both corners. Uno's own ranks
-// had no pip layout and no portrait, so a Skip or a Wild rendered as a blank card with
-// one corner label and no idea what it was.
 func TestFaceCells_EveryRankHasAFullFace(t *testing.T) {
 	t.Parallel()
 	for _, rank := range deck.AllRanks {
@@ -225,14 +199,11 @@ func TestFaceCells_EveryRankHasAFullFace(t *testing.T) {
 		}
 		assert.NotEmptyf(t, strings.TrimSpace(art.String()), "%s has a blank face", label)
 		for _, row := range rows {
-			assert.Lenf(t, row, FaceWidth, "%s: a row is not %d cells", label, FaceWidth)
+			assert.Lenf(t, row, faceWidth, "%s: a row is not %d cells", label, faceWidth)
 		}
 	}
 }
 
-// A covered card shows tuck columns of its face, and a two-character rank's mirrored
-// corner straddles the edge: the overlap cut it to "1" for a ten and "R" for a Reverse,
-// which reads as a different card. The corner is whole or not drawn.
 func TestRenderFan_ACoveredCardNeverShowsHalfACornerRank(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -241,15 +212,40 @@ func TestRenderFan_ACoveredCardNeverShowsHalfACornerRank(t *testing.T) {
 	for _, rank := range deck.AllRanks {
 		label := rankLabels[rank]
 		for tuck := overlapWidth; tuck >= minTuckWidth; tuck-- {
-			fan := RenderFan(theme, []deck.Card{{Rank: rank, Suit: deck.Clubs}, cover}, nil, tuck)
+			fan := RenderFan(theme, FrenchPack, []deck.Card{{Rank: rank, Suit: deck.Clubs}, cover}, nil, tuck)
 			lines := strings.Split(tuitest.StripANSI(fan), "\n")
-			// The covered card's slice of the bottom rank row: its left border, then
-			// the tuck columns of face still showing.
 			corner := string([]rune(lines[FaceHeight])[1 : 1+tuck])
 
 			shown := strings.TrimSpace(corner)
 			assert.Truef(t, shown == "" || shown == label,
 				"%s at tuck %d shows %q in its corner", label, tuck, shown)
+		}
+	}
+}
+
+func TestCards_DrawEverySuitAsOnePlainCodePoint(t *testing.T) {
+	t.Parallel()
+	theme := styles.NewTheme(true)
+	for _, suit := range []deck.Suit{deck.Spades, deck.Hearts, deck.Diamonds, deck.Clubs} {
+		for _, rank := range deck.AllRanks[:13] {
+			c := deck.Card{Rank: rank, Suit: suit}
+			for _, drawn := range []string{RenderCard(theme, c, false), RenderCard(theme, c, true), RenderMiniCard(theme, c)} {
+				assert.NotContains(t, drawn, "\ufe0e", "%v: terminals disagree on how wide a selector makes a glyph", c)
+				assert.NotContains(t, drawn, "\ufe0f", "%v", c)
+			}
+		}
+	}
+}
+
+func TestCards_NoSuitIsFollowedByAPlainSpace(t *testing.T) {
+	t.Parallel()
+	theme := styles.NewTheme(true)
+	suits := []deck.Suit{deck.Spades, deck.Hearts, deck.Diamonds, deck.Clubs}
+	for _, suit := range suits {
+		for _, rank := range deck.AllRanks[:13] {
+			c := deck.Card{Rank: rank, Suit: suit}
+			drawn := RenderCard(theme, c, false) + RenderStrip(theme, FrenchPack, []deck.Card{c, c}, nil, 1, 40, 0)
+			assert.NotRegexp(t, "[♠♥♦♣] ", tuitest.StripANSI(drawn), "%v: Ghostty slides the pip off its column", c)
 		}
 	}
 }

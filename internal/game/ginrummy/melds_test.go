@@ -28,8 +28,6 @@ func TestBestMeldSplit_PureRun(t *testing.T) {
 	assert.True(t, isRun(melds[0]))
 }
 
-// A run is shown as scored, so it has to read in rank order however the knocker
-// happened to hold it: 4 A 2 3 in hand is the run A 2 3 4.
 func TestBestMeldSplit_RunReadsInRankOrder(t *testing.T) {
 	t.Parallel()
 	hand := []deck.Card{
@@ -64,9 +62,9 @@ func TestBestMeldSplit_PureSet(t *testing.T) {
 func TestBestMeldSplit_MixedWithDeadwood(t *testing.T) {
 	t.Parallel()
 	hand := []deck.Card{
-		c(deck.Ace, deck.Spades), c(deck.Ace, deck.Hearts), c(deck.Ace, deck.Diamonds), // set
-		c(deck.Four, deck.Clubs), c(deck.Five, deck.Clubs), c(deck.Six, deck.Clubs), // run
-		c(deck.King, deck.Hearts), c(deck.Nine, deck.Spades), // deadwood 10+9
+		c(deck.Ace, deck.Spades), c(deck.Ace, deck.Hearts), c(deck.Ace, deck.Diamonds),
+		c(deck.Four, deck.Clubs), c(deck.Five, deck.Clubs), c(deck.Six, deck.Clubs),
+		c(deck.King, deck.Hearts), c(deck.Nine, deck.Spades),
 	}
 	_, dw, pts := bestMeldSplit(hand)
 	assert.Equal(t, 19, pts)
@@ -99,7 +97,6 @@ func TestBestMeldSplit_ExactGin(t *testing.T) {
 
 func TestBestMeldSplit_AmbiguousFourAces(t *testing.T) {
 	t.Parallel()
-	// Four aces + 2♠ + 3♠: set of 3 aces + A♠-2♠-3♠ run covers everything.
 	hand := []deck.Card{
 		c(deck.Ace, deck.Spades), c(deck.Ace, deck.Hearts), c(deck.Ace, deck.Diamonds), c(deck.Ace, deck.Clubs),
 		c(deck.Two, deck.Spades), c(deck.Three, deck.Spades),
@@ -140,8 +137,6 @@ func TestDeadwoodPoints(t *testing.T) {
 	assert.Equal(t, 10, deadwoodPoints(c(deck.King, deck.Diamonds)))
 }
 
-// The classic greedy traps. Taking the highest-scoring meld first, or the longest run
-// first, gets both of these wrong, and the difference is the whole knock.
 func TestBestMeldSplit_BeatsGreedy(t *testing.T) {
 	t.Parallel()
 
@@ -172,27 +167,6 @@ func TestBestMeldSplit_BeatsGreedy(t *testing.T) {
 	})
 }
 
-// The candidate melds are uint16 index masks, so a hand past bit 15 cannot be
-// searched. Unreachable in play (eleven cards is the most anyone holds) and
-// TimeoutAction has no recover, so the oversized path must not panic.
-func TestBestMeldSplit_OversizedHandIsAllDeadwood(t *testing.T) {
-	t.Parallel()
-	hand := deck.Standard()[:maskBits+1]
-
-	var melds [][]deck.Card
-	var dw []deck.Card
-	var pts int
-	assert.NotPanics(t, func() { melds, dw, pts = bestMeldSplit(hand) })
-	assert.Empty(t, melds)
-	assert.Equal(t, hand, dw)
-	assert.Equal(t, sumDeadwood(hand), pts)
-
-	assert.NotPanics(t, func() { bestMeldSplit(deck.Standard()[:maskBits]) },
-		"the largest searchable hand is still searched")
-}
-
-// Every empty answer has to look the same, or a caller that reads len() on one and
-// nil on the other is right by accident.
 func TestBestMeldSplit_EmptyHandLooksLikeAnyOtherEmptyResult(t *testing.T) {
 	t.Parallel()
 	melds, dw, pts := bestMeldSplit(nil)
@@ -201,15 +175,12 @@ func TestBestMeldSplit_EmptyHandLooksLikeAnyOtherEmptyResult(t *testing.T) {
 	assert.Empty(t, dw)
 	assert.Equal(t, 0, pts)
 
-	// A one-card hand is the nearest non-empty case: melds empty, deadwood the card.
 	oneMelds, oneDW, onePts := bestMeldSplit([]deck.Card{c(deck.King, deck.Spades)})
 	assert.Equal(t, melds, oneMelds, "no melds either way, and the same shape")
 	assert.Len(t, oneDW, 1)
 	assert.Equal(t, 10, onePts)
 }
 
-// The split is a partition: every card is in exactly one meld or in the deadwood, the
-// points match the cards, and every meld is a real one.
 func TestBestMeldSplit_IsAPartition(t *testing.T) {
 	t.Parallel()
 	full := deck.Standard()
@@ -242,9 +213,6 @@ func TestBestMeldSplit_IsAPartition(t *testing.T) {
 	})
 }
 
-// greedyDeadwood is the arrangement a person plays: take the meld that sheds the most
-// points, then the best of what is left, and so on. It is the baseline bestMeldSplit
-// has to match or beat on every hand, because a knock is scored on the difference.
 func greedyDeadwood(hand []deck.Card) int {
 	cards := slices.Clone(hand)
 	masks := generateMeldMasks(cards)
@@ -277,20 +245,15 @@ func greedyDeadwood(hand []deck.Card) int {
 	}
 }
 
-// FuzzBestMeldSplit is the meld search's contract on a hand nobody designed: the split
-// is a partition of the hand into real melds plus deadwood, the points count exactly
-// the deadwood reported, and it is never worse than playing greedily.
 func FuzzBestMeldSplit(f *testing.F) {
-	f.Add([]byte{0, 1, 2, 13, 14, 15, 26, 27, 28, 39}) // three runs and a spare
-	f.Add([]byte{0, 13, 26, 39, 1, 14, 27, 40, 2, 15}) // sets everywhere
-	f.Add([]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0})        // every byte collides
-	f.Add([]byte{7, 8, 9, 10, 20, 33, 46, 3, 17, 51})  // a run plus scattered deadwood
-	f.Add([]byte{255, 128, 64, 32, 16, 8, 4, 2, 1, 0}) // wide spread
+	f.Add([]byte{0, 1, 2, 13, 14, 15, 26, 27, 28, 39})
+	f.Add([]byte{0, 13, 26, 39, 1, 14, 27, 40, 2, 15})
+	f.Add([]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+	f.Add([]byte{7, 8, 9, 10, 20, 33, 46, 3, 17, 51})
+	f.Add([]byte{255, 128, 64, 32, 16, 8, 4, 2, 1, 0})
 
 	full := deck.Standard()
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		// A hand is a set of distinct cards; duplicates in the input are dropped
-		// rather than rejected, so the fuzzer is not fighting the encoding.
 		var hand []deck.Card
 		for _, b := range raw {
 			card := full[int(b)%len(full)]

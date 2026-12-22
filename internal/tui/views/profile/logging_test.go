@@ -18,9 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Failed queries are the server's fault, so they are ERRORs, logged under the
-// session's trace so they can be found from the session that hit them.
-//
 //nolint:paralleltest // CaptureLogs swaps the process-wide slog.Default
 func TestDatabaseErrors_AreLoggedUnderTheSessionTrace(t *testing.T) {
 	logs := tuitest.CaptureLogs(t)
@@ -39,8 +36,6 @@ func TestDatabaseErrors_AreLoggedUnderTheSessionTrace(t *testing.T) {
 	}
 }
 
-// A missing account is not the database failing, so it stays out of ERROR.
-//
 //nolint:paralleltest // CaptureLogs swaps the process-wide slog.Default
 func TestUserNotFound_IsLoggedAtInfo(t *testing.T) {
 	logs := tuitest.CaptureLogs(t)
@@ -55,10 +50,6 @@ func TestUserNotFound_IsLoggedAtInfo(t *testing.T) {
 	assert.Len(t, logs.AtLeast(slog.LevelInfo), 2, "the profile and the delete")
 }
 
-// The player can close the terminal while the erasure runs, and then its result
-// message reaches a program that has already quit. The command logs the failure
-// itself so it is not lost with the message.
-//
 //nolint:paralleltest // CaptureLogs swaps the process-wide slog.Default
 func TestDeleteAccount_LogsAFailureWithoutTheView(t *testing.T) {
 	logs := tuitest.CaptureLogs(t)

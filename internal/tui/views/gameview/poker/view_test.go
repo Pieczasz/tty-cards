@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
+	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
@@ -20,9 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// seatZones splits the opponents around the table with hand-written slice
-// arithmetic per seat count. Poker seats nine, so every branch is reachable, and an
-// off-by-one either drops a player from the table or shows one twice.
 func TestSeatZones_PlacesEveryOpponentExactlyOnce(t *testing.T) {
 	t.Parallel()
 
@@ -54,23 +54,16 @@ func TestSeatZones_PlacesEveryOpponentExactlyOnce(t *testing.T) {
 	}
 }
 
-// With no hero seated - a spectator, or state that has not synced yet - everyone is
-// an opponent and nobody may be dropped.
 func TestSeatZones_WithoutAHeroPlacesEverybody(t *testing.T) {
 	t.Parallel()
 
 	m := &model{seats: []seat{{PlayerID: "a"}, {PlayerID: "b"}, {PlayerID: "c"}}}
 	z := m.seatZones()
 
-	// ElementsMatch, not Len: a duplicated seat standing in for a dropped one keeps
-	// the count right while losing a player off the table.
 	placed := slices.Concat(z.Left, z.Top, z.Right)
 	assert.ElementsMatch(t, m.seats, placed)
 }
 
-// The mini card used to derive a numeric rank as int(rank)+1, which printed every
-// pip card one higher than it was and turned the ace of the deck's 1-based ranks
-// into a "2". The label now comes from the table the full card faces use.
 func TestRenderMiniCard_PrintsTheRankOnTheCard(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -103,8 +96,6 @@ func TestRenderMiniCard_PrintsTheRankOnTheCard(t *testing.T) {
 	}
 }
 
-// Every mini card is the same width, so a ten on the board does not shift the
-// cards beside it by a column.
 func TestRenderMiniCard_IsAFixedWidth(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -116,8 +107,6 @@ func TestRenderMiniCard_IsAFixedWidth(t *testing.T) {
 	}
 }
 
-// A busted seat is dealt no cards. Drawing a fixed pair of backs for it showed a
-// hand at a seat that is out of the match.
 func TestRenderSeatCards_ShowsNoBacksForASeatWithNoCards(t *testing.T) {
 	t.Parallel()
 
@@ -158,9 +147,6 @@ func TestSeatZones_EmptyTable(t *testing.T) {
 	assert.Empty(t, z.Right)
 }
 
-// tableOf builds a rendered table of n seats with the hero first, mid-hand on the
-// flop. Hole cards are dealt to the hero only, which is what the table looks like for
-// all but the last frame of a hand.
 func tableOf(width, height, n int) *model {
 	seats := make([]seat, 0, n)
 	for i := range n {
@@ -190,10 +176,10 @@ func tableOf(width, height, n int) *model {
 			{Rank: deck.Jack, Suit: deck.Hearts},
 			{Rank: deck.Queen, Suit: deck.Clubs},
 		},
-		pot: 480, sidePots: 2, street: "RIVER",
+		pot: 480, pots: []uint{300, 180}, street: "RIVER",
 		currentBet: 50, toCall: 50,
 		raiseMin: 100, raiseMax: 500, raiseOK: true, allInOK: true,
-		handNumber: 3, handsTotal: 10, winnerName: "player_1",
+		handNumber: 3, handsTotal: 10, handWinners: []string{"player_1"},
 	}
 	m.Global = router.GlobalContext{Theme: styles.NewTheme(true), Width: width, Height: height}
 	m.Base = gameview.BaseState{
@@ -204,8 +190,6 @@ func tableOf(width, height, n int) *model {
 	return m
 }
 
-// Nine seats of card art is wider than any terminal, so the frame clamps rather than
-// letting the terminal wrap it - one wrapped row shifts every row under it.
 func TestView_FitsTheTerminal(t *testing.T) {
 	t.Parallel()
 
@@ -218,6 +202,14 @@ func TestView_FitsTheTerminal(t *testing.T) {
 		},
 		"the hand over":  func(m *model) { m.handComplete = true },
 		"the match over": func(m *model) { m.handComplete, m.matchComplete = true, true },
+		"the busiest hand over": func(m *model) {
+			m.handComplete = true
+			crowdTheResult(m)
+		},
+		"the busiest match over": func(m *model) {
+			finishMatch(m)
+			crowdTheResult(m)
+		},
 	}
 
 	for _, size := range tuitest.FitSizes {
@@ -238,8 +230,132 @@ func TestView_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-// The results screen is where the hand is settled, so it has to name the winner, list
-// every stack and show the board the pot was won on.
+func finishMatch(m *model) {
+	m.handComplete, m.matchComplete = true, true
+	m.Base.Phase = game.Finished
+	m.Base.EndReason = game.EndReasonWin
+	m.Base.WinnerName = m.seats[0].Name
+	m.standings = make([]logic.Placing, len(m.seats))
+	for i, s := range m.seats {
+		m.standings[i] = logic.Placing{SeatView: s, Place: i + 1}
+	}
+}
+
+func crowdTheResult(m *model) {
+	long := "sixteen_chars_aa"
+	m.leftThisHand = []string{long}
+	m.potResults = []logic.PotResult{
+		{Amount: 1600, Winners: []string{long}, Hand: "three of a kind"},
+		{Amount: 900, Winners: []string{"sixteen_chars_bb", "sixteen_chars_cc"}, Hand: "two pair"},
+		{Amount: 300, Winners: []string{"sixteen_chars_dd"}},
+	}
+	for i := range m.standings {
+		m.standings[i].Name = long
+		m.standings[i].Chips = 8650
+		m.standings[i].Hole = []deck.Card{{Rank: deck.Ten, Suit: deck.Spades}, {Rank: deck.Ten, Suit: deck.Hearts}}
+		m.standings[i].Left = true
+	}
+}
+
+func TestRenderHandOver_TheMatchOverRanksTheTableAndKeepsTheDecidingHand(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range tuitest.FitSizes {
+		t.Run(size.Name, func(t *testing.T) {
+			t.Parallel()
+			m := tableOf(size.Width, size.Height, 9)
+			finishMatch(m)
+			m.standings[2].Place = 2
+			m.standings[3].Chips, m.standings[3].Folded = 0, true
+			m.standings[8].Left = true
+
+			out := tuitest.StripANSI(m.View().Content)
+
+			assert.Contains(t, out, "MATCH COMPLETE - player_0 wins")
+			assert.Contains(t, out, "player_1 wins the hand", "the deciding hand stays on the screen")
+			assert.Regexp(t, `player +cards +match +chips`, out)
+			assert.Regexp(t, `1\. player_0 .* -500 +500`, out)
+			assert.Regexp(t, `2\. player_1 +-540 +460`, out)
+			assert.Regexp(t, `2\. player_2 +-580 +420`, out, "a shared place is shown as shared")
+			assert.Regexp(t, `4\. player_3 +out -1000 +0`, out)
+			assert.Regexp(t, `9\. player_8 +left -820 +180`, out)
+			assert.NotContains(t, out, "folded")
+			assert.LessOrEqual(t, lg.Width(out), size.Width)
+			assert.LessOrEqual(t, lg.Height(out), size.Height)
+		})
+	}
+}
+
+func TestRenderHandOver_ABustedSeatIsOutNotFolded(t *testing.T) {
+	t.Parallel()
+
+	m := tableOf(120, 50, 3)
+	m.seats[2].Chips, m.seats[2].Folded = 0, true
+	assert.Contains(t, tuitest.StripANSI(m.renderSeatStack(m.seats[2])), "out")
+
+	m.handComplete = true
+	out := tuitest.StripANSI(m.View().Content)
+	assert.Regexp(t, `player_2 +out +0`, out)
+	assert.NotContains(t, out, "folded")
+}
+
+func TestRenderHandOver_SaysWhoLeftTheTable(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range tuitest.FitSizes {
+		t.Run(size.Name, func(t *testing.T) {
+			t.Parallel()
+			m := tableOf(size.Width, size.Height, 8)
+			m.handComplete = true
+			m.leftThisHand = []string{"player_8"}
+
+			out := tuitest.StripANSI(m.View().Content)
+
+			assert.Contains(t, out, "player_1 wins the hand")
+			assert.Contains(t, out, "player_8 left the table")
+			assert.LessOrEqual(t, lg.Height(out), size.Height)
+		})
+	}
+}
+
+func TestRenderCenter_ShowsThePotsOnceThereIsASidePot(t *testing.T) {
+	t.Parallel()
+
+	m := tableOf(120, 50, 4)
+	m.pots = nil
+	assert.NotContains(t, tuitest.StripANSI(m.renderCenter(true)), "main")
+
+	m.pots = []uint{1200, 900}
+	assert.Contains(t, tuitest.StripANSI(m.renderCenter(true)), "main 1200 | side 900")
+
+	m.pots = []uint{1200, 900, 600, 300}
+	center := tuitest.StripANSI(m.renderCenter(true))
+	assert.Contains(t, center, "main 1200 + 3 side")
+	assert.Equal(t, lg.Width(tuitest.StripANSI(m.renderBoard(true))), lg.Width(center), "the line stays within the board")
+}
+
+func TestView_DrawsTheArtTableOnAStockLargeTerminal(t *testing.T) {
+	t.Parallel()
+
+	for _, height := range []int{40, 50} {
+		for _, n := range []int{2, 6, 9} {
+			t.Run(fmt.Sprintf("120x%d %d seats", height, n), func(t *testing.T) {
+				t.Parallel()
+				m := tableOf(120, height, n)
+
+				out := tuitest.StripANSI(m.View().Content)
+
+				assert.Contains(t, out, "╭─────────╮╭─────────╮╭─────────╮", "the board is drawn as cards")
+				for i := range n {
+					assert.Contains(t, out, fmt.Sprintf("player_%d", i), "every seat is still on the screen")
+				}
+				assert.LessOrEqual(t, lg.Width(out), 120)
+				assert.LessOrEqual(t, lg.Height(out), height)
+			})
+		}
+	}
+}
+
 func TestRenderHandOver_ShowsTheSettlement(t *testing.T) {
 	t.Parallel()
 
@@ -254,8 +370,6 @@ func TestRenderHandOver_ShowsTheSettlement(t *testing.T) {
 	assert.Contains(t, m.View().Content, "MATCH COMPLETE")
 }
 
-// A folded seat and a shown-down pair are both drawn on the results screen, and a
-// folded one must say so rather than look like a seat that never played.
 func TestRenderHandOver_MarksFoldedSeatsAndShowsRevealedHands(t *testing.T) {
 	t.Parallel()
 
@@ -269,28 +383,38 @@ func TestRenderHandOver_MarksFoldedSeatsAndShowsRevealedHands(t *testing.T) {
 	assert.LessOrEqual(t, lg.Width(out), 120)
 }
 
-// The action bar is the whole control surface: an option it does not offer is a move
-// the player cannot make, and one it offers that the engine rejects is worse.
 func TestRenderActionBar_OffersOnlyTheLegalMoves(t *testing.T) {
 	t.Parallel()
 
 	t.Run("facing a bet", func(t *testing.T) {
 		t.Parallel()
 		m := tableOf(120, 50, 3)
-		bar := m.renderActionBar()
-		assert.Contains(t, bar, "f: fold")
-		assert.Contains(t, bar, "c: call 50")
-		assert.NotContains(t, bar, "c: check")
+		bar := tuitest.StripANSI(m.renderActionBar())
+		assert.Contains(t, bar, "f fold")
+		assert.Contains(t, bar, "c call 50")
+		assert.Contains(t, bar, "r raise")
+		assert.NotContains(t, bar, "c check")
 	})
 
-	t.Run("checked to", func(t *testing.T) {
+	t.Run("checked to with nothing bet", func(t *testing.T) {
 		t.Parallel()
 		m := tableOf(120, 50, 3)
 		m.toCall, m.currentBet = 0, 0
-		bar := m.renderActionBar()
-		assert.Contains(t, bar, "c: check")
-		assert.Contains(t, bar, "r: raise")
-		assert.Contains(t, bar, "a: all-in")
+		bar := tuitest.StripANSI(m.renderActionBar())
+		assert.Contains(t, bar, "c check")
+		assert.Contains(t, bar, "r bet")
+		assert.NotContains(t, bar, "raise")
+		assert.Contains(t, bar, "a all-in")
+
+		m.raising, m.raiseAmount = true, 100
+		assert.Contains(t, tuitest.StripANSI(m.renderActionBar()), "BET 100")
+	})
+
+	t.Run("checked to as the big blind", func(t *testing.T) {
+		t.Parallel()
+		m := tableOf(120, 50, 3)
+		m.toCall = 0
+		assert.Contains(t, tuitest.StripANSI(m.renderActionBar()), "r raise")
 	})
 
 	t.Run("off turn", func(t *testing.T) {
@@ -304,16 +428,13 @@ func TestRenderActionBar_OffersOnlyTheLegalMoves(t *testing.T) {
 		t.Parallel()
 		m := tableOf(120, 50, 3)
 		m.seats[0].Chips, m.seats[0].Bet = 0, 0
-		m.raiseOK, m.allInOK = false, false // what the rules report for an empty stack
-		bar := m.renderActionBar()
-		assert.NotContains(t, bar, "r: raise")
-		assert.NotContains(t, bar, "a: all-in")
+		m.raiseOK, m.allInOK = false, false
+		bar := tuitest.StripANSI(m.renderActionBar())
+		assert.NotContains(t, bar, "r raise")
+		assert.NotContains(t, bar, "a all-in")
 	})
-
 }
 
-// The prompt has to show the running total, the bounds it moves between and the keys
-// that move it - a raise built blind is a raise the engine rejects.
 func TestRenderRaisePrompt_ShowsTheAmountItsBoundsAndTheRack(t *testing.T) {
 	t.Parallel()
 
@@ -321,17 +442,15 @@ func TestRenderRaisePrompt_ShowsTheAmountItsBoundsAndTheRack(t *testing.T) {
 	m.raising = true
 	m.raiseAmount = 250
 
-	out := m.renderActionBar()
+	out := tuitest.StripANSI(m.renderActionBar())
 	assert.Contains(t, out, "RAISE TO 250")
 	assert.Contains(t, out, "min 100")
-	assert.Contains(t, out, "enter: confirm")
+	assert.Contains(t, out, "enter confirm")
 	for _, d := range chipDenoms {
 		assert.Contains(t, out, d.Glyph, "the rack doubles as the legend for the seat stacks")
 	}
 }
 
-// r opens the prompt at the smallest legal raise, esc takes it back down, and neither
-// may reach the engine on its own.
 func TestRaisePrompt_OpensAndCancelsWithoutSubmitting(t *testing.T) {
 	t.Parallel()
 
@@ -349,16 +468,13 @@ func TestBeginRaise_IsANoOpWhenARaiseIsIllegal(t *testing.T) {
 	t.Parallel()
 
 	m := tableOf(120, 50, 3)
-	m.seats[0].Chips = 0 // busted: nothing left to raise with
+	m.seats[0].Chips = 0
 	m.raiseOK = false
 
 	_, _ = m.Update(tuitest.Key("r"))
 	assert.False(t, m.raising)
 }
 
-// Every key the action bar advertises has to reach the engine on the hero's turn and
-// be swallowed off it. A key that fires off turn is a rejected action the player has
-// to read an error for; one that never fires is a move they cannot make at all.
 func TestHandleKey_DispatchesEveryAdvertisedAction(t *testing.T) {
 	t.Parallel()
 
@@ -381,8 +497,6 @@ func TestHandleKey_DispatchesEveryAdvertisedAction(t *testing.T) {
 			_, _ = m.Update(tuitest.Key(tc.key))
 			require.NoError(t, m.ActionErr, "off turn the key never reaches the engine")
 
-			// With no engine bound, submit stops at the nil check - which is the same
-			// guard that keeps a key from acting for a seat this session does not hold.
 			m.Base.MyTurn = true
 			_, cmd := m.Update(tuitest.Key(tc.key))
 			assert.Nil(t, cmd, "an action key never navigates away on its own")
@@ -390,8 +504,6 @@ func TestHandleKey_DispatchesEveryAdvertisedAction(t *testing.T) {
 	}
 }
 
-// [ and ] nudge the raise, and the digits push whole chips onto it. Both are inert
-// until the prompt is open, or a stray keystroke would build a raise nobody asked for.
 func TestHandleKey_RaiseNudgesAreInertUntilThePromptIsOpen(t *testing.T) {
 	t.Parallel()
 
@@ -420,8 +532,6 @@ func TestHandleKey_RaiseNudgesAreInertUntilThePromptIsOpen(t *testing.T) {
 	})
 }
 
-// Enter means "leave" only once the match is over; with hands still to play it deals.
-// Confusing the two forfeits the stack the player just spent the match building.
 func TestConfirm_LeavesOnlyAFinishedMatch(t *testing.T) {
 	t.Parallel()
 
@@ -430,8 +540,6 @@ func TestConfirm_LeavesOnlyAFinishedMatch(t *testing.T) {
 	_, cmd := m.Update(tuitest.Key("enter"))
 	assert.Nil(t, cmd, "between hands enter deals rather than leaving")
 
-	// The session's leave key is the one way out: a match result the engine has not
-	// yet finished on is still a seat, and leaving it unasked would be a forfeit.
 	m.matchComplete = true
 	_, cmd = m.Update(tuitest.Key("enter"))
 	assert.Nil(t, cmd, "enter forfeits nothing while the table is still playing")
@@ -470,22 +578,19 @@ func TestHandOverHint_SaysNothingIsLeftForABustedHero(t *testing.T) {
 	m := tableOf(120, 50, 3)
 	m.handComplete = true
 	m.seats[0].Chips = 0
-	assert.Contains(t, m.handOverHint(), "out of chips")
+	assert.Contains(t, hintText(m.handOverHint()), "out of chips")
 
 	m.Base.CurrentPlayerName = ""
 	m.seats[0].Chips = 100
 	m.Base.MyTurn = false
-	assert.Contains(t, m.handOverHint(), "waiting for the next hand")
+	assert.Contains(t, hintText(m.handOverHint()), "waiting for the next hand")
 }
 
-// A chip-conservation failure ends the match as a rules error with no winner. It must
-// not read as a completed, won match: finalize records it without a rating change.
 func TestRenderHandOver_ARulesErrorNamesNoWinner(t *testing.T) {
 	t.Parallel()
 
 	m := tableOf(80, 24, 3)
 	m.handComplete, m.matchComplete = true, true
-	m.winnerName = ""
 	m.Base.Phase = game.Finished
 	m.Base.EndReason = game.EndReasonRulesError
 
@@ -495,9 +600,6 @@ func TestRenderHandOver_ARulesErrorNamesNoWinner(t *testing.T) {
 	assert.NotContains(t, out, "MATCH COMPLETE")
 }
 
-// Nine seats at the declared minimum is the tightest results screen there is: the box
-// and the whole of the hint still have to fit, since the hint is what warns that esc
-// forfeits the stack.
 func TestRenderHandOver_FitsNineSeatsAtTheMinimum(t *testing.T) {
 	t.Parallel()
 
@@ -506,27 +608,63 @@ func TestRenderHandOver_FitsNineSeatsAtTheMinimum(t *testing.T) {
 
 	out := tuitest.StripANSI(m.View().Content)
 	assert.Contains(t, out, "HAND 3/10 COMPLETE")
-	assert.Contains(t, out, "forfeiting your chips")
+	assert.Contains(t, out, "esc forfeit chips and leave")
 }
 
-// PT-07: two seats that bust on the same hand share first place, and the database
-// records both as first. The result screen used to name one of them as the winner;
-// it has to name the tie, and still fit the smallest terminal.
 func TestRenderHandOver_NamesASharedFirstPlace(t *testing.T) {
 	t.Parallel()
 
 	m := tableOf(styles.MinWidth, styles.MinHeight, 4)
 	m.seats[0].Name, m.seats[1].Name = "sixteen_chars_aa", "sixteen_chars_bb"
 	m.handComplete, m.matchComplete = true, true
-	m.winnerName = ""
 	m.Base.Phase = game.Finished
 	m.Base.EndReason = game.EndReasonWin
 	m.coWinners = []string{"sixteen_chars_aa", "sixteen_chars_bb"}
 
 	out := tuitest.StripANSI(m.View().Content)
 	assert.Contains(t, out, "MATCH COMPLETE - tie for first")
-	assert.Contains(t, out, "sixteen_c..., sixteen_c...")
-	assert.NotContains(t, out, " wins")
+	assert.Contains(t, out, "player_1 wins the hand", "the deciding hand stays on the screen")
 	assert.LessOrEqual(t, lg.Width(out), styles.MinWidth)
 	assert.LessOrEqual(t, lg.Height(out), styles.MinHeight)
+}
+
+func TestChipChange_IsSignedAgainstTheStackAtTheDeal(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "+150", chipChange(seat{ChipsAtDeal: 1000, Chips: 1150}))
+	assert.Equal(t, "-50", chipChange(seat{ChipsAtDeal: 1000, Chips: 950}))
+	assert.Equal(t, "0", chipChange(seat{ChipsAtDeal: 1000, Chips: 1000}))
+}
+
+func hintText(hints []styles.Hint) string {
+	return ansi.Strip(styles.NewTheme(true).KeyBar(0, hints...))
+}
+
+func TestHasRowsForArtSeats_NeverRulesOutATableThatFits(t *testing.T) {
+	t.Parallel()
+	for seats := 2; seats <= 9; seats++ {
+		for _, width := range []int{80, 120, 160, 220} {
+			for height := 40; height <= 90; height++ {
+				m := tableOf(width, height, seats)
+				zones, table := m.seatZones(), m.renderBoardAndHero(allArt)
+				if m.fits(m.withOpponents(table, zones, allArt)) {
+					assert.True(t, m.hasRowsForArtSeats(zones, table), "%d seats at %dx%d", seats, width, height)
+				}
+			}
+		}
+	}
+}
+
+func TestRenderTable_NoCardIsCutOffBetweenTheSideSeats(t *testing.T) {
+	t.Parallel()
+	for seats := 2; seats <= 9; seats++ {
+		for width := styles.MinWidth; width <= 220; width += 4 {
+			for _, height := range []int{styles.MinHeight, 40, 70} {
+				m := tableOf(width, height, seats)
+				out := m.View().Content
+				assert.Equal(t, -1, tuitest.ClippedBoxRow(out), "%d seats at %dx%d:\n%s",
+					seats, width, height, tuitest.StripANSI(out))
+			}
+		}
+	}
 }

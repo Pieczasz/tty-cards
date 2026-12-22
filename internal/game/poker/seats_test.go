@@ -269,3 +269,51 @@ func TestSeatsFor_CarriesEachStackAsItWasAtTheDeal(t *testing.T) {
 	assert.Equal(t, []uint{1000, 400}, []uint{seats[0].ChipsAtDeal, seats[1].ChipsAtDeal})
 	assert.Equal(t, []uint{975, 350}, []uint{seats[0].Chips, seats[1].Chips}, "the blinds are already out")
 }
+
+func TestSeatsFor_NamesAHandOnlyWhereItIsShownDown(t *testing.T) {
+	t.Parallel()
+	pair := func(r deck.Rank) []deck.Card {
+		return []deck.Card{{Rank: r, Suit: deck.Clubs}, {Rank: r, Suit: deck.Diamonds}}
+	}
+	tests := []struct {
+		name     string
+		showdown bool
+		want     map[string]string
+	}{
+		{
+			name: "a showdown", showdown: true,
+			want: map[string]string{"winner": "three of a kind", "loser": "pair", "folder": "", "leaver": "three of a kind"},
+		},
+		{
+			name: "a pot won face-down",
+			want: map[string]string{"winner": "", "loser": "", "folder": ""},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			state := &game.State{
+				Phase: game.Playing,
+				Players: []*game.Player{
+					{ID: "winner", Cards: pair(deck.Ace)}, {ID: "loser", Cards: pair(deck.Two)}, {ID: "folder", Cards: pair(deck.King)},
+				},
+				LeftPlayers: []*game.Player{{ID: "leaver", Cards: pair(deck.Nine)}},
+				Extra: &State{
+					ReachedShowdown: tt.showdown,
+					Seats:           map[string]*Seat{"winner": {}, "loser": {}, "folder": {Folded: true}, "leaver": {AllIn: true}},
+					Table: []deck.Card{
+						{Rank: deck.Ace, Suit: deck.Hearts}, {Rank: deck.Seven, Suit: deck.Spades}, {Rank: deck.Nine, Suit: deck.Hearts},
+						{Rank: deck.King, Suit: deck.Spades}, {Rank: deck.Four, Suit: deck.Hearts},
+					},
+				},
+			}
+			for _, viewer := range []string{"winner", "loser", "folder", "leaver"} {
+				named := map[string]string{}
+				for _, s := range SeatsFor(state, viewer) {
+					named[s.PlayerID] = s.Hand
+				}
+				assert.Equal(t, tt.want, named, "as seen by the %s", viewer)
+			}
+		})
+	}
+}

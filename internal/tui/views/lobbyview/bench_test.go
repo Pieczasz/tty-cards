@@ -21,8 +21,6 @@ func benchGlobal(m *lobby.Manager) router.GlobalContext {
 	}
 }
 
-// The browser re-renders every two seconds for every player sitting on it, so this is
-// a per-second cost across the whole server rather than a per-keypress one.
 func BenchmarkJoinView_Render(b *testing.B) {
 	m := newManager(b)
 	for i := range 20 {
@@ -39,7 +37,6 @@ func BenchmarkJoinView_Render(b *testing.B) {
 	}
 }
 
-// The in-lobby view redraws on every roster and settings event.
 func BenchmarkLobbyView_Render(b *testing.B) {
 	manager := newManager(b)
 	seats := testutil.NamedPlayers("alice", "p2", "p3", "p4")

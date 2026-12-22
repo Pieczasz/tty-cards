@@ -4,33 +4,26 @@ import (
 	"strings"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
+	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/views"
 
 	lg "charm.land/lipgloss/v2"
 )
 
-// HandOver is the between-hands screen: what just happened, where everyone stands and
-// what to press next. Every multi-hand game renders its result through it, so the three
-// cannot drift apart in layout.
 type HandOver struct {
-	Title string
-	// Subtitle is an optional second headline, such as who took the hand.
+	Eyebrow  string
+	Title    string
 	Subtitle string
-	// Body is an optional game-specific block between the headlines and the rows.
-	Body string
-	// Header is an optional column heading over Rows, aligned with them.
-	Header string
-	// Rows are the standings, one pre-styled line per seat, drawn left-aligned.
-	Rows []string
-	Hint string
+	Body     string
+	Header   string
+	Rows     []string
+	Hints    []styles.Hint
 }
 
-// LobbyHint is the hand-over hint once the match is over.
-const LobbyHint = "esc / enter -> lobby"
+var LobbyHints = []styles.Hint{{Key: components.KeyEnter, Label: "back to lobby"}}
 
-// MatchOverTitle is the headline once the match is over, naming the winner when there
-// is one.
 func MatchOverTitle(winner string) string {
 	if winner == "" {
 		return "MATCH COMPLETE"
@@ -38,65 +31,131 @@ func MatchOverTitle(winner string) string {
 	return "MATCH COMPLETE - " + winner + " wins"
 }
 
-// InterruptedTitle is the headline of a match a leave ended early for everyone. It
-// names who left rather than a winner: the seats still at the table are tied on
-// wherever the hand had got to, and a winner on those scores reads as a result.
-func InterruptedTitle(leavers []string) string {
+func interruptedTitle(leavers []string) string {
 	if len(leavers) == 0 {
 		return "MATCH ENDED EARLY"
 	}
 	return "MATCH ENDED EARLY - " + strings.Join(leavers, ", ") + " left the table"
 }
 
-// rulesErrorTitle is the headline of a match a rules error ended. Nobody won it and
-// finalize records it without a rating change, so it must not read as complete.
 const rulesErrorTitle = "MATCH ENDED - table error"
 
-// ApplyMatchEnd sets the headline once the match is over. An interrupted match
-// wins over a winner: the seats that stayed are not a result. A hand still inside
-// the match keeps the title and hint the caller set.
 func (h *HandOver) ApplyMatchEnd(reason game.EndReason, matchOver bool, phase game.Phase, winner string, leavers []string) {
 	switch {
 	case reason == game.EndReasonInterrupted:
-		h.Title, h.Hint = InterruptedTitle(leavers), LobbyHint
+		h.Title, h.Hints = interruptedTitle(leavers), LobbyHints
 	case reason == game.EndReasonRulesError:
-		h.Title, h.Hint = rulesErrorTitle, LobbyHint
+		h.Title, h.Hints = rulesErrorTitle, LobbyHints
 	case matchOver || phase == game.Finished:
-		h.Title, h.Hint = MatchOverTitle(winner), LobbyHint
+		h.Title, h.Hints = MatchOverTitle(winner), LobbyHints
 	}
 }
 
-// RenderHandOver draws h centred on the whole screen and clamped to it.
-//
-// Clamp drops rows from the top, which on a results screen is the headline. So a box
-// that does not fit sheds its Body first: that is the game's card art, while the
-// headlines, standings and hint are what a player reads the screen for.
 func RenderHandOver(g router.GlobalContext, h HandOver) string {
-	box := renderHandOverBox(g.Palette(), h)
-	if h.Body != "" && (lg.Width(box) > g.Width || lg.Height(box) > g.Height) {
+	s := layHandOver(g, h)
+	if h.Body != "" && !s.contentFits() {
 		h.Body = ""
-		box = renderHandOverBox(g.Palette(), h)
+		s = layHandOver(g, h)
 	}
-	return styles.Clamp(g.Width, g.Height, styles.Place(g.Width, g.Height, lg.Center, lg.Center, box))
+	return styles.Clamp(g.Width, g.Height, s.render())
 }
 
-func renderHandOverBox(t *styles.Theme, h HandOver) string {
-	parts := []string{t.Accented.Bold(true).Render(h.Title)}
+func HandOverFits(g router.GlobalContext, h HandOver) bool {
+	s := layHandOver(g, h)
+	headline := lg.Width(styles.JoinVertical(lg.Left, h.headerLines(g.Palette())...))
+	return headline <= HandOverWidth(g) && s.contentFits()
+}
+
+func HandOverWidth(g router.GlobalContext) int {
+	return styles.InnerWidth(g.Width)
+}
+
+type handOverScreen struct {
+	global                  router.GlobalContext
+	header, content, footer string
+}
+
+func layHandOver(g router.GlobalContext, h HandOver) handOverScreen {
+	t := g.Palette()
+	return handOverScreen{
+		global:  g,
+		header:  handOverHeader(t, h, HandOverWidth(g)),
+		content: handOverContent(t, h),
+		footer:  t.KeyBar(HandOverWidth(g), h.Hints...),
+	}
+}
+
+func (s handOverScreen) contentFits() bool {
+	return lg.Width(s.content) <= HandOverWidth(s.global) && lg.Height(s.content) <= s.room()
+}
+
+func (s handOverScreen) render() string {
+	g := s.global
+	if lg.Height(s.content) <= styles.AvailableContentHeight(g.Width, g.Height, s.header, s.footer) {
+		return views.RenderCenteredLayout(g, s.header, s.content, s.footer)
+	}
+	return s.renderWithoutSpacing()
+}
+
+func (s handOverScreen) renderWithoutSpacing() string {
+	g, width := s.global, HandOverWidth(s.global)
+	boxWidth, boxHeight := s.boxSize()
+	stack := styles.JoinVertical(lg.Center,
+		styles.Place(width, lg.Height(s.header), lg.Center, lg.Top, s.header),
+		styles.Place(width, s.room(), lg.Center, lg.Center, s.contentInRoom()),
+		styles.Place(width, lg.Height(s.footer), lg.Center, lg.Bottom, s.footer),
+	)
+	box := g.Palette().Box.Width(boxWidth).Height(boxHeight).Render(stack)
+	return styles.Place(g.Width, g.Height, lg.Center, lg.Center, box)
+}
+
+func (s handOverScreen) contentInRoom() string {
+	if s.contentFits() {
+		return s.content
+	}
+	return lg.NewStyle().MaxWidth(HandOverWidth(s.global)).MaxHeight(max(s.room(), 1)).Render(s.content)
+}
+
+func (s handOverScreen) room() int {
+	_, height := s.boxSize()
+	inner := height - s.global.Palette().Box.GetVerticalFrameSize()
+	return max(inner-lg.Height(s.header)-lg.Height(s.footer), 0)
+}
+
+func (s handOverScreen) boxSize() (width, height int) {
+	return lg.Size(s.global.Palette().RenderMainLayout(s.global.Width, s.global.Height, "", "", ""))
+}
+
+func (h *HandOver) headerLines(t *styles.Theme) []string {
+	var lines []string
+	if h.Eyebrow != "" {
+		lines = append(lines, t.Dim.Render(h.Eyebrow))
+	}
+	lines = append(lines, t.Accented.Render(h.Title))
 	if h.Subtitle != "" {
-		parts = append(parts, t.Accented.Render(h.Subtitle))
+		lines = append(lines, t.Muted.Render(h.Subtitle))
 	}
-	parts = append(parts, "")
-	if h.Body != "" {
-		parts = append(parts, h.Body, "")
+	return lines
+}
+
+func handOverHeader(t *styles.Theme, h HandOver, width int) string {
+	lines := h.headerLines(t)
+	for i, line := range lines {
+		if lg.Width(line) > width {
+			lines[i] = lg.NewStyle().Width(width).Align(lg.Center).Render(line)
+		}
 	}
+	return styles.JoinVertical(lg.Center, lines...)
+}
+
+func handOverContent(t *styles.Theme, h HandOver) string {
 	rows := h.Rows
 	if h.Header != "" {
 		rows = append([]string{t.SectionHeading.Render(h.Header)}, rows...)
 	}
-	// Centred line by line, so a hint split over two lines still reads as one block.
-	parts = append(parts, styles.JoinVertical(lg.Left, rows...), "", t.Dim.Align(lg.Center).Render(h.Hint))
-
-	// The menus' box, so a result reads as a screen of its own rather than a few lines
-	// floating in an empty terminal.
-	return t.Box.Render(styles.JoinVertical(lg.Center, parts...))
+	table := styles.JoinVertical(lg.Left, rows...)
+	if h.Body == "" {
+		return table
+	}
+	return styles.JoinVertical(lg.Center, h.Body, styles.MarginTop(styles.BlockGap, table))
 }

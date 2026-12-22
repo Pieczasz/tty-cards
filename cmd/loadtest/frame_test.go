@@ -18,6 +18,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	crazyview "github.com/Pieczasz/tty-cards/internal/tui/views/gameview/crazyeight"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/gameviewtest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/home"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/lobbyview"
 
@@ -27,7 +28,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// seatGlobal is seat n's session at the terminal size the bots request.
 func seatGlobal(t *testing.T, mgr *lobby.Manager, n int) router.GlobalContext {
 	t.Helper()
 	return router.GlobalContext{
@@ -37,8 +37,6 @@ func seatGlobal(t *testing.T, mgr *lobby.Manager, n int) router.GlobalContext {
 	}
 }
 
-// seatView is seat n's Crazy Eights view, exactly as the router builds it. The
-// caller closes it: a table has only so many subscriber slots.
 func seatView(t *testing.T, engine *game.Engine, n int) tea.Model {
 	t.Helper()
 	return crazyview.New(seatGlobal(t, lobby.NewManager(t.Context(), nil, catalog.NewRegistry()), n), game.Bind(engine, testutil.SeatID(n)), "crazy_eights")
@@ -59,7 +57,6 @@ func frameLines(content string) []string {
 	return strings.Split(ansi.Strip(content), "\n")
 }
 
-// keyMsgs is keys, as a bot types them, as the messages Bubble Tea makes of them.
 func keyMsgs(keys string) []tea.KeyPressMsg {
 	names := map[string]string{keyUp: "up", keyDown: "down", keyRight: "right", keyLeft: "left", keyEnter: "enter", keyEsc: "esc"}
 	var msgs []tea.KeyPressMsg
@@ -85,8 +82,6 @@ func press(m tea.Model, keys string) tea.Model {
 	return m
 }
 
-// Each screen a bot walks through, rendered by the real view, is told apart - and
-// the menus' shared footer does not make every one of them read as home.
 func TestClassify_RealScreens(t *testing.T) {
 	t.Parallel()
 	mgr := lobby.NewManager(t.Context(), nil, catalog.NewRegistry())
@@ -114,7 +109,6 @@ func TestClassify_RealScreens(t *testing.T) {
 		{"join, typing a code", lobbyview.NewJoin(g), "c", viewJoin},
 		{"lobby", lobbyview.New(g, l), "", viewLobby},
 		{"lobby, leave prompt", lobbyview.New(g, l), "x", viewLobbyLeave},
-		// Both seats, so one of them is waiting for its turn whoever deals first.
 		{"game", seatView(t, engine, 1), "", viewGame},
 		{"game, the other seat", seatView(t, engine, 2), "", viewGame},
 		{"game, forfeit prompt", seatView(t, engine, 1), keyEsc, viewForfeit},
@@ -132,6 +126,33 @@ func TestClassify_RealScreens(t *testing.T) {
 	}
 }
 
+func TestClassify_TheFinale(t *testing.T) {
+	t.Parallel()
+	seat := watchedTheEnd(t)
+	for !strings.Contains(seat.Screen(), "skip") {
+		require.True(t, seat.NextFrame())
+	}
+	assert.Equal(t, viewFinale, classify(frameLines(seat.View().Content)))
+
+	seat.Skip(t)
+	assert.Equal(t, viewFinaleOver, classify(frameLines(seat.View().Content)))
+
+	seat.Continue(t)
+	assert.Equal(t, viewGameOver, classify(frameLines(seat.View().Content)))
+}
+
+func watchedTheEnd(t *testing.T) *gameviewtest.Seat {
+	t.Helper()
+	engine := game.NewEngine(&logic.Rules{}, testutil.NamedPlayers("a", "b"))
+	require.NoError(t, engine.Start())
+	t.Cleanup(engine.Close)
+	m := seatView(t, engine, 1)
+	t.Cleanup(func() { closeView(m) })
+	seat := gameviewtest.Sit(t, m)
+	seat.Watch(func() { engine.RemovePlayer(testutil.SeatID(2)) })
+	return seat
+}
+
 var rankLabels = map[deck.Rank]string{
 	deck.Ace: "A", deck.Jack: "J", deck.Queen: "Q", deck.King: "K",
 }
@@ -145,7 +166,6 @@ func label(c deck.Card) card {
 	return card{rank: rank, suit: suits[c.Suit]}
 }
 
-// truth is what the engine says seat's frame should show.
 func truth(engine *game.Engine, seat string) (hand []card, top string, suit string, myTurn bool) {
 	engine.WithState(func(s *game.State) {
 		for _, p := range s.Players {
@@ -169,20 +189,23 @@ func sortedCards(cs []card) []card {
 	})
 }
 
-// The frame is the bot's only source of truth, so what it reads off one has to be
-// what the engine holds - every card, including a hand long enough to wrap the strip
-// onto a second row, the discard's rank and the suit in play.
 func TestParseCrazy_ReadsWhatTheEngineHolds(t *testing.T) {
 	t.Parallel()
 	engine := game.NewEngine(&logic.Rules{}, testutil.NamedPlayers("alice", "bob"))
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
 
-	longest := 0
+	longest, fanned, stripped := 0, 0, 0
 	for !engine.IsFinished() {
 		for _, seat := range []string{testutil.SeatID(1), testutil.SeatID(2)} {
 			hand, top, suit, myTurn := truth(engine, seat)
-			got := parseCrazy(frameLines(renderSeat(t, engine, seat)))
+			lines := frameLines(renderSeat(t, engine, seat))
+			got := parseCrazy(lines)
+			if slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "[???] stock") }) {
+				fanned++
+			} else {
+				stripped++
+			}
 
 			require.Equal(t, sortedCards(hand), sortedCards(got.hand), "hand of %d", len(hand))
 			require.Equal(t, top, got.top)
@@ -190,13 +213,13 @@ func TestParseCrazy_ReadsWhatTheEngineHolds(t *testing.T) {
 			require.Equal(t, myTurn, got.myTurn)
 			longest = max(longest, len(hand))
 		}
-		// Everyone draws, so the hands grow until the stock runs out.
 		require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), logic.ActionDrawCard{}))
 	}
 	assert.Greater(t, longest, 20, "no hand grew long enough to wrap the strip")
+	assert.Positive(t, fanned, "no frame fanned a short hand beside the small piles")
+	assert.Positive(t, stripped, "no frame drew the hand as a strip")
 }
 
-// playable is the engine's own answer to whether seat could play any card now.
 func playable(engine *game.Engine, seat string) bool {
 	can := false
 	engine.WithState(func(s *game.State) {
@@ -213,9 +236,6 @@ func playable(engine *game.Engine, seat string) bool {
 	return can
 }
 
-// Whole games where every move is what choose makes of the frame, typed into the real
-// view: the engine must accept each one, and a bot must only draw when the engine
-// agrees no card goes - drawing every turn would be legal and a useless load.
 func TestChoose_EveryMoveIsLegalAndPlaysWhenItCan(t *testing.T) {
 	t.Parallel()
 	for g := range 10 {
@@ -265,8 +285,6 @@ func TestSelectKeys(t *testing.T) {
 	}
 }
 
-// createKey, fed the real form after every key it asks for, arrives at a public
-// casual Crazy Eights table of the wanted size and only then says enter.
 func TestCreateKey_DrivesTheRealFormToTheTable(t *testing.T) {
 	t.Parallel()
 	for seats := 2; seats <= 6; seats++ {
@@ -292,8 +310,6 @@ func TestCreateKey_DrivesTheRealFormToTheTable(t *testing.T) {
 	}
 }
 
-// The host publishes the code on its screen and waits for a full roster, so both
-// have to be read right off the real lobby - including a roster too long to show.
 func TestLobbyScreen_CodeAndGuests(t *testing.T) {
 	t.Parallel()
 	for guests := range 6 {

@@ -9,27 +9,43 @@ import (
 )
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if cmd, handled := m.HandleFrame(msg, m.syncState); handled {
-		return m, cmd
-	}
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		cmd := m.handleKey(key)
-		return m, cmd
-	}
-	return m, nil
+	cmd := m.Dispatch(msg, m.syncState, m.handleKey)
+	return m, cmd
 }
 
-func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
-	// esc takes the raise prompt down before it can mean leaving the table.
-	if msg.String() == "esc" && m.raising {
-		m.raising = false
+func (m *model) handleKey(key string) tea.Cmd {
+	if m.answerAllInPrompt(key) || m.closeRaisePrompt(key) {
 		return nil
 	}
-	if cmd, ok := m.HandleLeaveKey(msg.String()); ok {
+	if cmd, ok := m.HandleLeaveKey(key); ok {
 		return cmd
 	}
+	m.handleTableKey(key)
+	return nil
+}
 
-	switch msg.String() {
+func (m *model) answerAllInPrompt(key string) bool {
+	if m.pendingAllIn == nil {
+		return false
+	}
+	action := m.pendingAllIn
+	m.pendingAllIn = nil
+	if key == "y" {
+		m.submit(action)
+	}
+	return true
+}
+
+func (m *model) closeRaisePrompt(key string) bool {
+	if key != "esc" || !m.raising {
+		return false
+	}
+	m.raising = false
+	return true
+}
+
+func (m *model) handleTableKey(key string) {
+	switch key {
 	case "f":
 		if m.canFold() {
 			m.submit(logic.ActionFold{})
@@ -38,17 +54,14 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.canCheck() {
 			m.submit(logic.ActionCheck{})
 		} else if m.canCall() {
-			m.submit(logic.ActionCall{})
+			m.submitOrAsk(logic.ActionCall{}, m.wholeStack(m.currentBet))
 		}
 	case "a":
-		if m.canAllIn() {
-			m.raising = false
-			m.submit(logic.ActionAllIn{})
-		}
+		m.askBeforeGoingAllIn()
 	case "r":
 		m.beginRaise()
 	case "1", "2", "3", "4":
-		m.addChip(msg.String())
+		m.addChip(key)
 	case "[", "h":
 		m.stepRaise(-1)
 	case "]", "l":
@@ -56,11 +69,25 @@ func (m *model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		m.confirm()
 	}
-	return nil
 }
 
-// addChip pushes one chip of the keyed denomination into the pending raise, which
-// is how a raise is built up: start at the minimum, then stack chips on top.
+func (m *model) askBeforeGoingAllIn() {
+	if !m.canAllIn() {
+		return
+	}
+	m.raising = false
+	m.pendingAllIn = logic.ActionAllIn{}
+}
+
+func (m *model) submitOrAsk(action game.Action, shoves bool) {
+	if !shoves {
+		m.submit(action)
+		return
+	}
+	m.raising = false
+	m.pendingAllIn = action
+}
+
 func (m *model) addChip(key string) {
 	if !m.raising {
 		return
@@ -72,26 +99,20 @@ func (m *model) addChip(key string) {
 	m.raiseAmount = m.clampRaise(m.raiseAmount + value)
 }
 
-// stepRaise nudges the pending raise by the smallest chip, staying inside the
-// legal range. It is a no-op unless the raise prompt is open.
 func (m *model) stepRaise(direction int) {
 	if !m.raising {
 		return
 	}
 	step := smallestChip()
-	if direction < 0 {
-		// uint: only subtract when it would not wrap.
-		if m.raiseAmount > step {
-			m.raiseAmount -= step
-		}
-	} else {
+	switch {
+	case direction >= 0:
 		m.raiseAmount += step
+	case m.raiseAmount > step:
+		m.raiseAmount -= step
 	}
 	m.raiseAmount = m.clampRaise(m.raiseAmount)
 }
 
-// confirm deals the next hand or commits the pending raise. Leaving a finished match
-// is HandleLeaveKey's, the one leave path, so it is never a forfeit unasked.
 func (m *model) confirm() {
 	if m.canDeal() {
 		m.submit(logic.ActionNextHand{})
@@ -100,12 +121,10 @@ func (m *model) confirm() {
 	if m.raising && m.Base.MyTurn {
 		amount := m.raiseAmount
 		m.raising = false
-		m.submit(logic.ActionRaiseTo{Amount: amount})
+		m.submitOrAsk(logic.ActionRaiseTo{Amount: amount}, m.wholeStack(amount))
 	}
 }
 
-// beginRaise opens the raise prompt at the smallest legal raise, so every chip
-// the player then adds is on top of an amount that is already valid.
 func (m *model) beginRaise() {
 	if !m.canRaise() {
 		return
@@ -121,12 +140,8 @@ func (m *model) submit(action game.Action) {
 	if err := m.Submit(action); err != nil {
 		return
 	}
-	// Re-sync immediately so the turn indicator and actions reflect the applied
-	// move without waiting for the broadcast event to round-trip.
 	m.raising = false
 	m.syncState()
 }
 
-// Close comes from the embedded Session. Without it a mid-game disconnect never runs
-// the esc/enter paths, so the listener goroutine stays parked on the event channel.
 var _ router.Closer = (*model)(nil)
