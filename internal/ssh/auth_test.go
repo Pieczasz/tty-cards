@@ -3,6 +3,7 @@ package ssh
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
@@ -87,7 +88,7 @@ func TestLoadOrRegisterUser_MapsRegistrationFailures(t *testing.T) {
 			want: errNameUnavailable, wantText: "that name is taken",
 		},
 		{
-			name: "the caller's own key", cause: db.ErrKeyAlreadyRegistered,
+			name: "the caller's own key", cause: fmt.Errorf("register user transaction: %w", db.ErrKeyAlreadyRegistered),
 			want: db.ErrKeyAlreadyRegistered, wantText: "public key already registered",
 		},
 		{
@@ -107,6 +108,7 @@ func TestLoadOrRegisterUser_MapsRegistrationFailures(t *testing.T) {
 
 			require.ErrorIs(t, err, tt.want)
 			require.ErrorContains(t, err, tt.wantText)
+			require.NotContains(t, err.Error(), "transaction", "the player is shown this")
 			if errors.Is(tt.cause, db.ErrUsernameTaken) {
 				require.NotErrorIs(t, err, db.ErrUsernameTaken, "the client can tell a taken name apart")
 			}

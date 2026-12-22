@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,10 @@ import (
 	"charm.land/wish/v2/testsession"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func release(tracker *SessionTracker, userID uuid.UUID, gen uint64) bool {
@@ -510,4 +515,52 @@ func TestSessionTracker_WhileLiveHoldsOffTheReconnect(t *testing.T) {
 	}
 	close(resumed)
 	<-reconnected
+}
+
+type panickingCloser struct{}
+
+func (panickingCloser) Close() { panic("close") }
+
+//nolint:paralleltest // swaps the process-wide logger
+func TestSessionLifecycle_APanicAnywhereInTheTeardownIsReportedAndFreesTheSlot(t *testing.T) {
+	user := &db.User{ID: testutil.UID(120), Username: "faller"}
+	manager := func() *lobby.Manager { return lobby.NewManager(t.Context(), nil, catalog.NewRegistry()) }
+
+	for _, tt := range []struct {
+		name   string
+		lobby  *lobby.Manager
+		during func(st *sessionState)
+	}{
+		{name: "in the session", lobby: manager(), during: func(*sessionState) { panic("session") }},
+		{name: "closing the model", lobby: manager(), during: func(st *sessionState) { st.model = panickingCloser{} }},
+		{name: "releasing the seat", lobby: nil, during: func(*sessionState) {}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			recorder := tracetest.NewSpanRecorder()
+			prev := otel.GetTracerProvider()
+			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+			t.Cleanup(func() { otel.SetTracerProvider(prev) })
+			tracker, reg := NewSessionTracker(0), &sessionRegistry{}
+			srv := &ssh.Server{Handler: sessionLifecycle(Deps{LobbyManager: tt.lobby, Tracker: tracker}, reg, unlimitedStarts())(
+				func(s ssh.Session) {
+					st, _ := reg.load(s)
+					st.player = lobby.NewPlayer(user)
+					st.gen, _ = tracker.Connect(user.ID, nil, nil)
+					tt.during(st)
+				})}
+
+			out, _ := testsession.New(t, srv, nil).CombinedOutput("")
+			require.NoError(t, (&Server{sessions: reg}).WaitSessions(t.Context()))
+
+			assert.Contains(t, string(out), "unexpected internal error", "the player was not told")
+			assert.Zero(t, tracker.Count(), "the account's slot is still taken")
+			assert.Equal(t, map[slog.Level]int{slog.LevelError: 1}, logs.levels("critical panic recovered during ssh session"))
+			require.Len(t, recorder.Ended(), 1)
+			assert.Equal(t, codes.Error, recorder.Ended()[0].Status().Code, "the span ended before the panic was recorded")
+			for _, a := range recorder.Ended()[0].Attributes() {
+				assert.NotContains(t, a.Value.String(), user.Username, "the trace names the player")
+			}
+		})
+	}
 }

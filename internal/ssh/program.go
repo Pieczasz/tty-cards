@@ -29,7 +29,7 @@ func sessionProgram(deps Deps, reg *sessionRegistry, registerBudget registration
 			return nil
 		}
 		st, _ := reg.load(s)
-		st.input = newInputGuard(s, func() { st.reportInputTrip(s) })
+		st.input = newInputGuard(&pacedReader{r: s}, func() { st.reportInputTrip(s) })
 		pty, _, _ := s.Pty()
 		size, tierMoved := st.size.start(&reg.sizes, termSize{pty.Window.Width, pty.Window.Height})
 		program := tea.NewProgram(model, append(bm.MakeOptions(s),

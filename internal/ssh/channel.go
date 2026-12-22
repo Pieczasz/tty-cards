@@ -3,8 +3,10 @@ package ssh
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -40,6 +42,7 @@ func (cs *connSessions) handlerEnded() {
 func closeSessionless(timeout time.Duration) ssh.ConnCallback {
 	return func(ctx ssh.Context, conn net.Conn) net.Conn {
 		cs := &connSessions{timeout: timeout}
+		ctx.SetValue(ctxKeyConnSessions, cs)
 		cs.idle = time.AfterFunc(timeout, func() {
 			// The last handler's end re-arms the timer even after the connection's own end stopped it.
 			if ctx.Err() != nil || cs.handlers.Load() > 0 {
@@ -50,8 +53,7 @@ func closeSessionless(timeout time.Duration) ssh.ConnCallback {
 			_ = conn.Close()
 		})
 		context.AfterFunc(ctx, func() { cs.idle.Stop() })
-		ctx.SetValue(ctxKeyConnSessions, cs)
-		return conn
+		return throttleReads(conn)
 	}
 }
 
@@ -91,17 +93,44 @@ func (c sessionChannel) Accept() (gossh.Channel, <-chan *gossh.Request, error) {
 		return nil, nil, fmt.Errorf("accept session channel: %w", err)
 	}
 	admitted := make(chan *gossh.Request)
-	go c.admitRequests(ch, reqs, admitted)
-	return ch, admitted, nil
+	drained := &drainedChannel{Channel: ch, gate: &requestGate{conn: c.conn}}
+	go discard(ch.Stderr())
+	go c.admitRequests(drained, reqs, admitted)
+	return drained, admitted, nil
 }
 
-func (c sessionChannel) admitRequests(ch gossh.Channel, reqs <-chan *gossh.Request, admitted chan<- *gossh.Request) {
+// x/crypto queues what a client sends until it is read, even after our own close, at up to 100 MiB of heap a channel.
+type drainedChannel struct {
+	gossh.Channel
+	gate    *requestGate
+	reading sync.Mutex
+}
+
+// One reader at a time: x/crypto wakes a single waiter at EOF and would park a second one for good.
+func (c *drainedChannel) Read(p []byte) (int, error) {
+	c.reading.Lock()
+	defer c.reading.Unlock()
+	return c.Channel.Read(p) //nolint:wrapcheck // io.EOF has to reach the session as itself
+}
+
+// Ends the session itself: a client that never confirms the close would otherwise hold its connection open for good.
+func (c *drainedChannel) Close() error {
+	c.gate.end()
+	err := c.Channel.Close()
+	go discard(c)
+	return err //nolint:wrapcheck // a pass-through
+}
+
+func discard(r io.Reader) { _, _ = io.Copy(io.Discard, r) }
+
+func (c sessionChannel) admitRequests(ch *drainedChannel, reqs <-chan *gossh.Request, admitted chan<- *gossh.Request) {
 	defer close(admitted)
-	gate := requestGate{conn: c.conn, shellDeadline: time.AfterFunc(c.conn.timeout, func() {
+	gate := ch.gate
+	gate.shellDeadline = time.AfterFunc(c.conn.timeout, func() {
 		slog.InfoContext(c.ctx, "closing ssh session channel that never asked for a shell",
 			"client_net", clientNet(c.ctx.RemoteAddr()), "timeout", c.conn.timeout)
 		_ = ch.Close()
-	})}
+	})
 	defer gate.close()
 	for req := range reqs {
 		if gate.admits(req) {
@@ -117,7 +146,8 @@ type requestGate struct {
 	shellDeadline *time.Timer
 	envRequests   int
 	envBytes      int
-	started       bool
+	started       atomic.Bool
+	ended         sync.Once
 }
 
 func (g *requestGate) admits(req *gossh.Request) bool {
@@ -128,7 +158,10 @@ func (g *requestGate) admits(req *gossh.Request) bool {
 		return g.envRequests <= maxEnvRequests && g.envBytes <= maxEnvBytes
 	case "window-change":
 		// charm ssh parks a resize on a one-slot channel nothing reads before the handler runs: a second one wedges the connection.
-		return g.started
+		return g.started.Load()
+	case "signal":
+		// charm ssh would keep 128 of them at up to 256 KiB each, for a reader this server does not have.
+		return false
 	case "shell", "exec":
 		g.start()
 	}
@@ -136,17 +169,20 @@ func (g *requestGate) admits(req *gossh.Request) bool {
 }
 
 func (g *requestGate) start() {
-	if g.started {
+	if g.started.Swap(true) {
 		return
 	}
-	g.started = true
 	g.shellDeadline.Stop()
 	g.conn.handlerStarted()
 }
 
 func (g *requestGate) close() {
 	g.shellDeadline.Stop()
-	if g.started {
-		g.conn.handlerEnded()
+	g.end()
+}
+
+func (g *requestGate) end() {
+	if g.started.Load() {
+		g.ended.Do(g.conn.handlerEnded)
 	}
 }
