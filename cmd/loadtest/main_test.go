@@ -13,6 +13,7 @@ import (
 	charmssh "charm.land/ssh"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestPct(t *testing.T) {
@@ -209,4 +210,15 @@ func TestTermSize_Set(t *testing.T) {
 			assert.Equal(t, tc.in, got.String())
 		})
 	}
+}
+
+func TestDial_GivesUpOnAServerThatNeverSpeaks(t *testing.T) {
+	t.Parallel()
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = silent.Close() })
+
+	_, err = dial(silent.Addr().String(), &ssh.ClientConfig{HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 100 * time.Millisecond})
+
+	assert.EqualError(t, dialError(err), errDialTimeout)
 }
