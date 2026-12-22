@@ -147,10 +147,18 @@ func TestLobby_EngineLogsNameTheTable(t *testing.T) {
 	assert.Equal(t, "mock", rec["game"], "the slug, as every game metric labels it")
 }
 
+func withFullFeed(e *game.Engine) {
+	for {
+		if _, err := e.Subscribe(); err != nil {
+			return
+		}
+	}
+}
+
 func TestToggleReady_SubscribeFailureDoesNotStartTheGame(t *testing.T) {
 	t.Parallel()
 	m, l := newTestLobby(t, 2)
-	m.engineOpts = []game.EngineOption{game.WithNoSubscribers(), game.WithTurnTimeout(0)}
+	m.engineOpts = []game.EngineOption{withFullFeed, game.WithTurnTimeout(0)}
 	leader := l.Snapshot().Leader.Player
 	guest := mockPlayer("p2", testutil.UID(2))
 	require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), guest)))

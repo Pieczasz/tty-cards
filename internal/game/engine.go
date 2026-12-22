@@ -59,12 +59,6 @@ func WithTurnTimeout(d time.Duration) EngineOption {
 	}
 }
 
-func WithNoSubscribers() EngineOption {
-	return func(e *Engine) {
-		e.broadcaster.Close()
-	}
-}
-
 func WithOnIdleRemoved(fn func(playerID string)) EngineOption {
 	return func(e *Engine) {
 		e.onIdleRemoved = fn
@@ -76,7 +70,7 @@ const (
 	spareFeedsWithLobbyWatcher = 8
 )
 
-func feedCapacity(seats int) int {
+func FeedCapacity(seats int) int {
 	return feedsPerSeatWithReconnect*seats + spareFeedsWithLobbyWatcher
 }
 
@@ -85,7 +79,7 @@ func NewEngine(rules Rules, players []*Player, opts ...EngineOption) *Engine {
 	e := &Engine{
 		refused:     refused,
 		state:       NewState(rules, seats, nil),
-		broadcaster: broadcaster.New[Event](feedCapacity(len(players))),
+		broadcaster: broadcaster.New[Event](FeedCapacity(len(players))),
 		clock: turnClock{
 			defaultLength: DefaultTurnTimeout,
 			missed:        make(map[string]int, len(players)),

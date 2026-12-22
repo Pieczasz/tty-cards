@@ -127,8 +127,8 @@ func (m *Manager) newLobby(code string, mod game.Module, options *options, leade
 		options:      options,
 		code:         code,
 		ready:        make(map[string]bool),
-		// Sized for the game's ceiling, two feeds a seat: a reconnect briefly holds both, and SetMaxPlayers comes later.
-		broadcaster: broadcaster.New[Event](2*mod.MaxPlayers + 8),
+		// Sized for the game's ceiling: SetMaxPlayers comes later.
+		broadcaster: broadcaster.New[Event](game.FeedCapacity(mod.MaxPlayers)),
 		playerSubs:  make(map[string][]<-chan Event),
 		createdAt:   time.Now(),
 	}

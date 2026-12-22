@@ -122,7 +122,7 @@ func returnHandToStock(state *game.State, playerID string) {
 }
 
 func Standings(state *game.State) []game.Standing {
-	return game.RankByScore(state, cardsHeld)
+	return game.RankByLowestScore(state, cardsHeld)
 }
 
 func cardsHeld(p *game.Player) int { return len(p.Cards) }

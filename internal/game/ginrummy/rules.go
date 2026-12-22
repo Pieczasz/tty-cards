@@ -235,7 +235,7 @@ func (r *Rules) CheckWinCondition(state *game.State) bool {
 func (r *Rules) Standings(state *game.State) []game.Standing {
 	extra := game.ExtraOf[State](state)
 	highestScoreFirst := func(p *game.Player) int { return -extra.CumulativeScores[p.ID] }
-	return game.RankByScore(state, highestScoreFirst)
+	return game.RankByLowestScore(state, highestScoreFirst)
 }
 
 func (r *Rules) TurnDuration(state *game.State) time.Duration {
