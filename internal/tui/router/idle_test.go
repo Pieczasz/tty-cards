@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -91,7 +92,7 @@ func TestRouter_IdleEndsTheSession(t *testing.T) {
 			r := New(GlobalContext{})
 			r.Register(tt.route, func(GlobalContext, Payload) tea.Model {
 				if tt.exempt != nil {
-					return exemptModel{exempt: *tt.exempt}
+					return &exemptModel{exempt: *tt.exempt}
 				}
 				return MockModel{}
 			})
@@ -115,7 +116,32 @@ type exemptModel struct {
 	exempt bool
 }
 
-func (m exemptModel) IdleExempt() bool { return m.exempt }
+func (m *exemptModel) Update(tea.Msg) (tea.Model, tea.Cmd) { return m, nil }
+
+func (m *exemptModel) IdleExempt() bool { return m.exempt }
+
+func TestRouter_TimeSpentExemptIsNotIdleTimeAfterwards(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		watching := &exemptModel{exempt: true}
+		r := New(GlobalContext{})
+		r.Register(GameRoute("poker"), func(GlobalContext, Payload) tea.Model { return watching })
+		r.Goto(GameRoute("poker"), Payload{})
+		tickFor := func(d time.Duration) {
+			for until := time.Now().Add(d); time.Now().Before(until); time.Sleep(10 * time.Second) {
+				r.Update(tickMsg(time.Now()))
+			}
+		}
+
+		tickFor(12 * time.Minute)
+		watching.exempt = false
+		tickFor(4 * time.Minute)
+		assert.Empty(t, r.farewell, "watching a match to its end counted as idling")
+
+		tickFor(2 * time.Minute)
+		assert.NotEmpty(t, r.farewell)
+	})
+}
 
 func TestRouter_MouseCountsAsActivity(t *testing.T) {
 	t.Parallel()

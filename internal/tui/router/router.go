@@ -223,6 +223,9 @@ func (r *Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return r, quitOnly(msg)
 		}
 	case tickMsg:
+		if r.activeIdleExempt() {
+			r.lastActivity = time.Now()
+		}
 		if r.idledOut() {
 			cmd := r.sayFarewell(idleFarewell(time.Since(r.lastActivity)))
 			return r, cmd
@@ -252,7 +255,7 @@ func quitOnly(input tea.Msg) tea.Cmd {
 }
 
 func (r *Router) idledOut() bool {
-	return time.Since(r.lastActivity) > idleTimeout && !r.activeIdleExempt()
+	return time.Since(r.lastActivity) > idleTimeout
 }
 
 func (r *Router) forward(msg tea.Msg) tea.Cmd {

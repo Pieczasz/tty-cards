@@ -588,3 +588,17 @@ func TestView_RowsLineUpUnderTheHeader(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdate_GrowingTheTerminalOnTheLastPageStaysOnAPage(t *testing.T) {
+	t.Parallel()
+	m := board(t, 60)
+	m.exhausted = true
+	m.global.Width, m.global.Height = 80, 24
+	m.page = m.pageCount() - 1
+	last := m.page
+
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+
+	require.Less(t, m.page, last)
+	assert.Contains(t, m.View().Content, "player60")
+}
