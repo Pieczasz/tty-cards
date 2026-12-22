@@ -31,7 +31,7 @@ will be provided.
 | Match history: game, ranked or casual, your placement, your Elo change, timestamps | Database | Your profile, and recomputing ratings if something goes wrong | Kept after deletion, anonymised (section 10) |
 | Your IP address | In memory only | Rate limiting, so one network cannot flood the server | One window: 1 second for SSH logins and sessions, 1 hour for new-account registration, 60 seconds for the API |
 | Which accounts have a live session right now | In memory only | The connection cap, and letting you reconnect to your seat | Until you disconnect |
-| Server logs and traces (your network on every connect and disconnect - an IPv4 address in full, an IPv6 address reduced to its /64 prefix, and the full address in either case when a connection is refused - SSH client version, player id (a random UUID), lobby codes; traces carry the username on the session span, not the address) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours |
+| Server logs and traces (your network on every connect and disconnect - an IPv4 address in full, an IPv6 address reduced to its /64 prefix, and the full address in either case when a connection is refused - SSH client version, player id (a random UUID), lobby codes; traces carry the username on the session span, not the address) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours; the newest 30 MB of each service's raw output stays on the server until newer output replaces it (section 4.4) |
 | Backups of the database (everything above stored in it) | Archive files on the server, and an encrypted copy with a storage provider in the EU | Restoring the service after a disk failure or a mistake | 14 days |
 
 We do not store your email address, your real name, your SSH private key, your
@@ -113,10 +113,17 @@ abuse, and they are not published.
   SSH fingerprint.
 - **Traces** carry the SSH client version, terminal size, and the username on the
   session span. They do not carry your IP address.
+- **The two can be connected.** A session's log lines and its trace share an id, so for
+  as long as both are kept (48 hours) we can see which network a username connected
+  from. For the full 14 days the logs alone can connect a network to a player id, and
+  the database connects a player id to an account.
 - **Metrics** are aggregate counters only (games started, sessions active, errors per
   endpoint). They carry no username and no address.
 
 Server logs are retained for **14 days** and traces for **48 hours**, then deleted.
+Apart from that store, the container software on the server keeps the raw output of each
+service, which is where the same log lines start out. It is limited by size, not by age:
+the newest 30 MB per service. When few people play, lines in it can be older than 14 days.
 
 ---
 
@@ -188,7 +195,7 @@ and as encrypted backups with the EU storage provider in section 7.
 |---|---|
 | Account, ratings, keys | Until you delete the account (section 10), or the service shuts down |
 | Match history | Kept after deletion, anonymised: it is the other players' history too |
-| Server logs | 14 days |
+| Server logs | 14 days; raw service output, the newest 30 MB per service whatever its age (section 4.4) |
 | Database backups | 14 days, on the server and off-site alike: one is taken a day and the newest 14 are kept. A deleted account stays in older ones until they rotate out (section 10) |
 | Traces | 48 hours |
 | Aggregate metrics (no personal data) | 30 days |
@@ -232,9 +239,14 @@ that is what those players' profiles show from then on. Nothing left in it names
 - no username, no key fingerprint, no rating.
 
 **Backups.** A deletion does not reach the backups taken before it: your account
-stays in those until they rotate out, at most 14 days later (section 9). Backups are
-used only to restore the service after data loss, and if one is ever restored, every
-account deleted since it was taken is deleted again.
+stays in those until they rotate out: one is taken a day and the newest 14 are kept
+(section 9). Backups are used only to restore the service after data loss or a break-in.
+If one is restored while the current database can still be read, the accounts deleted
+since the backup was taken are read from it and deleted again as part of the restore. If
+the current database is lost, for example with the server's disk, the record of those
+deletions is lost with it: an account deleted after the backup was taken is then back as
+it was in the backup, and we cannot tell which accounts those are. If that happens to
+yours, delete it again or write to us.
 
 **If you can no longer log in** - key lost, account already unreachable - email
 **bartekp854@gmail.com** and say what you want done. The same address is the
