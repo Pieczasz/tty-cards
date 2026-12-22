@@ -462,7 +462,7 @@ func TestFeedEnd_StillSeatedSaysTheRosterStoppedUpdating(t *testing.T) {
 	assert.Nil(t, cmd)
 	assert.False(t, m.leaving)
 	assert.Nil(t, m.lobbyChan)
-	require.ErrorIs(t, m.actionErr, errFeedLost)
+	require.Equal(t, errFeedLost, m.actionErr, "the cause is for the log, not the player")
 	assert.Contains(t, m.View().Content, "rejoin the lobby")
 }
 
@@ -1055,4 +1055,29 @@ func TestView_AReadyToggleDoesNotMoveTheForm(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestKick_FollowsThePickedGuestNotTheRow(t *testing.T) {
+	t.Parallel()
+	m, l := leaderView(t)
+	t.Cleanup(m.Close)
+	bob := addGuest(t, m, l, 2, "bob")
+	addGuest(t, m, l, 3, "carol")
+	addGuest(t, m, l, 4, "dave")
+	guests := func() []string {
+		var names []string
+		for _, g := range l.Snapshot().Guests {
+			names = append(names, g.Player.DisplayName())
+		}
+		return names
+	}
+
+	m.cursor = cursorFirstGuest + 1
+	m.global.LobbyManager.LeaveLobby(bob)
+	rosterChanged(m)
+	press(m, "enter")
+	require.Equal(t, []string{"dave"}, guests(), "carol was picked, whatever row carol is on now")
+
+	press(m, "enter")
+	assert.Equal(t, []string{"dave"}, guests(), "a second enter must not reach whoever moved up")
 }
