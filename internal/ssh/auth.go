@@ -117,7 +117,7 @@ func mapRegisterError(err error) error {
 	case errors.Is(err, db.ErrUsernameTaken):
 		return errNameUnavailable
 	case errors.Is(err, db.ErrKeyAlreadyRegistered):
-		return err
+		return db.ErrKeyAlreadyRegistered
 	default:
 		return errRegistrationFailed
 	}

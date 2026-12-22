@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/observability"
@@ -57,6 +58,7 @@ func sessionLifecycle(deps Deps, reg *sessionRegistry, starts sessionStarts) wis
 				return
 			}
 			st := reg.startSession(s)
+			// These run bottom to top: recoverSession has to follow every step that can panic, and finishSession reports what it caught.
 			defer reg.finishSession(s, st)
 			defer reg.recoverSession(s)
 			defer reg.releaseSession(s, deps)
@@ -102,11 +104,11 @@ func keepLatest(in <-chan ssh.Window, latest chan ssh.Window) {
 func (reg *sessionRegistry) startSession(s ssh.Session) *sessionState {
 	pty, _, _ := s.Pty()
 	tracer := otel.Tracer("tty-cards/ssh")
-	//nolint:spancheck // the span outlives this function: finishSession ends it; live.Done runs after that
+	//nolint:spancheck // the span outlives this function: finishSession ends it, and release runs after that
 	ctx, span := tracer.Start(s.Context(), "ssh.session",
 		trace.WithAttributes(
-			// No client address: the span gains the username later, and a trace store must not hold the two together.
-			attribute.String("client_version", s.Context().ClientVersion()),
+			// Neither address nor username: the log line with this trace's id carries the network, and the two stores must not name who used it.
+			attribute.String("client_version", printableVersion(s.Context())),
 			attribute.Int("terminal.width", pty.Window.Width),
 			attribute.Int("terminal.height", pty.Window.Height),
 		))
@@ -119,9 +121,9 @@ func (reg *sessionRegistry) startSession(s ssh.Session) *sessionState {
 
 	slog.InfoContext(ctx, "ssh session connected",
 		"client_net", clientNet(s.RemoteAddr()),
-		"client_version", s.Context().ClientVersion(),
+		"client_version", printableVersion(s.Context()),
 	)
-	return st //nolint:spancheck // the span outlives this call: finishSession ends it; live.Done is the last defer
+	return st //nolint:spancheck // the span outlives this call: finishSession ends it, and release runs after that
 }
 
 func (reg *sessionRegistry) finishSession(s ssh.Session, st *sessionState) {
@@ -135,15 +137,22 @@ func (reg *sessionRegistry) finishSession(s ssh.Session, st *sessionState) {
 	observability.SSHSessionEnded(st.traceCtx, elapsed, outcome)
 	slog.InfoContext(st.traceCtx, "ssh session disconnected",
 		"client_net", clientNet(s.RemoteAddr()),
-		"client_version", s.Context().ClientVersion(),
+		"client_version", printableVersion(s.Context()),
 		"duration_seconds", elapsed.Seconds(),
 		"outcome", outcome,
 	)
 
-	if st.player != nil {
-		st.span.SetAttributes(attribute.String("user", st.player.Name))
-	}
 	st.span.End()
+}
+
+// The client picks these bytes: a C1 control or a bidi override would act on the terminal an operator reads the log in.
+func printableVersion(ctx ssh.Context) string {
+	return strings.Map(func(r rune) rune {
+		if r < ' ' || r > '~' {
+			return '?'
+		}
+		return r
+	}, ctx.ClientVersion())
 }
 
 func (st *sessionState) endedAs() string {

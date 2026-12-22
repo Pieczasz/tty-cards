@@ -16,6 +16,8 @@ const (
 	inputBurstBytes     = 16 << 10
 	maxHeldInput        = 32 << 10
 	inputQuietGap       = time.Second
+	// Well inside the decoder's 50ms wait for the rest of a sequence that arrived split.
+	inputReadEvery = 16 * time.Millisecond
 )
 
 var errInputOverBudget = errors.New("session input over budget")
@@ -39,6 +41,19 @@ func newInputGuard(r io.Reader, onTrip func()) *inputGuard {
 		r: r, now: time.Now, onTrip: onTrip,
 		budget: newTokenBucket(inputBytesPerSecond, inputBurstBytes),
 	}
+}
+
+// The decoder rescans all it holds on every read, so a drip of one-byte packets is gathered into few reads.
+type pacedReader struct {
+	r    io.Reader
+	next time.Time
+}
+
+func (p *pacedReader) Read(b []byte) (int, error) {
+	time.Sleep(time.Until(p.next))
+	n, err := p.r.Read(b)
+	p.next = time.Now().Add(inputReadEvery)
+	return n, err //nolint:wrapcheck // io.EOF has to reach bubbletea as itself
 }
 
 func (g *inputGuard) Read(p []byte) (int, error) {
@@ -92,11 +107,21 @@ func newTokenBucket(perSecond, burst float64) tokenBucket {
 	return tokenBucket{perSecond: perSecond, burst: burst, tokens: burst}
 }
 
-func (b *tokenBucket) take(n float64, now time.Time) bool {
+func (b *tokenBucket) refill(now time.Time) {
 	if !b.refilled.IsZero() {
 		b.tokens = min(b.burst, b.tokens+now.Sub(b.refilled).Seconds()*b.perSecond)
 	}
 	b.refilled = now
+}
+
+func (b *tokenBucket) overdraw(n float64, now time.Time) (untilRepaid time.Duration) {
+	b.refill(now)
+	b.tokens -= n
+	return time.Duration(max(-b.tokens, 0) / b.perSecond * float64(time.Second))
+}
+
+func (b *tokenBucket) take(n float64, now time.Time) bool {
+	b.refill(now)
 	if b.tokens < n {
 		return false
 	}
