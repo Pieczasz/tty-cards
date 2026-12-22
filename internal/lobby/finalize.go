@@ -58,6 +58,13 @@ type matchResult struct {
 	interrupted bool
 }
 
+func (r matchResult) finalPlaces() []int {
+	if r.interrupted {
+		return db.UnplacedSeats(len(r.userIDs))
+	}
+	return r.places
+}
+
 func (m *Manager) persistFinishedMatch(
 	ctx context.Context, engine *game.Engine, reason game.EndReason, req finalizeRequest,
 ) {
@@ -148,7 +155,7 @@ func (m *Manager) storeWrittenLocked(slug string, written map[uuid.UUID]uint32) 
 func (m *Manager) recordFinishedMatch(ctx context.Context, res matchResult, rated bool) (map[uuid.UUID]uint32, error) {
 	switch {
 	case !rated:
-		return nil, m.matchRepo.RecordCasualMatch(ctx, res.ref, res.userIDs, res.places)
+		return nil, m.matchRepo.RecordCasualMatch(ctx, res.ref, res.userIDs, res.finalPlaces())
 	case res.interrupted:
 		return m.matchRepo.FinalizeInterruptedMatch(ctx, res.ref, res.userIDs, res.places, res.leavers)
 	default:
