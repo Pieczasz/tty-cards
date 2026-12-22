@@ -4,7 +4,6 @@ package uno
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -195,13 +194,8 @@ func (r *Rules) CheckWinCondition(state *game.State) bool {
 
 func (r *Rules) OnPlayerLeave(state *game.State, playerID string) {
 	extra := game.ExtraOf[State](state)
-	extra.leaverWasOnTurn = isOnTurn(state, playerID)
+	extra.leaverWasOnTurn = state.SeatIndex(playerID) == state.CurrentTurn
 	extra.Leave(state, playerID)
-}
-
-func isOnTurn(state *game.State, playerID string) bool {
-	seat := slices.IndexFunc(state.Players, func(p *game.Player) bool { return p.ID == playerID })
-	return seat == state.CurrentTurn
 }
 
 // The engine leaves the cursor on the leaver's old index, which is the clockwise neighbour: wrong on a reversed table.

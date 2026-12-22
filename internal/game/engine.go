@@ -206,15 +206,11 @@ func (e *Engine) Frame(playerID string, fn func(*State)) (StateSnapshot, []deck.
 }
 
 func (e *Engine) handCopyLocked(playerID string) []deck.Card {
-	seat := e.seatIndexLocked(playerID)
+	seat := e.state.SeatIndex(playerID)
 	if seat < 0 {
 		return nil
 	}
 	return slices.Clone(e.state.Players[seat].Cards)
-}
-
-func (e *Engine) seatIndexLocked(playerID string) int {
-	return slices.IndexFunc(e.state.Players, func(p *Player) bool { return p.ID == playerID })
 }
 
 func (e *Engine) turnRemainingLocked() time.Duration {
@@ -363,7 +359,7 @@ func (e *Engine) endGameLocked(winner *Player, reason EndReason) {
 }
 
 func (e *Engine) removePlayerLocked(playerID string) {
-	seat := e.seatIndexLocked(playerID)
+	seat := e.state.SeatIndex(playerID)
 	if e.state.Phase == Finished || seat < 0 {
 		return
 	}

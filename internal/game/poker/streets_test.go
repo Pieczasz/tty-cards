@@ -249,7 +249,7 @@ func TestRunShowdown_AChoppedPotPaysOneOddChipHoweverManyFoldedOnTheWay(t *testi
 	}
 	state.Extra = extra
 
-	require.NoError(t, runShowdown(state, extra))
+	runShowdown(state, extra)
 
 	assert.Equal(t, []Pot{{Amount: 800, Eligible: []string{"bb", "p1"}}}, extra.Pots)
 	assert.Equal(t, uint(1150), extra.Seats["bb"].Chips, "an 800 pot chopped two ways is 400 each")
@@ -701,7 +701,7 @@ func TestRunShowdown_NamesTheWinnersItPaid(t *testing.T) {
 	state.Extra = extra
 	before := stacks(extra)
 
-	require.NoError(t, runShowdown(state, extra))
+	runShowdown(state, extra)
 
 	var paid, named []string
 	for id, seat := range extra.Seats {
@@ -784,7 +784,7 @@ func TestLeave_HeadsUpAllInDoesNotForfeit(t *testing.T) {
 	})
 }
 
-func TestRunOutBoard_FillsTheBoardFromAnyStreet(t *testing.T) {
+func TestSettleAndAdvance_RunsOutTheBoardFromAnyStreet(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -814,7 +814,7 @@ func TestRunOutBoard_FillsTheBoardFromAnyStreet(t *testing.T) {
 				extra.Table = append(extra.Table, c)
 			}
 
-			require.NoError(t, runOutBoard(state, extra))
+			require.NoError(t, settleAndAdvance(state, extra))
 
 			assert.Equal(t, PhaseShowdown, extra.Phase)
 			assert.Len(t, extra.Table, BoardSize, "the board always finishes at five cards")
@@ -925,7 +925,7 @@ func TestRunShowdown_ADepartedOverBettorForfeitsTheUncalledBet(t *testing.T) {
 	}
 	state.Extra = extra
 
-	require.NoError(t, runShowdown(state, extra))
+	runShowdown(state, extra)
 
 	assert.Zero(t, extra.Seats["b"].Chips, "the leaver gets none of the 1000 nobody called")
 	assert.Equal(t, uint(1300), extra.Seats["a"].Chips, "aces take the pot, dead money included")
@@ -1293,7 +1293,7 @@ func TestRunShowdown_OddChipGoesToTheFirstWinnerLeftOfTheButton(t *testing.T) {
 			}
 			state.Extra = extra
 
-			require.NoError(t, runShowdown(state, extra))
+			runShowdown(state, extra)
 
 			assert.Equal(t, uint(51), extra.Seats[tt.odd].Chips, "the odd chip")
 			assert.Zero(t, extra.Pool)

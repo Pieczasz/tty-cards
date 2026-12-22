@@ -29,6 +29,10 @@ func (s *State) Logger() *slog.Logger {
 	return s.logger
 }
 
+func (s *State) SeatIndex(playerID string) int {
+	return slices.IndexFunc(s.Players, func(p *Player) bool { return p.ID == playerID })
+}
+
 type Phase uint8
 
 const (
