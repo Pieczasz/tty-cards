@@ -682,8 +682,25 @@ func TestFinalizeRankedMatchAPairIsPaidAgainOnceItsRatedMatchesLeaveTheWindow(t 
 	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), ids, nil, nil)))
 
 	assert.Equal(t, map[uuid.UUID]int{ids[0]: 12, ids[1]: -12}, lastMatchDeltas(t, gormDB),
-		"the damped matches inside the window kept the pair settled")
+		"the damped matches inside the window kept the pair capped")
 	assert.Equal(t, []uint32{1556, 1444}, eloOfEach(t, gormDB, gameID, ids))
+}
+
+func TestFinalizeRankedMatchAPairStaysCappedForAWholeDay(t *testing.T) {
+	t.Parallel()
+	gormDB := testutil.SetupTestDB(t)
+	ctx := t.Context()
+	repo := repository.NewMatchRepository(gormDB)
+	_, ids := antiFarmTable(t, gormDB, seat{1500, 10}, seat{1500, 10})
+	for range rating.MaxSamePairingPerDay {
+		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), ids, nil, nil)))
+	}
+	require.NoError(t, gormDB.Model(&db.Match{}).Where("ranked").Update("created_at", time.Now().Add(-23*time.Hour)).Error)
+
+	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), ids, nil, nil)))
+
+	assert.Equal(t, map[uuid.UUID]int{ids[0]: 0, ids[1]: 0}, lastMatchDeltas(t, gormDB),
+		"the pair was paid a fourth time inside one day")
 }
 
 func TestFinalizeRankedMatchConcurrentOverlappingTablesShareOnePairBudget(t *testing.T) {
@@ -717,7 +734,7 @@ func TestFinalizeRankedMatchConcurrentOverlappingTablesShareOnePairBudget(t *tes
 	}
 
 	oneAfterTheOther := ratingsOfTheSharedPair(t, false)
-	require.Equal(t, []uint32{1552, 1480}, oneAfterTheOther, "the pair's last paid meeting and one settled one")
+	require.Equal(t, []uint32{1552, 1480}, oneAfterTheOther, "the pair's last paid meeting and one capped one")
 
 	assert.Equal(t, oneAfterTheOther, ratingsOfTheSharedPair(t, true), "both tables rated the pair's one remaining meeting")
 }

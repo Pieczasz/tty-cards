@@ -1,3 +1,5 @@
+// Package rating decides what a finished match pays each seat: who is written, who is
+// provisional, and which pairs have spent their daily budget. It reads and writes nothing.
 package rating
 
 import (
@@ -123,19 +125,19 @@ type Write struct {
 }
 
 type Result struct {
-	Writes       []Write
-	SettledPairs int
+	Writes      []Write
+	CappedPairs int
 }
 
 func (r Result) Rated() bool  { return len(r.Writes) > 0 }
-func (r Result) Damped() bool { return r.SettledPairs > 0 }
+func (r Result) Damped() bool { return r.CappedPairs > 0 }
 
 func Rate(t Table) (Result, error) {
 	written := t.Scope.Written(t.Seats)
 	if len(written) == 0 {
 		return Result{}, nil
 	}
-	newRatings := elo.Calculate(t.players(), t.settled)
+	newRatings := elo.Calculate(t.players(), t.capped)
 	writes := make([]Write, 0, len(written))
 	for _, seat := range written {
 		current, seeded := t.Current[seat.UserID]
@@ -145,7 +147,7 @@ func Rate(t Table) (Result, error) {
 		stored := elo.ToUint32(newRatings[seat.UserID.String()])
 		writes = append(writes, Write{UserID: seat.UserID, Elo: stored, Delta: int(stored) - int(current.Elo)})
 	}
-	return Result{Writes: writes, SettledPairs: t.settledPairs()}, nil
+	return Result{Writes: writes, CappedPairs: t.cappedPairs()}, nil
 }
 
 func (t Table) players() []elo.Player {
@@ -176,18 +178,18 @@ func (t Table) provisional(seat Seat) bool {
 	return fewResults || youngAccount
 }
 
-func (t Table) settled(i, j int) bool {
+func (t Table) capped(i, j int) bool {
 	return t.RatedPairings[pairOf(t.Seats[i].UserID, t.Seats[j].UserID)] >= MaxSamePairingPerDay
 }
 
-func (t Table) settledPairs() int {
-	settled := 0
+func (t Table) cappedPairs() int {
+	capped := 0
 	for i := range t.Seats {
 		for j := i + 1; j < len(t.Seats); j++ {
-			if t.settled(i, j) {
-				settled++
+			if t.capped(i, j) {
+				capped++
 			}
 		}
 	}
-	return settled
+	return capped
 }

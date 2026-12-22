@@ -43,10 +43,10 @@ func TestRate(t *testing.T) {
 	a, b, c, d := uid(1), uid(2), uid(3), uid(4)
 
 	tests := []struct {
-		name        string
-		table       Table
-		want        []Write
-		wantSettled int
+		name       string
+		table      Table
+		want       []Write
+		wantCapped int
 	}{
 		{
 			name: "an even pair moves sixteen each way",
@@ -114,18 +114,18 @@ func TestRate(t *testing.T) {
 				Current:       map[uuid.UUID]Standing{a: established(1500), b: established(1500)},
 				RatedPairings: map[Pair]int{pairOf(b, a): MaxSamePairingPerDay},
 			},
-			want:        []Write{{a, 1500, 0}, {b, 1500, 0}},
-			wantSettled: 1,
+			want:       []Write{{a, 1500, 0}, {b, 1500, 0}},
+			wantCapped: 1,
 		},
 		{
-			name: "a settled pair leaves the stranger who beat them both paid in full",
+			name: "a capped pair leaves the stranger who beat them both paid in full",
 			table: Table{
 				Seats:         []Seat{stayed(a, 1), stayed(b, 2), stayed(c, 3)},
 				Current:       map[uuid.UUID]Standing{a: established(1500), b: established(1800), c: established(1400)},
 				RatedPairings: map[Pair]int{pairOf(b, c): MaxSamePairingPerDay},
 			},
-			want:        []Write{{a, 1519, 19}, {b, 1786, -14}, {c, 1394, -6}},
-			wantSettled: 1,
+			want:       []Write{{a, 1519, 19}, {b, 1786, -14}, {c, 1394, -6}},
+			wantCapped: 1,
 		},
 		{
 			name: "two leavers of an ordinary result both pay the seat that stayed and exchange nothing",
@@ -173,8 +173,8 @@ func TestRate(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.Writes)
-			assert.Equal(t, tt.wantSettled, got.SettledPairs)
-			assert.Equal(t, tt.wantSettled > 0, got.Damped())
+			assert.Equal(t, tt.wantCapped, got.CappedPairs)
+			assert.Equal(t, tt.wantCapped > 0, got.Damped())
 			assert.Equal(t, len(tt.want) > 0, got.Rated())
 		})
 	}
@@ -197,6 +197,23 @@ func TestRate_AnAccountStopsBeingProvisionalAtExactlyProvisionalAge(t *testing.T
 	assert.Zero(t, winnerGain(now.Add(-ProvisionalAge+time.Nanosecond)))
 	assert.Equal(t, 16, winnerGain(now.Add(-ProvisionalAge)))
 	assert.Equal(t, 16, winnerGain(time.Time{}), "an account with no recorded creation is not young")
+}
+
+func TestRate_AnAccountStopsBeingProvisionalAtItsFifthResult(t *testing.T) {
+	t.Parallel()
+	a, b := uid(1), uid(2)
+	winnerGain := func(loserResults uint64) int {
+		got, err := Rate(Table{
+			Seats:   []Seat{stayed(a, 1), stayed(b, 2)},
+			Current: map[uuid.UUID]Standing{a: established(1500), b: {Elo: 1500, MatchesPlayed: loserResults}},
+			Now:     now,
+		})
+		require.NoError(t, err)
+		return got.Writes[0].Delta
+	}
+
+	assert.Zero(t, winnerGain(4))
+	assert.Equal(t, 16, winnerGain(5))
 }
 
 func TestRate_AWrittenSeatWithoutARowIsAnError(t *testing.T) {
@@ -378,13 +395,13 @@ func genTable(t *rapid.T) Table {
 }
 
 func pairsAtOrOverBudget(table Table) int {
-	settled := 0
+	capped := 0
 	for _, count := range table.RatedPairings {
 		if count >= MaxSamePairingPerDay {
-			settled++
+			capped++
 		}
 	}
-	return settled
+	return capped
 }
 
 func TestRate_Properties(t *testing.T) {
@@ -409,9 +426,9 @@ func TestRate_Properties(t *testing.T) {
 			}
 		}
 		if got.Rated() {
-			assert.Equal(t, pairsAtOrOverBudget(table), got.SettledPairs)
+			assert.Equal(t, pairsAtOrOverBudget(table), got.CappedPairs)
 		}
-		assert.Equal(t, got.SettledPairs > 0, got.Damped())
+		assert.Equal(t, got.CappedPairs > 0, got.Damped())
 	})
 }
 
@@ -451,14 +468,14 @@ func TestRate_ASettledPairDoesNotChangeWhatAStrangerIsPaid(t *testing.T) {
 			return 0
 		}
 
-		unsettled, err := Rate(table)
+		uncapped, err := Rate(table)
 		require.NoError(t, err)
 		table.RatedPairings = map[Pair]int{pairOf(p, q): MaxSamePairingPerDay}
-		settled, err := Rate(table)
+		capped, err := Rate(table)
 		require.NoError(t, err)
 
-		assert.Equal(t, deltaOfStranger(unsettled), deltaOfStranger(settled))
-		assert.Equal(t, 1, settled.SettledPairs)
+		assert.Equal(t, deltaOfStranger(uncapped), deltaOfStranger(capped))
+		assert.Equal(t, 1, capped.CappedPairs)
 	})
 }
 

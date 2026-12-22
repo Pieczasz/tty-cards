@@ -144,7 +144,7 @@ func TestCalculate(t *testing.T) {
 	tests := []struct {
 		name     string
 		players  []Player
-		settled  SettledPairs
+		capped   CappedPairs
 		expected map[string]float64
 	}{
 		{
@@ -224,15 +224,15 @@ func TestCalculate(t *testing.T) {
 			expected: map[string]float64{"left": 1500.0, "stayed": 1484.0},
 		},
 		{
-			name: "a settled pair exchanges nothing and the stranger is rated against both",
+			name: "a capped pair exchanges nothing and the stranger is rated against both",
 			players: []Player{
 				{ID: "stranger", Rating: 1500}, {ID: "p", Rating: 1800}, {ID: "q", Rating: 1400},
 			},
-			settled:  func(earlier, later int) bool { return earlier == 1 && later == 2 },
+			capped:   func(earlier, later int) bool { return earlier == 1 && later == 2 },
 			expected: map[string]float64{"stranger": 1519.3433, "p": 1786.4157, "q": 1394.2410},
 		},
 		{
-			name: "the same table with no settled pair",
+			name: "the same table with no capped pair",
 			players: []Player{
 				{ID: "stranger", Rating: 1500}, {ID: "p", Rating: 1800}, {ID: "q", Rating: 1400},
 			},
@@ -251,7 +251,7 @@ func TestCalculate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := Calculate(tt.players, tt.settled)
+			got := Calculate(tt.players, tt.capped)
 			require.Len(t, got, len(tt.expected))
 			for id, expectedRating := range tt.expected {
 				assert.InDelta(t, expectedRating, got[id], 1e-4, id)
@@ -277,7 +277,7 @@ func TestCalculate_AnEvenFieldSpreadsEvenlyBetweenPlusAndMinusSixteen(t *testing
 	}
 }
 
-func TestCalculate_SettledPairsAreAskedAboutInputPositionsEarlierFirst(t *testing.T) {
+func TestCalculate_CappedPairsAreAskedAboutInputPositionsEarlierFirst(t *testing.T) {
 	t.Parallel()
 	players := []Player{
 		{ID: "weak", Rating: 1300, Place: 1},
@@ -415,8 +415,8 @@ func establishedStayers(players []Player) []Player {
 	return players
 }
 
-func drawnSettledPairs(t *rapid.T) SettledPairs {
-	chosen := rapid.Uint64().Draw(t, "settled pairs")
+func drawnCappedPairs(t *rapid.T) CappedPairs {
+	chosen := rapid.Uint64().Draw(t, "capped pairs")
 	return func(earlier, later int) bool { return chosen>>((earlier*10+later)%64)&1 == 1 }
 }
 
@@ -436,7 +436,7 @@ func TestCalculate_Properties(t *testing.T) {
 		rapid.Check(t, func(t *rapid.T) {
 			players := fieldWithTies(t)
 
-			got := Calculate(players, drawnSettledPairs(t))
+			got := Calculate(players, drawnCappedPairs(t))
 
 			require.Len(t, got, len(players), "every seat is rated exactly once")
 			for _, p := range players {
@@ -526,7 +526,7 @@ func TestCalculate_Properties(t *testing.T) {
 		rapid.Check(t, func(t *rapid.T) {
 			players := fieldWithTies(t)
 
-			got := Calculate(players, drawnSettledPairs(t))
+			got := Calculate(players, drawnCappedPairs(t))
 
 			for _, p := range players {
 				if p.Left {
@@ -552,7 +552,7 @@ func TestCalculate_Properties(t *testing.T) {
 		})
 	})
 
-	t.Run("a table whose every pair is settled moves nobody", func(t *testing.T) {
+	t.Run("a table whose every pair is capped moves nobody", func(t *testing.T) {
 		t.Parallel()
 		rapid.Check(t, func(t *rapid.T) {
 			players := fieldWithTies(t)

@@ -312,7 +312,7 @@ func rateSeats(
 	if err != nil {
 		return rating.Result{}, fmt.Errorf("rate game %d: %w", gameID, err)
 	}
-	logSettledPairs(ctx, gameID, seats, result)
+	logCappedPairs(ctx, gameID, seats, result)
 	if err := applyRatings(tx, rankings, result.Writes); err != nil {
 		return rating.Result{}, err
 	}
@@ -332,10 +332,10 @@ func rankingsWithWrittenSeatsSeeded(
 	return rankings, nil
 }
 
-func logSettledPairs(ctx context.Context, gameID uint, seats []rating.Seat, result rating.Result) {
+func logCappedPairs(ctx context.Context, gameID uint, seats []rating.Seat, result rating.Result) {
 	if result.Damped() {
 		slog.InfoContext(ctx, "ranked match damped: pairs past their 24h budget moved nothing between them",
-			"user_ids", rating.IDs(seats), "game_id", gameID, "settled_pairs", result.SettledPairs)
+			"user_ids", rating.IDs(seats), "game_id", gameID, "capped_pairs", result.CappedPairs)
 	}
 }
 
