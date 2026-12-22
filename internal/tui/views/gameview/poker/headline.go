@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
+	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
 
-	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -143,7 +143,7 @@ func truncate(s string, width int) string {
 
 func firstFitting(width int, lines ...string) string {
 	for _, line := range lines {
-		if lg.Width(line) <= width {
+		if styles.Width(line) <= width {
 			return line
 		}
 	}

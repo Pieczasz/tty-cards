@@ -16,7 +16,7 @@ func padHorizontal(width int, pos lg.Position, s string) string {
 
 	contentWidth := 0
 	for _, line := range lines {
-		contentWidth = max(contentWidth, lg.Width(line))
+		contentWidth = max(contentWidth, Width(line))
 	}
 	gap := width - contentWidth
 	if gap <= 0 {
@@ -30,7 +30,7 @@ func padHorizontal(width int, pos lg.Position, s string) string {
 		if i > 0 {
 			b.WriteByte('\n')
 		}
-		total := gap + max(0, contentWidth-lg.Width(line))
+		total := gap + max(0, contentWidth-Width(line))
 
 		left := leftPadding(total, pos)
 
@@ -74,7 +74,7 @@ func padVertical(height int, pos lg.Position, s string) string {
 		return s
 	}
 
-	width := lg.Width(s)
+	width := Width(s)
 	empty := spaces(width)
 
 	var b strings.Builder
@@ -114,7 +114,7 @@ func Place(width, height int, hPos, vPos lg.Position, s string) string {
 }
 
 func Clamp(width, height int, s string) string {
-	if width > 0 && lg.Width(s) > width {
+	if width > 0 && Width(s) > width {
 		s = lg.NewStyle().MaxWidth(width).Render(s)
 	}
 	if height <= 0 {
