@@ -192,7 +192,10 @@ func (d departure) announce() {
 }
 
 // The engine drops the seat in this hold: whoever sees the table empty must find every leave applied.
-func (l *Lobby) detachPlayerLocked(p *game.Player) departure {
+func (l *Lobby) detachPlayer(p *game.Player) departure {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.unsubscribePlayerLocked(p.ID)
 	left := l.removeFromRosterLocked(p)
 	if left.event != 0 && l.activeEngine != nil {
 		l.activeEngine.RemovePlayer(p.ID)

@@ -180,50 +180,48 @@ func TestConcurrent_JoinRacingLastLeave(t *testing.T) {
 
 	const iterations = 500
 
-	runWithTimeout(t, 30*time.Second, func() {
-		for i := range iterations {
-			m := newTestManager(t, nil)
-			unlimitedJoins(m)
+	for i := range iterations {
+		m := newTestManager(t, nil)
+		unlimitedJoins(m)
 
-			leader := mockPlayer(fmt.Sprintf("leader-%d", i), testutil.UID(uint64(2*i+1)))
-			l, err := m.CreateLobby(leader, WithMaxPlayers(4), WithCardGame("testgame"))
-			require.NoError(t, err)
-			code := l.Code()
+		leader := mockPlayer(fmt.Sprintf("leader-%d", i), testutil.UID(uint64(2*i+1)))
+		l, err := m.CreateLobby(leader, WithMaxPlayers(4), WithCardGame("testgame"))
+		require.NoError(t, err)
+		code := l.Code()
 
-			joiner := mockPlayer(fmt.Sprintf("joiner-%d", i), testutil.UID(uint64(2*i+2)))
+		joiner := mockPlayer(fmt.Sprintf("joiner-%d", i), testutil.UID(uint64(2*i+2)))
 
-			var (
-				wg      sync.WaitGroup
-				gate    = make(chan struct{})
-				joinErr error
-			)
-			wg.Go(func() {
-				<-gate
-				_, joinErr = m.JoinLobbyByCode(t.Context(), code, joiner)
-			})
-			wg.Go(func() {
-				<-gate
-				m.LeaveLobby(leader)
-			})
-			close(gate)
-			wg.Wait()
+		var (
+			wg      sync.WaitGroup
+			gate    = make(chan struct{})
+			joinErr error
+		)
+		wg.Go(func() {
+			<-gate
+			_, joinErr = m.JoinLobbyByCode(t.Context(), code, joiner)
+		})
+		wg.Go(func() {
+			<-gate
+			m.LeaveLobby(leader)
+		})
+		close(gate)
+		runWithTimeout(t, 10*time.Second, wg.Wait)
 
-			assert.Nil(t, m.FindLobbyByPlayer(leader), "iter %d: leader left a ghost entry", i)
+		assert.Nil(t, m.FindLobbyByPlayer(leader), "iter %d: leader left a ghost entry", i)
 
-			_, findErr := m.FindLobbyByCode(code)
-			lobbyGone := findErr != nil
+		_, findErr := m.FindLobbyByCode(code)
+		lobbyGone := findErr != nil
 
-			if joinErr == nil {
-				require.False(t, lobbyGone, "iter %d: join succeeded but lobby is gone", i)
-				assert.True(t, l.HasPlayer(joiner), "iter %d: seated joiner missing from roster", i)
-				assert.Equal(t, l, m.FindLobbyByPlayer(joiner), "iter %d: seated joiner missing mapping", i)
-			} else {
-				assert.Nil(t, m.FindLobbyByPlayer(joiner), "iter %d: rejected joiner left a ghost entry", i)
-				assert.False(t, l.HasPlayer(joiner), "iter %d: rejected joiner still a member", i)
-			}
-			assertIndexMatchesRosters(t, m)
+		if joinErr == nil {
+			require.False(t, lobbyGone, "iter %d: join succeeded but lobby is gone", i)
+			assert.True(t, l.HasPlayer(joiner), "iter %d: seated joiner missing from roster", i)
+			assert.Equal(t, l, m.FindLobbyByPlayer(joiner), "iter %d: seated joiner missing mapping", i)
+		} else {
+			assert.Nil(t, m.FindLobbyByPlayer(joiner), "iter %d: rejected joiner left a ghost entry", i)
+			assert.False(t, l.HasPlayer(joiner), "iter %d: rejected joiner still a member", i)
 		}
-	})
+		assertIndexMatchesRosters(t, m)
+	}
 }
 
 func TestConcurrent_ToggleReadyNeverStartsAnUnderfilledTable(t *testing.T) {
@@ -296,170 +294,160 @@ func TestConcurrent_GraceExpiryRacesReconnect(t *testing.T) {
 	t.Parallel()
 
 	const iterations = 200
-	runWithTimeout(t, 30*time.Second, func() {
-		for i := range iterations {
-			m, l, _, guest := startedGame(t)
-			m.DisconnectPlayer(t.Context(), guest)
-			held := m.heldSeats(l)
+	for i := range iterations {
+		m, l, _, guest := startedGame(t)
+		m.DisconnectPlayer(t.Context(), guest)
+		held := m.heldSeats(l)
 
-			var (
-				wg   sync.WaitGroup
-				gate = make(chan struct{})
-			)
-			wg.Go(func() {
-				<-gate
-				m.expireHolds(held)
-			})
-			wg.Go(func() {
-				<-gate
-				m.ResumePlayer(t.Context(), guest)
-			})
-			close(gate)
-			wg.Wait()
+		var (
+			wg   sync.WaitGroup
+			gate = make(chan struct{})
+		)
+		wg.Go(func() {
+			<-gate
+			m.expireHolds(held)
+		})
+		wg.Go(func() {
+			<-gate
+			m.ResumePlayer(t.Context(), guest)
+		})
+		close(gate)
+		runWithTimeout(t, 10*time.Second, wg.Wait)
 
-			seatInvariant(t, m, l, guest, i)
-		}
-	})
+		seatInvariant(t, m, l, guest, i)
+	}
 }
 
 func TestConcurrent_ReconnectTwice(t *testing.T) {
 	t.Parallel()
 
 	const iterations = 200
-	runWithTimeout(t, 30*time.Second, func() {
-		for i := range iterations {
-			m, l, _, guest := startedGame(t)
-			m.DisconnectPlayer(t.Context(), guest)
+	for i := range iterations {
+		m, l, _, guest := startedGame(t)
+		m.DisconnectPlayer(t.Context(), guest)
 
-			var (
-				wg   sync.WaitGroup
-				gate = make(chan struct{})
-			)
-			for range 2 {
-				wg.Go(func() {
-					<-gate
-					m.ResumePlayer(t.Context(), guest)
-				})
-			}
-			close(gate)
-			wg.Wait()
-
-			seatInvariant(t, m, l, guest, i)
-			assert.Equal(t, l, m.FindLobbyByPlayer(guest), "iter %d: a reconnecting session lost its own table", i)
+		var (
+			wg   sync.WaitGroup
+			gate = make(chan struct{})
+		)
+		for range 2 {
+			wg.Go(func() {
+				<-gate
+				m.ResumePlayer(t.Context(), guest)
+			})
 		}
-	})
+		close(gate)
+		runWithTimeout(t, 10*time.Second, wg.Wait)
+
+		seatInvariant(t, m, l, guest, i)
+		assert.Equal(t, l, m.FindLobbyByPlayer(guest), "iter %d: a reconnecting session lost its own table", i)
+	}
 }
 
 func TestConcurrent_MatchEndsDuringTheGraceWindow(t *testing.T) {
 	t.Parallel()
 
 	const iterations = 200
-	runWithTimeout(t, 30*time.Second, func() {
-		for i := range iterations {
-			m, l, leader, guest := startedGame(t)
-			m.DisconnectPlayer(t.Context(), guest)
+	for i := range iterations {
+		m, l, leader, guest := startedGame(t)
+		m.DisconnectPlayer(t.Context(), guest)
 
-			var (
-				wg   sync.WaitGroup
-				gate = make(chan struct{})
-			)
-			wg.Go(func() {
-				<-gate
-				m.LeaveLobby(leader)
-			})
-			wg.Go(func() {
-				<-gate
-				m.ResumePlayer(t.Context(), guest)
-			})
-			close(gate)
-			wg.Wait()
+		var (
+			wg   sync.WaitGroup
+			gate = make(chan struct{})
+		)
+		wg.Go(func() {
+			<-gate
+			m.LeaveLobby(leader)
+		})
+		wg.Go(func() {
+			<-gate
+			m.ResumePlayer(t.Context(), guest)
+		})
+		close(gate)
+		runWithTimeout(t, 10*time.Second, wg.Wait)
 
-			require.Eventually(t, func() bool {
-				m.mu.RLock()
-				defer m.mu.RUnlock()
-				_, pending := m.grace.pending[guest.ID]
-				return !pending
-			}, 2*time.Second, time.Millisecond, "iter %d: a grace timer outlived the match", i)
-			seatInvariant(t, m, l, guest, i)
-			assert.Nil(t, m.FindLobbyByPlayer(leader), "iter %d: the leader left a ghost entry", i)
-		}
-	})
+		require.Eventually(t, func() bool {
+			m.mu.RLock()
+			defer m.mu.RUnlock()
+			_, pending := m.grace.pending[guest.ID]
+			return !pending
+		}, 2*time.Second, time.Millisecond, "iter %d: a grace timer outlived the match", i)
+		seatInvariant(t, m, l, guest, i)
+		assert.Nil(t, m.FindLobbyByPlayer(leader), "iter %d: the leader left a ghost entry", i)
+	}
 }
 
 func TestConcurrent_DisconnectDuringShutdown(t *testing.T) {
 	t.Parallel()
 
 	const iterations = 200
-	runWithTimeout(t, 30*time.Second, func() {
-		for i := range iterations {
-			m, l, _, guest := startedGame(t)
+	for i := range iterations {
+		m, l, _, guest := startedGame(t)
 
-			var (
-				wg   sync.WaitGroup
-				gate = make(chan struct{})
-			)
-			wg.Go(func() {
-				<-gate
-				m.DisconnectPlayer(t.Context(), guest)
-			})
-			wg.Go(func() {
-				<-gate
-				m.BeginShutdown()
-			})
-			close(gate)
-			wg.Wait()
+		var (
+			wg   sync.WaitGroup
+			gate = make(chan struct{})
+		)
+		wg.Go(func() {
+			<-gate
+			m.DisconnectPlayer(t.Context(), guest)
+		})
+		wg.Go(func() {
+			<-gate
+			m.BeginShutdown()
+		})
+		close(gate)
+		runWithTimeout(t, 10*time.Second, wg.Wait)
 
-			seatInvariant(t, m, l, guest, i)
-		}
-	})
+		seatInvariant(t, m, l, guest, i)
+	}
 }
 
 func TestConcurrent_KickRacesLeaveAndJoin(t *testing.T) {
 	t.Parallel()
 
 	const iterations = 300
-	runWithTimeout(t, 30*time.Second, func() {
-		for i := range iterations {
-			m := newTestManager(t, nil)
-			unlimitedJoins(m)
+	for i := range iterations {
+		m := newTestManager(t, nil)
+		unlimitedJoins(m)
 
-			host := mockPlayer("host", testutil.UID(1))
-			target := mockPlayer("target", testutil.UID(2))
-			other := mockPlayer("other", testutil.UID(3))
+		host := mockPlayer("host", testutil.UID(1))
+		target := mockPlayer("target", testutil.UID(2))
+		other := mockPlayer("other", testutil.UID(3))
 
-			table, err := m.CreateLobby(host, WithMaxPlayers(4), WithCardGame("testgame"))
-			require.NoError(t, err)
-			elsewhere, err := m.CreateLobby(other, WithMaxPlayers(4), WithCardGame("testgame"))
-			require.NoError(t, err)
-			require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), table.Code(), target)))
+		table, err := m.CreateLobby(host, WithMaxPlayers(4), WithCardGame("testgame"))
+		require.NoError(t, err)
+		elsewhere, err := m.CreateLobby(other, WithMaxPlayers(4), WithCardGame("testgame"))
+		require.NoError(t, err)
+		require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), table.Code(), target)))
 
-			var (
-				wg   sync.WaitGroup
-				gate = make(chan struct{})
-			)
-			wg.Go(func() { <-gate; _ = m.Kick(host, target) })
-			wg.Go(func() { <-gate; m.LeaveLobby(target) })
-			wg.Go(func() { <-gate; _ = joinErr(m.JoinLobbyByCode(t.Context(), elsewhere.Code(), target)) })
-			close(gate)
-			wg.Wait()
+		var (
+			wg   sync.WaitGroup
+			gate = make(chan struct{})
+		)
+		wg.Go(func() { <-gate; _ = m.Kick(host, target) })
+		wg.Go(func() { <-gate; m.LeaveLobby(target) })
+		wg.Go(func() { <-gate; _ = joinErr(m.JoinLobbyByCode(t.Context(), elsewhere.Code(), target)) })
+		close(gate)
+		runWithTimeout(t, 10*time.Second, wg.Wait)
 
-			m.mu.RLock()
-			indexed := m.playerLobby[target.ID]
-			m.mu.RUnlock()
+		m.mu.RLock()
+		indexed := m.playerLobby[target.ID]
+		m.mu.RUnlock()
 
-			atTable, atElsewhere := table.HasPlayer(target), elsewhere.HasPlayer(target)
-			require.False(t, atTable && atElsewhere, "iter %d: seated at two tables at once", i)
-			switch {
-			case atTable:
-				assert.Equal(t, table, indexed, "iter %d: seated at the first table, indexed elsewhere", i)
-			case atElsewhere:
-				assert.Equal(t, elsewhere, indexed, "iter %d: seated at the second table, indexed elsewhere", i)
-			default:
-				assert.Nil(t, indexed, "iter %d: no seat anywhere, but the index still claims one", i)
-			}
-			assertIndexMatchesRosters(t, m)
+		atTable, atElsewhere := table.HasPlayer(target), elsewhere.HasPlayer(target)
+		require.False(t, atTable && atElsewhere, "iter %d: seated at two tables at once", i)
+		switch {
+		case atTable:
+			assert.Equal(t, table, indexed, "iter %d: seated at the first table, indexed elsewhere", i)
+		case atElsewhere:
+			assert.Equal(t, elsewhere, indexed, "iter %d: seated at the second table, indexed elsewhere", i)
+		default:
+			assert.Nil(t, indexed, "iter %d: no seat anywhere, but the index still claims one", i)
 		}
-	})
+		assertIndexMatchesRosters(t, m)
+	}
 }
 
 func TestConcurrent_BrowseCacheNeverSwallowsAnInvalidation(t *testing.T) {
@@ -491,30 +479,28 @@ func TestConcurrent_WaitingDropCannotBeStartedInto(t *testing.T) {
 	t.Parallel()
 
 	const iterations = 3000
-	runWithTimeout(t, 60*time.Second, func() {
-		for i := range iterations {
-			m, l := newTestLobby(t, 2)
-			leader := l.Snapshot().Leader.Player
-			guest := mockPlayer("p2", testutil.UID(2))
-			require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), guest)))
-			require.NoError(t, m.ToggleReady(guest))
+	for i := range iterations {
+		m, l := newTestLobby(t, 2)
+		leader := l.Snapshot().Leader.Player
+		guest := mockPlayer("p2", testutil.UID(2))
+		require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), guest)))
+		require.NoError(t, m.ToggleReady(guest))
 
-			var (
-				wg   sync.WaitGroup
-				gate = make(chan struct{})
-			)
-			wg.Go(func() { <-gate; m.DisconnectPlayer(t.Context(), guest) })
-			wg.Go(func() { <-gate; _ = m.ToggleReady(leader) })
-			close(gate)
-			wg.Wait()
+		var (
+			wg   sync.WaitGroup
+			gate = make(chan struct{})
+		)
+		wg.Go(func() { <-gate; m.DisconnectPlayer(t.Context(), guest) })
+		wg.Go(func() { <-gate; _ = m.ToggleReady(leader) })
+		close(gate)
+		runWithTimeout(t, 10*time.Second, wg.Wait)
 
-			if l.ActiveGame() != nil {
-				assert.True(t, l.HasPlayer(guest) && pendingGrace(m, guest.ID),
-					"iter %d: the game started into a dropped seat and forfeited it without grace", i)
-			}
-			m.RemoveLobby(l.Code())
+		if l.ActiveGame() != nil {
+			assert.True(t, l.HasPlayer(guest) && pendingGrace(m, guest.ID),
+				"iter %d: the game started into a dropped seat and forfeited it without grace", i)
 		}
-	})
+		m.RemoveLobby(l.Code())
+	}
 }
 
 type countingMatchRepo struct {

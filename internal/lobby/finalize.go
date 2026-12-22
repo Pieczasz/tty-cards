@@ -160,16 +160,10 @@ func (m *Manager) recordFinishedMatch(ctx context.Context, res matchResult, rate
 }
 
 func (m *Manager) StopNewGames() {
-	if m == nil {
-		return
-	}
 	m.watchers.Close()
 }
 
 func (m *Manager) BeginShutdown() {
-	if m == nil {
-		return
-	}
 	m.stopRating()
 	for id := range m.heldSeats(nil) {
 		m.LeaveLobby(&game.Player{ID: id})
@@ -183,15 +177,8 @@ func (m *Manager) stopRating() {
 }
 
 func (m *Manager) WaitForFinalizers(timeout time.Duration) bool {
-	if m == nil {
-		return true
-	}
 	m.stopRating()
-	ctx := context.Background()
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	return m.watchers.Wait(ctx)
 }

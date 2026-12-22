@@ -240,7 +240,7 @@ func TestBroadcaster_CloseRacesSubscribeAndBroadcast(t *testing.T) {
 			for range 500 {
 				ch, err := b.Subscribe()
 				if err != nil {
-					require.ErrorIs(t, err, ErrClosed, "the only reason to refuse here")
+					assert.ErrorIs(t, err, ErrClosed, "the only reason to refuse here")
 					continue
 				}
 				b.Unsubscribe(ch)
