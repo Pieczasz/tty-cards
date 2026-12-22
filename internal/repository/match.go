@@ -295,7 +295,7 @@ func seedRankingRows(tx *gorm.DB, gameID uint, userIDs []uuid.UUID) error {
 
 func reviveSoftDeletedRankings(tx *gorm.DB, gameID uint, userIDs []uuid.UUID) error {
 	if err := tx.Unscoped().Model(&db.Ranking{}).
-		Where("user_id IN ? AND game_id = ? AND deleted_at IS NOT NULL", uuidStrings(userIDs), gameID).
+		Where("user_id IN ? AND game_id = ? AND deleted_at IS NOT NULL", userIDs, gameID).
 		Update("deleted_at", nil).Error; err != nil {
 		return fmt.Errorf("revive rankings: %w", err)
 	}
@@ -420,7 +420,7 @@ func userIDsOf(seats []db.Seat) []uuid.UUID {
 func accountsReadUnderTheirLocks(tx *gorm.DB, userIDs []uuid.UUID) (map[uuid.UUID]db.User, error) {
 	var users []db.User
 	if err := tx.Unscoped().Select("id", "username", "created_at").
-		Where("id IN ?", uuidStrings(userIDs)).Find(&users).Error; err != nil {
+		Where("id IN ?", userIDs).Find(&users).Error; err != nil {
 		return nil, fmt.Errorf("query seat accounts: %w", err)
 	}
 	accounts := make(map[uuid.UUID]db.User, len(users))
@@ -460,7 +460,7 @@ func ratedPairingsLast24h(tx *gorm.DB, userIDs []uuid.UUID) (map[rating.Pair]int
 
 	var rows []db.MatchParticipant
 	if err := tx.Select("match_id", "user_id", "elo_delta").
-		Where("match_id IN ? AND user_id IN ?", matchIDs, uuidStrings(userIDs)).
+		Where("match_id IN ? AND user_id IN ?", matchIDs, userIDs).
 		Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("query pairing participants: %w", err)
 	}
@@ -479,7 +479,7 @@ func recentRankedMatches(tx *gorm.DB, userIDs []uuid.UUID, since time.Time) *gor
 	return tx.Model(&db.Match{}).
 		Joins("JOIN match_participants ON match_participants.match_id = matches.id").
 		Where("matches.ranked AND matches.created_at > ? AND match_participants.user_id IN ?",
-			since, uuidStrings(userIDs)).
+			since, userIDs).
 		Distinct()
 }
 
@@ -520,14 +520,6 @@ func likePrefix(prefix string) string {
 }
 
 // A uuid.UUID has no Valuer, so a raw one breaks wherever Postgres cannot infer the parameter type.
-func uuidStrings(ids []uuid.UUID) []string {
-	out := make([]string, len(ids))
-	for i, id := range ids {
-		out[i] = id.String()
-	}
-	return out
-}
-
 func seatAdvisoryKey(userID uuid.UUID) int64 {
 	hi := binary.BigEndian.Uint64(userID[0:8])
 	lo := binary.BigEndian.Uint64(userID[8:16])
@@ -558,7 +550,7 @@ func recordMatch(tx *gorm.DB, gameID uint, seats []db.Seat, eloDeltas map[uuid.U
 func fetchRankings(tx *gorm.DB, gameID uint, userIDs []uuid.UUID) (map[uuid.UUID]*db.Ranking, error) {
 	var rankings []db.Ranking
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("user_id IN ? AND game_id = ?", uuidStrings(userIDs), gameID).
+		Where("user_id IN ? AND game_id = ?", userIDs, gameID).
 		Order("user_id").Find(&rankings).Error; err != nil {
 		return nil, fmt.Errorf("query rankings: %w", err)
 	}
