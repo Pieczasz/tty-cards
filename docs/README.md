@@ -1,12 +1,13 @@
 # Documentation
 
-[`README.md`](../README.md) is how to run the server. This directory is the
-design notes. The published privacy policy and terms are
+[`README.md`](../README.md) is the public front page. This directory is the
+maintainer's notes: design, operations and policy. The published privacy policy and terms are
 [`web/src/legal/privacy.md`](../web/src/legal/privacy.md) and
 [`web/src/legal/terms.md`](../web/src/legal/terms.md).
 
 | Document | What it is |
 |---|---|
+| [`operations.md`](operations.md) | Configuration, first deploy, TLS, backups, upgrading |
 | [`architecture.md`](architecture.md) | Topology, contracts, invariant list |
 | [`decisions.md`](decisions.md) | The policies a later change has to keep |
 | [`onboarding.md`](onboarding.md) | Product story and day one |

@@ -74,13 +74,35 @@ unnoticed for so long.
 
 ### Changed - ratings and payouts
 
+- **An eliminated poker player keeps the place they went out in**, whether they
+  stay to watch or leave. Leaving used to drop them below everyone who stayed.
+  Leaving with chips, or all-in with the hand still open, is a forfeit as before.
+- **An interrupted match has no winner in the history.** A Hearts match cut short
+  by a leave showed "1st place" for whoever was ahead; it is now "unfinished".
+  Rows written before this keep their old place.
+- **Poker's rules refuse a fold when checking is free**, not only its key bar.
+- **Every seat is rated against every other seat.** A multi-seat result used to
+  pay only neighbours in the finish order, so finishing higher could cost rating.
+  Now an even 4-seat table pays about +16 / +5 / -5 / -16. Two-seat results are
+  unchanged.
+- **Leaving a ranked match never raises your rating.** Each leaver pays every seat
+  that stayed, and leavers exchange nothing among themselves.
+- **The three-a-day cap silences only the pair that hit it.** Everyone else at the
+  table is rated as normal, and a pair is paid again once its rated matches age
+  out of 24 hours.
+- **A new account is provisional for its first 72 hours** as well as its first 5
+  ranked results.
+- **Poker: a chopped pot splits evenly** (one odd chip per pot, not one per folded
+  player's contribution level); a seat that already covers every opponent is no
+  longer asked to act; equal stacks at the end of a match share a place.
+- **Gin: a knock scores the same whatever order the knocker's cards are in.**
 - **Quitting no longer helps.** A player who leaves mid-match now ranks strictly
   below everyone still at the table, and can never tie with them.
 - **Tables nobody finished are not rated.** If every seat leaves, the match is
   recorded as history with no Elo change; standings for an abandoned table are
   just reverse leave order, and rating that paid the last person to quit.
 - **The new-account rule is now per opponent, not per table.** A brand-new
-  account (fewer than 5 ranked matches) still pays nothing to an established
+  account (fewer than 5 ranked matches, or under 72 hours old) still pays nothing to an established
   player - but the established player can still *lose* to one. Previously an alt
   at the table froze the whole result, which turned an anti-farm rule into a
   shield.
@@ -146,6 +168,19 @@ unnoticed for so long.
   the rating the match wrote.
 
 ### Changed - sessions and security
+
+- **Terminal input is bounded per session**: about 60 messages a second (bursts to
+  120) and one window resize per 100 ms. Typing and key repeat never come near it.
+  Only ASCII input is read; nothing here takes anything else.
+- **One connection can open at most 16 session channels**, new sessions are
+  limited per network before any database read, a channel that never asks for a
+  shell is closed after 30 seconds, and a login gives up after 5 seconds with a
+  "try again" line instead of queueing behind a busy database.
+- **Holding a key no longer queues database reads**: each session runs one read at
+  a time and drops superseded ones. A waiting lobby stops being exempt from the
+  idle timeout after 30 minutes.
+- **A match is no longer lost when every seat leaves at once** on a table of four
+  or more.
 
 - **A second connection to the same account now closes the first one.** A
   half-open TCP session used to keep you out of your own seat for the whole
@@ -253,6 +288,37 @@ unnoticed for so long.
 
 ### Changed - configuration and metrics (operators)
 
+- **A backup restores as the application's role, never as the superuser.** Code
+  inside a dump of a compromised backend could take over the database server.
+- **Accounts deleted since a backup are deleted again when it is restored**, read
+  from the live database first. On a lost disk that record is gone too.
+- **`scripts/deploy.sh` migrates before it touches the running backend**, picks up
+  config changes a failed deploy left behind, fails when the new version does not
+  become healthy, and keeps `SERVICE_VERSION` in `.env`. A first deploy takes
+  `--no-backup`.
+- **Postgres errors are terse**: a unique violation no longer logs the username or
+  key fingerprint it was about. The database container keeps five capabilities.
+- **New alert, `CertificateExpiring`**, when renewals have failed for two weeks.
+- **Alloy collects only this stack's containers.** It used to ship the logs of every
+  container on the Docker host to Loki.
+- **Grafana needs a login.** `GRAFANA_ADMIN_PASSWORD` in `.env` is required and
+  anonymous access is off; Grafana 12 deprecates the anonymous Admin it used.
+- **Everything is named `tty_cards`.** The default database is `tty_cards` (was
+  `terminal_card`) and a bare server's default host key is `.tty-cards/host_key`
+  (was `.wishlist/server`).
+- **The backend logs in as `tty_cards`, a role that is not a superuser.** A new
+  data directory gets it from `internal/config/postgres/init-app-role.sh`; an
+  existing one needs the one-off in `docs/operations.md`.
+- **The boot log states the environment**, as a warning when it is not
+  production, and production refuses the `.env.example` placeholder password
+  (which now ships empty).
+- **nginx can hold its advertised sessions**: workers get 16384 file descriptors
+  (they had 1024, about 500 sessions each). Every image is moved to its current
+  stable release; new `OOMKill` and `HostMemoryLow` alerts; Postgres sits on an
+  internal network shared only with the backend and `migrate`.
+- Operations moved out of `README.md` into `docs/operations.md`, with a first-deploy
+  checklist and an upgrade procedure (`scripts/deploy.sh`).
+
 - **The `game_type` metric label is now the game's catalog slug** (`crazy_eights`,
   `poker`, `uno`, `hearts`, `gin_rummy`) on every game metric. The lobby used to
   label a game by its display name (`Crazy Eights`) and the game views by a
@@ -355,6 +421,41 @@ unnoticed for so long.
 
 ### Changed - terminal UI
 
+- **A match ends with a finale.** The title decodes, the podium rises, the winner's
+  card turns over and confetti falls; any key skips it. Winning because everyone
+  else left gets the same show, with a line saying who left.
+- **One look everywhere.** Every screen, results included, uses the lobby's frame,
+  the same spacing and the same key bar.
+- **Suits sit in the middle of their cards.** Some terminals draw a suit two cells
+  wide when a plain space follows it, which pushed every pip off its column.
+- **Poker's results are one lead line, the board and one table**, with the name of
+  every hand shown down.
+- **The suit and colour picker is no longer cut off** by long names at the sides,
+  and the join prompt is readable on a light terminal.
+- **Result screens explain themselves.** Crazy Eights and Uno list every seat's
+  place and cards left, say why a blocked game ended, and list leavers. Poker
+  names every winner, the winning hand and each seat's chip change. Gin says who
+  knocked and what each player was left with, and when the 50-hand cap ended the
+  match. Hearts names a moon shooter and keeps the last trick on screen.
+- **Hands are sorted** in Hearts and Gin, and Gin shows your current deadwood.
+- **Poker asks before all-in**, however the stack goes in (all-in, a raise to the
+  full stack, or a call for it), and does not offer fold when checking is free.
+  "r: bet" when nothing has been bet.
+- **Poker shows side pots** during play and says who won each pot; the match-over
+  screen keeps the deciding hand, ranks the table with each seat's change over the
+  match, marks busted seats "out" and names a player who left. The art table now
+  fits a 120x40 terminal.
+- **Sessions end with a reason.** A session replaced by a new login restores its
+  terminal and says why; idling out, being kicked, losing a seat to three missed
+  turns and deleting the account all show a one-line notice. Losing the seat sends
+  you home instead of closing the connection.
+- **A host can wait alone at a table for up to 30 minutes** without being idled out.
+- The lobby and create screens show their keys; the game of a created table is no
+  longer shown as if it could be changed. Usernames need at least 2 characters; a
+  taken name now says so.
+- Casual match history keeps shared places, and the leaderboard shows a ranked
+  result at once instead of up to 5 minutes later.
+
 - **A terminal that reports no size gets an 80x24 screen**, not a blank one that
   still acted on every key. `ssh -tt` with stdin not a terminal reports 0x0; the
   first real resize takes over, and a later resize with no size is ignored.
@@ -439,8 +540,8 @@ unnoticed for so long.
   match result that reached the screen before the table closed made enter leave
   without the forfeit confirmation. Esc still asks first, and enter leaves once
   the table has finished.
-- The welcome banner no longer renders your username as ASCII art (it also
-  stopped being a way to fill a shared render cache).
+- Your name on the welcome banner no longer goes through the render cache every
+  session shares, so registering names cannot fill it. Each session keeps its own.
 - **Poker no longer offers an all-in the table refuses.** After a short all-in
   that does not reopen the betting, the bar shows only fold and call; `a:
   all-in` used to stay up and was refused with "betting is not reopened".

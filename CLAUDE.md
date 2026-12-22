@@ -30,4 +30,4 @@ lists do not already say:
 
 - Hearts and gin show the next-hand enter hint only on the seat whose turn it is. A gin forfeit shows the scoreboard.
 - `lobby.ErrRefused` is shown as written. Any other lobby error is logged once in `views.PlayerError` and shown as a generic line.
-- Do not raise a `.golangci.yml` size gate; split the function. Comments say why. Deferred work is `docs/deferred.md`, not `TODO` comments.
+- Do not raise a `.golangci.yml` size gate; split the function. Almost no comments: a name or a small function says it instead, and a comment is kept only for a constraint the code cannot show. Deferred work is `docs/deferred.md`, not `TODO` comments.
