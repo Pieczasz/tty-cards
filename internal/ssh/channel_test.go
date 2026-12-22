@@ -522,22 +522,10 @@ func TestNewServer_SameConnectionDisplacementEndsTheOldSession(t *testing.T) {
 	}
 
 	for range 2 * maxSessionsPerConnection {
-		var s *gossh.Session
-		require.Eventually(t, func() bool {
-			var err error
-			s, err = client.NewSession()
-			return err == nil
-		}, 5*time.Second, 20*time.Millisecond, "the displaced session never freed its slot")
-		t.Cleanup(func() { _ = s.Close() })
-		require.NoError(t, s.RequestPty("xterm", 40, 80, gossh.TerminalModes{}))
-		require.NoError(t, s.Shell())
-		require.Eventually(t, func() bool { return tracker.Count() == 1 && live() >= 1 },
-			3*time.Second, 10*time.Millisecond)
-		time.Sleep(200 * time.Millisecond)
+		shellRecording(t, client)
+		require.Eventually(t, func() bool { return tracker.Count() == 1 && live() == 1 },
+			5*time.Second, 10*time.Millisecond, "a displaced session is still running")
 	}
-
-	assert.Eventually(t, func() bool { return live() == 1 }, 3*time.Second, 20*time.Millisecond,
-		"displaced sessions still running")
 }
 
 func TestNewServer_DisplacementFromAnotherConnectionRestoresTheOldTerminalAndSaysWhy(t *testing.T) {

@@ -3,6 +3,7 @@ package ssh
 import (
 	"context"
 	"io"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -303,4 +304,28 @@ func TestSteerProgram_AQuitSentBeforeTheProgramStartsIsNotLost(t *testing.T) {
 			})
 		})
 	}
+}
+
+type panicsInACommand struct{}
+
+func (panicsInACommand) Init() tea.Cmd                         { return func() tea.Msg { panic("a query blew up") } }
+func (m panicsInACommand) Update(tea.Msg) (tea.Model, tea.Cmd) { return m, nil }
+func (panicsInACommand) View() tea.View                        { return tea.NewView("") }
+
+//nolint:paralleltest // swaps the slog default
+func TestReportProgramExit_APanicInACommandIsASessionPanic(t *testing.T) {
+	logs := captureLogs(t)
+	s := &stubSession{addr: stubAddr{"10.0.0.32:1"}}
+	st := &sessionState{traceCtx: t.Context()}
+	reg := &sessionRegistry{}
+	reg.store(s, st)
+	p := tea.NewProgram(reportingModel{Model: panicsInACommand{}, session: s, reg: reg},
+		tea.WithoutSignalHandler(), tea.WithInput(strings.NewReader("")), tea.WithOutput(io.Discard))
+
+	_, err := p.Run()
+	reg.reportProgramExit(s, err)
+
+	assert.Equal(t, "panic", st.endedAs())
+	assert.Equal(t, map[slog.Level]int{slog.LevelError: 1}, logs.levels("critical panic recovered during ssh session"))
+	assert.Contains(t, s.errOut.String(), "An unexpected internal error occurred")
 }

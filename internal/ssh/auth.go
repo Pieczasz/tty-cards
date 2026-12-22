@@ -64,7 +64,7 @@ func loadOrRegisterUser(
 ) (*db.User, error) {
 	user, key, err := userRepo.LoadUserByFingerprint(ctx, fingerprint)
 	if err != nil {
-		slog.ErrorContext(ctx, "database error while authenticating user", "error", err)
+		slog.Log(ctx, loginFailureLevel(ctx, err), "database error while authenticating user", "error", err)
 		return nil, errInternal
 	}
 	if user == nil {
@@ -99,14 +99,17 @@ func registerUser(
 	user, _, err := userRepo.RegisterUserWithSSHKey(ctx, sshUsername, fingerprint)
 	if err != nil {
 		refund()
-		slog.Log(ctx, registerFailureLevel(err), "failed to register new user", "error", err)
+		slog.Log(ctx, loginFailureLevel(ctx, err), "failed to register new user", "error", err)
 		return nil, mapRegisterError(err)
 	}
 	return user, nil
 }
 
-func registerFailureLevel(err error) slog.Level {
-	if errors.Is(err, db.ErrUsernameTaken) || errors.Is(err, db.ErrKeyAlreadyRegistered) {
+func loginFailureLevel(ctx context.Context, err error) slog.Level {
+	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		return slog.LevelDebug
+	case errors.Is(err, db.ErrUsernameTaken), errors.Is(err, db.ErrKeyAlreadyRegistered):
 		return slog.LevelInfo
 	}
 	return slog.LevelError
