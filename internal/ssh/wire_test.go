@@ -187,6 +187,96 @@ func TestSessionChannel_KeepsNothingTheSessionWillNotRead(t *testing.T) {
 	})
 }
 
+type afterEOF struct {
+	io.Reader
+	ended bool
+}
+
+func (r *afterEOF) Read(p []byte) (int, error) {
+	if !r.ended {
+		r.ended = true
+		return 0, io.EOF
+	}
+	return r.Reader.Read(p)
+}
+
+func TestDiscard_KeepsReadingWhatFollowsAnEOF(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		late, client := io.Pipe()
+		closed, returned := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(returned)
+			discard(&afterEOF{Reader: late}, closed)
+		}()
+
+		n, err := client.Write(make([]byte, 1<<20))
+
+		require.NoError(t, err)
+		assert.Equal(t, 1<<20, n)
+		close(closed)
+		require.NoError(t, client.Close())
+		<-returned
+	})
+}
+
+func TestSessionChannel_DrainsInputTheClientSendsAfterItsEOF(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		late, client := io.Pipe()
+		ch := &drainedChannel{Channel: &lateChannel{afterEOF{Reader: late}}, closed: make(chan struct{})}
+		_, err := ch.Read(make([]byte, 1))
+		require.ErrorIs(t, err, io.EOF)
+
+		n, err := client.Write(make([]byte, 1<<20))
+
+		require.NoError(t, err)
+		assert.Equal(t, 1<<20, n)
+		close(ch.closed)
+		require.NoError(t, client.Close())
+	})
+}
+
+type lateChannel struct{ afterEOF }
+
+func (*lateChannel) Write(p []byte) (int, error)                    { return len(p), nil }
+func (*lateChannel) Close() error                                   { return nil }
+func (*lateChannel) CloseWrite() error                              { return nil }
+func (*lateChannel) SendRequest(string, bool, []byte) (bool, error) { return false, nil }
+func (*lateChannel) Stderr() io.ReadWriter                          { return nil }
+
+type deafPeer struct {
+	gossh.Conn
+	gossh.NewChannel
+	closed chan struct{}
+}
+
+func (*deafPeer) RemoteAddr() net.Addr { return stubAddr{"192.0.2.1:2222"} }
+func (p *deafPeer) Close() error {
+	close(p.closed)
+	return nil
+}
+
+func (p *deafPeer) Reject(gossh.RejectionReason, string) error {
+	<-p.closed
+	return net.ErrClosed
+}
+
+func TestLimitSessionChannels_ClosesAConnectionThatHasStoppedReading(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(*testing.T) {
+		peer := &deafPeer{closed: make(chan struct{})}
+		cs := &connSessions{}
+		cs.opened.Store(maxChannelsPerConnection)
+		ctx := newStubSSHContext(peer.RemoteAddr())
+		ctx.SetValue(ctxKeyConnSessions, cs)
+
+		limitSessionChannels(nil)(nil, &gossh.ServerConn{Conn: peer}, peer, ctx)
+
+		<-peer.closed
+	})
+}
+
 func TestSessionChannel_AnUnconfirmedCloseDoesNotHoldTheConnection(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -269,6 +359,20 @@ func TestNewServer_PacesTheInputOfASession(t *testing.T) {
 	assert.IsType(t, &pacedReader{}, running.input.r)
 }
 
+func loggedFor(logs *logSink, message, clientVersion string) bool {
+	for _, r := range logs.snapshot() {
+		found := false
+		r.Attrs(func(a slog.Attr) bool {
+			found = a.Key == "client_version" && a.Value.String() == clientVersion
+			return !found
+		})
+		if found && r.Message == message {
+			return true
+		}
+	}
+	return false
+}
+
 //nolint:paralleltest // swaps the process-wide logger
 func TestNewServer_LogsAPrintableClientVersion(t *testing.T) {
 	logs := captureLogs(t)
@@ -282,15 +386,16 @@ func TestNewServer_LogsAPrintableClientVersion(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = client.Close() })
 	openShell(t, client)
-	require.Eventually(t, func() bool { return logs.levels("ssh session connected")[slog.LevelInfo] == 1 },
+	require.Eventually(t, func() bool { return loggedFor(logs, "ssh session connected", "SSH-2.0-A?31m??B") },
 		5*time.Second, 10*time.Millisecond)
 	require.NoError(t, client.Close())
-	require.Eventually(t, func() bool { return logs.levels("ssh session disconnected")[slog.LevelInfo] == 1 },
+	require.Eventually(t, func() bool { return loggedFor(logs, "ssh session disconnected", "SSH-2.0-A?31m??B") },
 		5*time.Second, 10*time.Millisecond)
 
+	const leftByAnEarlierTest = "SSH-2.0-Go"
 	for _, r := range logs.snapshot() {
 		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "client_version" {
+			if a.Key == "client_version" && a.Value.String() != leftByAnEarlierTest {
 				assert.Equal(t, "SSH-2.0-A?31m??B", a.Value.String())
 			}
 			assert.False(t, strings.ContainsRune(a.Value.String(), '\u009b'), a.Key)

@@ -21,6 +21,7 @@ const (
 	maxChannelsPerConnection = 16
 	maxEnvRequests           = 32
 	maxEnvBytes              = 8 << 10
+	discardEvery             = time.Second
 )
 
 type connSessions struct {
@@ -61,13 +62,16 @@ func limitSessionChannels(next ssh.ChannelHandler) ssh.ChannelHandler {
 	return func(srv *ssh.Server, conn *gossh.ServerConn, newChan gossh.NewChannel, ctx ssh.Context) {
 		cs, _ := ctx.Value(ctxKeyConnSessions).(*connSessions)
 		if cs.opened.Add(1) > maxChannelsPerConnection {
-			refuseChannel(ctx, conn, newChan, "rejected_channel_total", "too many sessions opened on this connection")
+			// Closed without a refusal: writing one would wait on a client that has stopped reading.
 			_ = conn.Close()
+			noteRefusal(ctx, conn, "rejected_channel_total", "too many sessions opened on this connection")
 			return
 		}
 		if cs.open.Add(1) > maxSessionsPerConnection {
 			cs.open.Add(-1)
-			refuseChannel(ctx, conn, newChan, "rejected_channel_limit", "too many sessions open on this connection")
+			const reason = "too many sessions open on this connection"
+			noteRefusal(ctx, conn, "rejected_channel_limit", reason)
+			_ = newChan.Reject(gossh.ResourceShortage, reason)
 			return
 		}
 		defer cs.open.Add(-1)
@@ -75,10 +79,9 @@ func limitSessionChannels(next ssh.ChannelHandler) ssh.ChannelHandler {
 	}
 }
 
-func refuseChannel(ctx ssh.Context, conn *gossh.ServerConn, newChan gossh.NewChannel, outcome, reason string) {
+func noteRefusal(ctx ssh.Context, conn *gossh.ServerConn, outcome, reason string) {
 	observability.SSHSession(ctx, outcome)
 	slog.WarnContext(ctx, reason, "remote_addr", conn.RemoteAddr().String())
-	_ = newChan.Reject(gossh.ResourceShortage, reason)
 }
 
 type sessionChannel struct {
@@ -93,8 +96,8 @@ func (c sessionChannel) Accept() (gossh.Channel, <-chan *gossh.Request, error) {
 		return nil, nil, fmt.Errorf("accept session channel: %w", err)
 	}
 	admitted := make(chan *gossh.Request)
-	drained := &drainedChannel{Channel: ch, gate: &requestGate{conn: c.conn}}
-	go discard(ch.Stderr())
+	drained := &drainedChannel{Channel: ch, gate: &requestGate{conn: c.conn}, closed: make(chan struct{})}
+	go discard(ch.Stderr(), drained.closed)
 	go c.admitRequests(drained, reqs, admitted)
 	return drained, admitted, nil
 }
@@ -104,26 +107,47 @@ type drainedChannel struct {
 	gossh.Channel
 	gate    *requestGate
 	reading sync.Mutex
+	drain   sync.Once
+	closed  chan struct{}
 }
 
 // One reader at a time: x/crypto wakes a single waiter at EOF and would park a second one for good.
 func (c *drainedChannel) Read(p []byte) (int, error) {
 	c.reading.Lock()
 	defer c.reading.Unlock()
-	return c.Channel.Read(p) //nolint:wrapcheck // io.EOF has to reach the session as itself
+	n, err := c.Channel.Read(p)
+	if err != nil {
+		c.discardTheRest()
+	}
+	return n, err //nolint:wrapcheck // io.EOF has to reach the session as itself
+}
+
+func (c *drainedChannel) discardTheRest() {
+	c.drain.Do(func() { go discard(c, c.closed) })
 }
 
 // Ends the session itself: a client that never confirms the close would otherwise hold its connection open for good.
 func (c *drainedChannel) Close() error {
 	c.gate.end()
 	err := c.Channel.Close()
-	go discard(c)
+	c.discardTheRest()
 	return err //nolint:wrapcheck // a pass-through
 }
 
-func discard(r io.Reader) { _, _ = io.Copy(io.Discard, r) }
+// A client may go on sending after its EOF, and x/crypto queues that too: only the channel's close ends it.
+func discard(r io.Reader, closed <-chan struct{}) {
+	for {
+		_, _ = io.Copy(io.Discard, r)
+		select {
+		case <-closed:
+			return
+		case <-time.After(discardEvery):
+		}
+	}
+}
 
 func (c sessionChannel) admitRequests(ch *drainedChannel, reqs <-chan *gossh.Request, admitted chan<- *gossh.Request) {
+	defer close(ch.closed)
 	defer close(admitted)
 	gate := ch.gate
 	gate.shellDeadline = time.AfterFunc(c.conn.timeout, func() {
