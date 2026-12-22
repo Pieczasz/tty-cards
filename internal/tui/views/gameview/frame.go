@@ -68,7 +68,7 @@ func RenderTableRow(width, height int, left, center, right string) string {
 }
 
 func SideWidth(width int, left, right string) int {
-	return min(max(lg.Width(left), lg.Width(right)), maxSideWidth(width))
+	return min(max(styles.Width(left), styles.Width(right)), maxSideWidth(width))
 }
 
 func maxSideWidth(width int) int {

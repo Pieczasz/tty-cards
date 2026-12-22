@@ -7,7 +7,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 
 	tea "charm.land/bubbletea/v2"
-	lg "charm.land/lipgloss/v2"
 )
 
 type ShedTable struct {
@@ -106,7 +105,7 @@ func (t *ShedTable) RenderPiles(discard deck.Card) string {
 	theme := t.Global.Palette()
 	if _, mini := t.handLayout(); !mini {
 		full := RenderPiles(theme, t.Base.DeckSize, components.RenderPackCard(theme, t.Pack, discard, false))
-		if t.fitsBetweenTheSides(lg.Width(full)) {
+		if t.fitsBetweenTheSides(styles.Width(full)) {
 			return full
 		}
 	}
@@ -137,7 +136,7 @@ func (t *ShedTable) RenderTable(center string) tea.View {
 		center = t.Picker.Render(g.Palette())
 	}
 
-	pickerNeedsTheRow := t.Picker.Open && !t.fitsBetweenTheSides(lg.Width(center))
+	pickerNeedsTheRow := t.Picker.Open && !t.fitsBetweenTheSides(styles.Width(center))
 	return tea.NewView(RenderBands(g, top, t.renderHero(), t.keyHints(), func(height int) string {
 		left, right := FitOpponentSides(g.Palette(), t.Base, g.Width, height, minimalSeats)
 		if pickerNeedsTheRow {

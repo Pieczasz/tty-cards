@@ -64,7 +64,7 @@ func RenderOpponentSides(t *styles.Theme, base BaseState, height int, compact bo
 
 func FitOpponentSides(t *styles.Theme, base BaseState, width, height int, compact bool) (left, right string) {
 	left, right = RenderOpponentSides(t, base, height, compact)
-	if max(lg.Width(left), lg.Width(right)) <= maxSideWidth(width) {
+	if max(styles.Width(left), styles.Width(right)) <= maxSideWidth(width) {
 		return left, right
 	}
 	zones := SplitZones(base.Opponents)

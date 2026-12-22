@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	lg "charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // The joins, pads and box are byte-for-byte lipgloss: its own were two thirds of frame CPU at 1000 sessions.
@@ -95,7 +94,7 @@ func splitBlock(s string) block {
 	b := block{lines: strings.Split(s, "\n"), bytes: len(s)}
 	b.widths = make([]int, len(b.lines))
 	for i, line := range b.lines {
-		b.widths[i] = ansi.StringWidth(line)
+		b.widths[i] = lineWidth(line)
 		b.width = max(b.width, b.widths[i])
 	}
 	return b

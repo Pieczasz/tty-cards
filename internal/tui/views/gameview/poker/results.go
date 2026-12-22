@@ -186,10 +186,10 @@ func (tb resultTable) columns() resultColumns {
 	}
 	for i := range cols {
 		for _, r := range tb.rows {
-			cols[i].Width = max(cols[i].Width, lg.Width(r.cells[i]))
+			cols[i].Width = max(cols[i].Width, styles.Width(r.cells[i]))
 		}
 		if cols[i].Width > 0 {
-			cols[i].Width = max(cols[i].Width, lg.Width(cols[i].Title))
+			cols[i].Width = max(cols[i].Width, styles.Width(cols[i].Title))
 		}
 	}
 	return cols
@@ -217,7 +217,7 @@ func (cols resultColumns) join(cells resultCells, gap int, style lg.Style) strin
 
 func alignCell(c components.Column, text string, style lg.Style) string {
 	text = truncate(text, c.Width)
-	pad := strings.Repeat(" ", max(c.Width-lg.Width(text), 0))
+	pad := strings.Repeat(" ", max(c.Width-styles.Width(text), 0))
 	if text != "" {
 		text = style.Render(text)
 	}
