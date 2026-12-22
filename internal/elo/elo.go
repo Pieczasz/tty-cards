@@ -1,3 +1,4 @@
+// Package elo moves rating points between the seats of one table, pair by pair.
 package elo
 
 import (
@@ -22,10 +23,11 @@ type Player struct {
 	Left        bool
 }
 
-type SettledPairs func(earlierIndex, laterIndex int) bool
+// CappedPairs reports the pairs that exchange nothing, by their index in the finish order.
+type CappedPairs func(earlierIndex, laterIndex int) bool
 
-func (settled SettledPairs) holds(a, b seat) bool {
-	return settled != nil && settled(min(a.index, b.index), max(a.index, b.index))
+func (capped CappedPairs) holds(a, b seat) bool {
+	return capped != nil && capped(min(a.index, b.index), max(a.index, b.index))
 }
 
 type seat struct {
@@ -41,12 +43,12 @@ func ToUint32(rating float64) uint32 {
 	return uint32(math.Round(clampRating(rating)))
 }
 
-func Calculate(playersInFinishOrder []Player, settled SettledPairs) map[string]float64 {
+func Calculate(playersInFinishOrder []Player, capped CappedPairs) map[string]float64 {
 	seats := seatsInFinishOrder(playersInFinishOrder)
 	stake := stakePerPair(len(seats))
 	for upper := range seats {
 		for lower := upper + 1; lower < len(seats); lower++ {
-			if !movesNothing(seats[upper], seats[lower], settled) {
+			if !movesNothing(seats[upper], seats[lower], capped) {
 				transfer(&seats[upper], &seats[lower], stake)
 			}
 		}
@@ -81,9 +83,9 @@ func stakePerPair(seats int) float64 {
 	return kFactor / float64(max(seats-1, 1))
 }
 
-func movesNothing(a, b seat, settled SettledPairs) bool {
+func movesNothing(a, b seat, capped CappedPairs) bool {
 	bothLeft := a.Left && b.Left
-	return bothLeft || settled.holds(a, b)
+	return bothLeft || capped.holds(a, b)
 }
 
 func transfer(upper, lower *seat, stake float64) {
