@@ -20,7 +20,7 @@ const (
 )
 
 type User struct {
-	ID            uuid.UUID `gorm:"type:uuid;primaryKey;serializer:stduuid"`
+	ID            uuid.UUID `gorm:"type:uuid;primaryKey"`
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	DeletedAt     gorm.DeletedAt
@@ -42,8 +42,8 @@ type PublicSSHKey struct {
 	Fingerprint string
 	Name        string
 	LastUsedAt  time.Time
-	UserID      uuid.UUID `gorm:"serializer:stduuid"`
-	User        User      `gorm:"foreignKey:UserID"`
+	UserID      uuid.UUID
+	User        User `gorm:"foreignKey:UserID"`
 }
 
 func (PublicSSHKey) TableName() string { return "public_keys" }
@@ -52,7 +52,7 @@ func (PublicSSHKey) TableName() string { return "public_keys" }
 const MaxLeaderboardRows = 200
 
 type Ranking struct {
-	UserID uuid.UUID `gorm:"primaryKey;serializer:stduuid"`
+	UserID uuid.UUID `gorm:"primaryKey"`
 	GameID uint      `gorm:"primaryKey"`
 
 	Elo           uint32
