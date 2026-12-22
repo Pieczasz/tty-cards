@@ -124,19 +124,37 @@ func positionValue(pos lg.Position) float64 {
 }
 
 func MarginTop(n int, s string) string {
+	return surround(s, max(n, 0), 0, 0)
+}
+
+func MarginBottom(n int, s string) string {
+	return surround(s, 0, max(n, 0), 0)
+}
+
+func PadSides(n int, s string) string {
+	return surround(s, 0, 0, max(n, 0))
+}
+
+func surround(s string, above, below, sides int) string {
 	b := splitBlock(s)
+	width := b.width + 2*sides
 	var sb strings.Builder
-	sb.Grow(b.bytes + (n+len(b.lines))*(b.width+1))
-	for range max(n, 0) {
-		sb.WriteString(spaces(b.width))
+	sb.Grow(b.bytes + (above+len(b.lines)+below)*(width+1))
+	for range above {
+		sb.WriteString(spaces(width))
 		sb.WriteByte('\n')
 	}
 	for i, line := range b.lines {
 		if i > 0 {
 			sb.WriteByte('\n')
 		}
+		sb.WriteString(spaces(sides))
 		sb.WriteString(line)
-		sb.WriteString(spaces(b.width - b.widths[i]))
+		sb.WriteString(spaces(b.width - b.widths[i] + sides))
+	}
+	for range below {
+		sb.WriteByte('\n')
+		sb.WriteString(spaces(width))
 	}
 	return sb.String()
 }

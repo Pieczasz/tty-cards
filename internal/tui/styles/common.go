@@ -66,17 +66,17 @@ func layoutHeights(screenWidth, screenHeight int, header, footer string) (
 	width := InnerWidth(screenWidth)
 
 	// go-figure's trailing newlines inflate lg.Height, and so does measuring before wrapping.
-	wrappedHeader = centreWrapped(width, strings.TrimRight(header, "\r\n"))
+	wrappedHeader = CentreWrapped(width, strings.TrimRight(header, "\r\n"))
 	if header != "" && screenHeight > MinHeight {
 		wrappedHeader += strings.Repeat("\n"+spaces(width), BlockGap)
 	}
-	wrappedFooter = centreWrapped(width, strings.TrimRight(footer, "\r\n"))
+	wrappedFooter = CentreWrapped(width, strings.TrimRight(footer, "\r\n"))
 
 	hContent = max(innerHeight(screenHeight)-lg.Height(wrappedHeader)-lg.Height(wrappedFooter), 0)
 	return wrappedHeader, wrappedFooter, hContent
 }
 
-func centreWrapped(width int, s string) string {
+func CentreWrapped(width int, s string) string {
 	b := splitBlock(s)
 	if width <= 0 || b.width > width || !closedLines(s) {
 		return lg.NewStyle().Width(width).Align(lg.Center).Render(s)

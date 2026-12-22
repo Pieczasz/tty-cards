@@ -86,13 +86,20 @@ func TestJoins_EdgeCases(t *testing.T) {
 	assert.Equal(t, "x", styles.JoinHorizontal(lg.Top, "x"))
 }
 
-func TestMarginTop_MatchesLipgloss(t *testing.T) {
+func TestMarginsAndSidePadding_MatchLipgloss(t *testing.T) {
 	t.Parallel()
+	plain := lg.NewStyle()
 	rapid.Check(t, func(t *rapid.T) {
 		s := blockGen().Draw(t, "block")
 		n := rapid.IntRange(0, 3).Draw(t, "n")
-		if got, want := styles.MarginTop(n, s), lg.NewStyle().MarginTop(n).Render(s); got != want {
-			t.Fatalf("MarginTop(%d, %q)\n got %q\nwant %q", n, s, got, want)
+		for name, pair := range map[string][2]string{
+			"MarginTop":    {styles.MarginTop(n, s), plain.MarginTop(n).Render(s)},
+			"MarginBottom": {styles.MarginBottom(n, s), plain.MarginBottom(n).Render(s)},
+			"PadSides":     {styles.PadSides(n, s), plain.Padding(0, n).Render(s)},
+		} {
+			if got, want := pair[0], pair[1]; got != want {
+				t.Fatalf("%s(%d, %q)\n got %q\nwant %q", name, n, s, got, want)
+			}
 		}
 	})
 }
