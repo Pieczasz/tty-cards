@@ -329,17 +329,8 @@ func splitLeavers(leavers []*game.Player, extra *State) (playedOut, forfeited []
 }
 
 func placeByResult(players []*game.Player, level func(a, b *game.Player) int, first int) []game.Standing {
-	slices.SortFunc(players, func(a, b *game.Player) int {
-		return cmp.Or(level(a, b), cmp.Compare(a.ID, b.ID))
-	})
-	out := make([]game.Standing, len(players))
-	for i, p := range players {
-		out[i] = game.Standing{Player: p, Place: first + i}
-		if i > 0 && level(players[i-1], p) == 0 {
-			out[i].Place = out[i-1].Place
-		}
-	}
-	return out
+	slices.SortFunc(players, func(a, b *game.Player) int { return cmp.Compare(a.ID, b.ID) })
+	return game.RankFrom(first, players, level)
 }
 
 func stackThenSurvival(extra *State) func(a, b *game.Player) int {
