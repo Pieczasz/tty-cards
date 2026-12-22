@@ -124,18 +124,19 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4317
       - RATE_LIMIT_CONNECTIONS=5
       - RATE_LIMIT_WINDOW=1s
-      # The most sessions measured to hold on this service's 3 cores (cmd/loadtest,
-      # a third playing, the rest browsing at 120x40): 1250 kept the p95
-      # move round-trip at 131ms with none lost; 1500 saturated the cores and lost
-      # moves and sessions. Past this a player gets "server full" instead of every
-      # table slowing down. Re-measure before raising it, with cpus and GOMEMLIMIT.
+      # Measured on this service's 3 cores (cmd/loadtest, a third playing, the rest
+      # browsing at 120x40): 1250 uses about one core with a p95 move round-trip of
+      # 60-85ms, and 1750 still lost nothing. Memory ends first: at 2000 the heap sits
+      # on GOMEMLIMIT, GC takes the cores, the p95 is 0.4s and a first frame takes 3s.
+      # The gap is for terminals larger than that. Past this a player gets "server full"
+      # instead of every table slowing down. Re-measure before raising it, with
+      # GOMEMLIMIT.
       - MAX_CONNECTIONS=1250
-      # Rendering a frame costs ~4k allocations against a live heap of a few tens of
-      # MB, so the default GOGC=100 collects constantly and GC, not the cores, becomes
-      # the ceiling: measured on 6 cores, GOGC=400 renders 62% more frames a second
-      # than the default, while on 2 cores it is worth ~4%. Raise this with the core
-      # count, not the RAM - and note `cpus: 3.0` below is what the core count now is,
-      # because Go derives GOMAXPROCS from the cgroup quota.
+      # Collect less often while the heap is small. Rendering alone gains ~20% on 2-3
+      # cores and ~50% on 6 over the default 100; whole games over ssh gain 3-8% more
+      # frames, for about twice the heap. With the server near full GOMEMLIMIT decides
+      # when to collect, not this. `cpus: 3.0` below is the core count that matters
+      # here, because Go derives GOMAXPROCS from the cgroup quota.
       - GOGC=400
       # The backstop that makes the line above safe: collection is forced as the heap
       # approaches this, so a traffic spike cannot turn a relaxed GOGC into an OOM.
