@@ -227,20 +227,22 @@ func TestBroadcaster_CloseRacesSubscribeAndBroadcast(t *testing.T) {
 
 	var wg sync.WaitGroup
 	start := make(chan struct{})
+	const subscribers, rounds = 8, 500
+	refusals := make(chan error, subscribers*rounds)
 
-	for range 8 {
+	for range subscribers {
 		wg.Go(func() {
 			<-start
-			for i := range 500 {
+			for i := range rounds {
 				b.Broadcast(i)
 			}
 		})
 		wg.Go(func() {
 			<-start
-			for range 500 {
+			for range rounds {
 				ch, err := b.Subscribe()
 				if err != nil {
-					assert.ErrorIs(t, err, ErrClosed, "the only reason to refuse here")
+					refusals <- err
 					continue
 				}
 				b.Unsubscribe(ch)
@@ -254,7 +256,11 @@ func TestBroadcaster_CloseRacesSubscribeAndBroadcast(t *testing.T) {
 
 	close(start)
 	wg.Wait()
+	close(refusals)
 
+	for err := range refusals {
+		require.ErrorIs(t, err, ErrClosed, "the only reason to refuse here")
+	}
 	assert.Zero(t, b.Len())
 	_, err := b.Subscribe()
 	assert.ErrorIs(t, err, ErrClosed)
