@@ -36,6 +36,7 @@ type Session struct {
 	ActionErr error
 	refusedOn string
 
+	PlayedOut    bool
 	confirmLeave bool
 
 	clockGen uint64
@@ -268,11 +269,16 @@ func (s *Session) LeaveConfirmScreen() (string, bool) {
 	if !s.confirmingLeave() {
 		return "", false
 	}
+	if s.PlayedOut {
+		return renderGameNotice(s.Global, playingTitle, "Leave the table? You keep your place.", playedOutHints...), true
+	}
 	question := s.Global.Palette().WarningText.Render("Leave and forfeit this game?")
 	return renderGameNotice(s.Global, playingTitle, question, forfeitHints...), true
 }
 
 var forfeitHints = []styles.Hint{{Key: "y", Label: "leave and forfeit"}, {Label: "any other key keeps playing"}}
+
+var playedOutHints = []styles.Hint{{Key: "y", Label: "leave"}, {Label: "any other key keeps watching"}}
 
 func (s *Session) Leave() tea.Cmd {
 	p := s.Global.Player

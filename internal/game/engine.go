@@ -281,7 +281,7 @@ func (e *Engine) identityOnlyLocked(s Standing) Standing {
 	return Standing{
 		Place:  s.Place,
 		Player: &Player{ID: p.ID, UserID: p.UserID, Name: p.Name},
-		Left:   slices.ContainsFunc(e.state.LeftPlayers, func(l *Player) bool { return l.ID == p.ID }),
+		Left:   !s.PlayedOut && slices.ContainsFunc(e.state.LeftPlayers, func(l *Player) bool { return l.ID == p.ID }),
 	}
 }
 
