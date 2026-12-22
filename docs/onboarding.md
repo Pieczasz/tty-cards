@@ -3,8 +3,8 @@
 Day one. What the product is, and what to do first.
 
 This document does **not** restate the contracts or the invariants - those are
-[`architecture.md`](architecture.md). Commands and environment variables live in
-the repository [`README.md`](../README.md).
+[`architecture.md`](architecture.md). Commands are in the repository [`README.md`](../README.md); environment
+variables and deployment in [`operations.md`](operations.md).
 
 ---
 
@@ -46,7 +46,7 @@ Named here so you recognise them on sight, not as an inventory.
 |---|---|
 | Elm architecture (Model/Update/View) | every `internal/tui/views/**` model |
 | Fan-out broadcaster (observer) | `internal/broadcaster.Broadcaster[T]` - latest-wins, per-subscriber buffered channel |
-| Strategy | `game.Rules`, implemented by all five rules packages; the engine calls rules, never the reverse |
+| Strategy | `game.Rules`, implemented by every rules package; the engine calls rules, never the reverse |
 | Factory + single registration point | `internal/catalog.Games` -> `game.Registry` |
 | Functional options | `lobby.Option` (`WithCardGame`, `WithMaxPlayers`, `WithPrivate`, `WithRanked`), `game.EngineOption` (`WithLogger`, `WithOnIdleRemoved`, `WithTurnTimeout` - zero is the clock's off switch) |
 | Facade | `game.BoundEngine` via `game.Bind(engine, playerID)` - nil-safe throughout |
@@ -55,8 +55,8 @@ Named here so you recognise them on sight, not as an inventory.
 | Middleware chain | `wish.WithMiddleware` in `internal/ssh/server.go`; `withCORS`/`withRateLimit` in `internal/httpapi` |
 | Generation counter (fencing token) | the engine's `clock.generation`, `SessionTracker` generations |
 | Snapshot / DTO | `game.StateSnapshot`, `game.PlayerSnapshot`, `lobby.BrowseEntry` - built under one lock, rendered lock-free |
-| Double-checked locking with TTL | `repository.BestPlayers` (5 min) |
-| Dirty-flag cache invalidation | `Manager.cacheDirty atomic.Bool` + a 2 s TTL - atomic and shared with every lobby, so a lobby sets it without the manager's lock |
+| Double-checked locking with TTL | `repository.BestPlayers` (5 min, cleared after every ranked write and every deletion) |
+| Dirty-flag cache invalidation | the lobby `browseCache` and its shared `offerChanged` flag + a 2 s TTL - atomic, so a lobby sets it without the manager's lock |
 | Optional interface (capability probe) | `game.PlayerLeaveHandler`, `TurnDurationHandler`, `router.Closer` |
 | Sentinel errors | `broadcaster.ErrClosed`/`ErrAtCapacity`, `db.ErrUsernameTaken`… |
 
@@ -66,6 +66,34 @@ channel sends so a slow SSH client never stalls the engine; consumer-defined
 interfaces (`httpapi.SessionCounter` exists so `httpapi` need not import `ssh`);
 atomics only where a lock would invert an order; `defer` ordering used as a
 correctness tool in `cmd/server/main.go`; `goleak` `TestMain` in 26 packages.
+
+### Layout
+
+```
+cmd/server/        composition root, Dockerfile
+cmd/loadtest/      SSH concurrency harness
+
+internal/
+  catalog/         the one place a game is declared (rules + view, together)
+  config/          env parsing + nginx/postgres/alloy/loki/tempo/prometheus/grafana assets
+  db/              GORM models, repository interfaces, SQL migrations
+  repository/      the GORM implementations
+  ssh/             Wish server, auth, session ownership, input and rate limits
+  tui/             Bubble Tea router, views, styles
+  lobby/           tables, disconnect grace, match finalization
+  game/            engine + Rules contract; crazyeight|poker|uno|hearts|ginrummy, shed
+  deck/            shared card mechanics
+  elo/             rating maths
+  rating/          who a ranked result moves, and by how much
+  broadcaster/     latest-wins fan-out
+  httpapi/         read-only public stats JSON
+  observability/   OpenTelemetry setup and instruments
+  ratelimit/       sliding window + IPv6 /64 and /48 keying
+  systemtest/      end-to-end through public APIs only
+
+web/               Astro site (not part of the Go module)
+scripts/           backup, restore, restore drill, deploy, dev session
+```
 
 ---
 
