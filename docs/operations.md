@@ -428,7 +428,8 @@ ExecStart=/usr/bin/docker compose exec -T alertmanager amtool --alertmanager.url
 
 `sudo systemctl daemon-reload && sudo systemctl enable --now tty-cards-backup.timer`.
 Test the alert path once with `sudo systemctl start tty-cards-alert@test.service`.
-Replace `deploy` with your user.
+Replace `deploy` with your user, `root` where root owns the checkout. Do not drop the line:
+without `User=` systemd sets no `HOME`, and that is where the script looks for the rclone config.
 
 ## The application's database role
 
