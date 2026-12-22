@@ -299,6 +299,9 @@ unnoticed for so long.
 
 ### Changed - configuration and metrics (operators)
 
+- **One game's leaderboard reads only that game.** With few ranked players in it,
+  the query walked every rating of every game: 350-400 ms against 463,000 ratings,
+  now 5 ms.
 - **A backup restores as the application's role, never as the superuser.** Code
   inside a dump of a compromised backend could take over the database server.
 - **Accounts deleted since a backup are deleted again when it is restored**, read
