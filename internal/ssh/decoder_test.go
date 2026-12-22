@@ -26,24 +26,19 @@ func (r *chunkedReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func decodeThroughGuard(t *testing.T, input []byte, chunkSize int) []uv.Event {
+func decodeThroughGuard(t *testing.T, input []byte, chunkSize int) {
 	t.Helper()
 	guard := newInputGuard(&chunkedReader{data: bytes.Clone(input), size: chunkSize}, nil)
 	events := make(chan uv.Event)
-	decoded := make(chan []uv.Event)
 	go func() {
-		var got []uv.Event
-		for e := range events {
-			got = append(got, e)
+		for range events {
 		}
-		decoded <- got
 	}()
 	err := uv.NewTerminalReader(guard, "xterm-256color").StreamEvents(t.Context(), events)
 	close(events)
 	if err != nil {
 		require.ErrorIs(t, err, errInputOverBudget)
 	}
-	return <-decoded
 }
 
 func TestInputGuard_DropsEightBitBytes(t *testing.T) {
