@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -742,6 +743,30 @@ func TestUpdate_HandlesResizesAndIgnoresTheRest(t *testing.T) {
 
 	_, cmd = m.Update(refreshMsg{})
 	assert.Nil(t, cmd, "a message this view knows nothing about does nothing")
+}
+
+func TestNew_AChangeWhileTheViewOpensIsInTheSnapshotOrOnTheFeed(t *testing.T) {
+	t.Parallel()
+	first, l := leaderView(t)
+	first.Close()
+	leader := l.Snapshot().Leader.Player
+	for i := range 20000 {
+		private := i%2 == 0
+		together := make(chan struct{})
+		var changing sync.WaitGroup
+		changing.Go(func() {
+			<-together
+			assert.NoError(t, l.SetPrivate(leader, private))
+		})
+		close(together)
+		m, ok := New(first.global, l).(*model)
+		changing.Wait()
+
+		require.True(t, ok)
+		require.True(t, m.snap.Private == private || len(m.lobbyChan) > 0,
+			"the change is on neither the first frame nor the feed")
+		m.Close()
+	}
 }
 
 func TestNew_ReportsASubscriptionFailure(t *testing.T) {

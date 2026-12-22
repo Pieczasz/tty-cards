@@ -3,6 +3,7 @@ package gameviewtest_test
 import (
 	"testing"
 
+	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/game/gametest"
@@ -14,14 +15,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Hearts has no forfeit: a leaver interrupts the match, which earns no finale.
+// A game whose leavers interrupt the match has no forfeit to win by, and an interrupted match earns no finale.
+var winsWithoutAForfeit = map[string]func(*testing.T, table){
+	"hearts": aliceShootsTheMoonPastAHundred,
+}
+
 func (tb table) end(t *testing.T) {
 	t.Helper()
-	if tb.entry.Slug == "hearts" {
-		aliceShootsTheMoonPastAHundred(t, tb)
+	if !aLeaverInterrupts(t, tb.entry) {
+		everyoneElseLeaves(t, tb)
 		return
 	}
-	everyoneElseLeaves(t, tb)
+	win, ok := winsWithoutAForfeit[tb.entry.Slug]
+	require.True(t, ok, "%s needs a way to win in winsWithoutAForfeit", tb.entry.Slug)
+	win(t, tb)
+}
+
+func aLeaverInterrupts(t *testing.T, entry catalog.Entry) bool {
+	t.Helper()
+	probe := startTable(t, entry).engine
+	probe.RemovePlayer(testutil.SeatID(2))
+	return probe.EndReason() == game.EndReasonInterrupted
 }
 
 func aliceShootsTheMoonPastAHundred(t *testing.T, tb table) {

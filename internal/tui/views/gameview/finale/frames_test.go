@@ -58,7 +58,7 @@ func assertReadable(t *testing.T, tb table, plain string) {
 	assert.Contains(t, plain, "enter continue", "the way out is shown")
 	assert.NotContains(t, plain, "any key skip")
 	for _, s := range tb.ranked[:min(podiumSlots, len(tb.ranked))] {
-		assert.Contains(t, plain, ordinal(s.Place), "places are words, not only colours")
+		assert.Contains(t, plain, styles.Ordinal(s.Place), "places are words, not only colours")
 		assert.Contains(t, plain, tb.value(s, s.Result))
 	}
 	for _, w := range tb.winners() {
