@@ -1,6 +1,8 @@
 package db
 
 import (
+	"slices"
+
 	"uuid"
 
 	"gorm.io/gorm"
@@ -12,6 +14,13 @@ type Match struct {
 	Ranked       bool
 	Game         Game               `gorm:"foreignKey:GameID"`
 	Participants []MatchParticipant `gorm:"foreignKey:MatchID"`
+}
+
+// Unplaced is the Placement of every seat of an interrupted match, which nobody finished.
+const Unplaced = 0
+
+func UnplacedSeats(n int) []int {
+	return slices.Repeat([]int{Unplaced}, n)
 }
 
 type MatchParticipant struct {

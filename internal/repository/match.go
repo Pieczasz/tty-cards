@@ -218,12 +218,19 @@ func (q *MatchRepository) rateAndRecord(
 			return err
 		}
 		committed = thisAttempt
-		return recordMatch(tx, game.ID, finish, deltasOf(thisAttempt.Writes), thisAttempt.Rated())
+		return recordMatch(tx, game.ID, finishToRecord(finish, scope), deltasOf(thisAttempt.Writes), thisAttempt.Rated())
 	})
 	if err != nil {
 		return rating.Result{}, err
 	}
 	return committed, nil
+}
+
+func finishToRecord(finish rating.Finish, scope rating.Scope) rating.Finish {
+	if scope == rating.LeaversOnly {
+		finish.Places = db.UnplacedSeats(len(finish.UserIDs))
+	}
+	return finish
 }
 
 func storedRatings(writes []rating.Write) map[uuid.UUID]uint32 {
@@ -477,7 +484,7 @@ func recordMatch(tx *gorm.DB, gameID uint, finish rating.Finish, eloDeltas map[u
 		participants[i] = db.MatchParticipant{
 			MatchID:   match.ID,
 			UserID:    userID,
-			Placement: rating.PlaceAt(finish.Places, i),
+			Placement: placementAt(finish.Places, i),
 			EloDelta:  eloDeltas[userID],
 		}
 	}
@@ -485,6 +492,13 @@ func recordMatch(tx *gorm.DB, gameID uint, finish rating.Finish, eloDeltas map[u
 		return fmt.Errorf("create match participants: %w", err)
 	}
 	return nil
+}
+
+func placementAt(places []int, i int) int {
+	if i < len(places) && places[i] == db.Unplaced {
+		return db.Unplaced
+	}
+	return rating.PlaceAt(places, i)
 }
 
 func fetchRankings(tx *gorm.DB, gameID uint, userIDs []uuid.UUID) (map[uuid.UUID]*db.Ranking, error) {

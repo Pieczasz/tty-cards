@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestFinalizeRankedMatchSkipsAnErasedSeat(t *testing.T) {
@@ -132,6 +133,27 @@ func TestFinalizeInterruptedMatchChargesOnlyTheLeaver(t *testing.T) {
 	var match db.Match
 	require.NoError(t, gormDB.Order("id DESC").First(&match).Error)
 	assert.True(t, match.Ranked, "a match that moved a rating is ranked history")
+	assertNobodyPlaced(t, gormDB, match.ID, len(standings))
+}
+
+func assertNobodyPlaced(t *testing.T, gormDB *gorm.DB, matchID uint, seats int) {
+	t.Helper()
+	var placements []int
+	require.NoError(t, gormDB.Model(&db.MatchParticipant{}).Where("match_id = ?", matchID).Pluck("placement", &placements).Error)
+	assert.Equal(t, db.UnplacedSeats(seats), placements, "an unfinished match placed somebody")
+}
+
+func TestRecordCasualMatchKeepsAnInterruptedMatchUnplaced(t *testing.T) {
+	t.Parallel()
+	gormDB := testutil.SetupTestDB(t)
+	_, ids := antiFarmTable(t, gormDB, seat{elo: 1500, played: 10}, seat{elo: 1500, played: 10})
+
+	require.NoError(t, repository.NewMatchRepository(gormDB).
+		RecordCasualMatch(t.Context(), gameRef(antiFarmGame), ids, db.UnplacedSeats(2)))
+
+	var match db.Match
+	require.NoError(t, gormDB.Order("id DESC").First(&match).Error)
+	assertNobodyPlaced(t, gormDB, match.ID, 2)
 }
 
 func TestFinalizeInterruptedMatchChargesEveryLeaverAndPaysNone(t *testing.T) {
