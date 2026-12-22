@@ -218,13 +218,6 @@ func TestBrowseLobbies_VisibilityChangeShowsUpImmediately(t *testing.T) {
 	assert.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1, "and is back the moment it reopens")
 }
 
-func TestBrowse_NilManagerIsSafe(t *testing.T) {
-	t.Parallel()
-	var m *Manager
-	assert.Nil(t, m.BrowseLobbies(mockPlayer("p", testutil.UID(1)), BrowseFilter{}))
-	assert.Nil(t, m.GamesOnOffer())
-}
-
 func TestBrowseLobbies_RechecksACachedTable(t *testing.T) {
 	t.Parallel()
 

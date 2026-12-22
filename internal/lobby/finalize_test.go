@@ -396,73 +396,77 @@ func TestRemoveLobby_GivesUpHeldSeats(t *testing.T) {
 
 func TestResumePlayer_WaitsUntilAClaimedExpiryFinishes(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m, l, _, guest := startedGame(t)
 
-	m, l, _, guest := startedGame(t)
+		m.DisconnectPlayer(t.Context(), guest)
+		m.mu.Lock()
+		h := m.grace.pending[guest.ID]
+		delete(m.grace.pending, guest.ID)
+		m.grace.expiring[guest.ID] = h
+		m.mu.Unlock()
+		require.True(t, l.HasPlayer(guest))
 
-	m.DisconnectPlayer(t.Context(), guest)
-	m.mu.Lock()
-	h := m.grace.pending[guest.ID]
-	delete(m.grace.pending, guest.ID)
-	m.grace.expiring[guest.ID] = h
-	m.mu.Unlock()
-	require.True(t, l.HasPlayer(guest))
+		returned := make(chan struct{})
+		go func() {
+			m.ResumePlayer(t.Context(), guest)
+			close(returned)
+		}()
+		synctest.Wait()
+		select {
+		case <-returned:
+			t.Fatal("resumed while the expiry still owns the seat")
+		default:
+		}
 
-	returned := make(chan struct{})
-	go func() {
-		m.ResumePlayer(t.Context(), guest)
-		close(returned)
-	}()
-	select {
-	case <-returned:
-		t.Fatal("resumed while the expiry still owns the seat")
-	case <-time.After(50 * time.Millisecond):
-	}
-
-	m.LeaveLobby(guest)
-	h.finish()
-	select {
-	case <-returned:
-	case <-time.After(time.Second):
-		t.Fatal("resume did not return once the expiry finished")
-	}
-	assert.Nil(t, m.FindLobbyByPlayer(guest), "the expiry took the seat before the resume returned")
+		m.LeaveLobby(guest)
+		h.finish()
+		select {
+		case <-returned:
+		case <-time.After(time.Second):
+			t.Fatal("resume did not return once the expiry finished")
+		}
+		assert.Nil(t, m.FindLobbyByPlayer(guest), "the expiry took the seat before the resume returned")
+	})
 }
 
 func TestResumePlayer_WaitsForAReleaseThatClaimedAHoldWhoseTimerHadFired(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m, l, _, guest := startedGame(t)
+		fired := make(chan struct{})
+		m.mu.Lock()
+		m.grace.arm(guest.ID, time.Nanosecond, func(gen uint64) {
+			close(fired)
+			m.expireLeaveGen(guest, gen)
+		})
+		<-fired
+		h := m.grace.claimExpire(guest.ID, m.grace.pending[guest.ID].gen)
+		m.mu.Unlock()
+		require.NotNil(t, h)
+		require.True(t, l.HasPlayer(guest))
 
-	m, l, _, guest := startedGame(t)
-	fired := make(chan struct{})
-	m.mu.Lock()
-	m.grace.arm(guest.ID, time.Nanosecond, func(gen uint64) {
-		close(fired)
-		m.expireLeaveGen(guest, gen)
+		returned := make(chan struct{})
+		go func() {
+			m.ResumePlayer(t.Context(), guest)
+			close(returned)
+		}()
+		synctest.Wait()
+		select {
+		case <-returned:
+			t.Fatal("resumed while the release still owns the seat")
+		default:
+		}
+
+		m.LeaveLobby(guest)
+		h.finish()
+		select {
+		case <-returned:
+		case <-time.After(time.Second):
+			t.Fatal("resume did not return once the release finished")
+		}
+		assert.Nil(t, m.FindLobbyByPlayer(guest), "the release took the seat before the resume returned")
 	})
-	<-fired
-	h := m.grace.claimExpire(guest.ID, m.grace.pending[guest.ID].gen)
-	m.mu.Unlock()
-	require.NotNil(t, h)
-	require.True(t, l.HasPlayer(guest))
-
-	returned := make(chan struct{})
-	go func() {
-		m.ResumePlayer(t.Context(), guest)
-		close(returned)
-	}()
-	select {
-	case <-returned:
-		t.Fatal("resumed while the release still owns the seat")
-	case <-time.After(50 * time.Millisecond):
-	}
-
-	m.LeaveLobby(guest)
-	h.finish()
-	select {
-	case <-returned:
-	case <-time.After(time.Second):
-		t.Fatal("resume did not return once the release finished")
-	}
-	assert.Nil(t, m.FindLobbyByPlayer(guest), "the release took the seat before the resume returned")
 }
 
 func TestResumePlayer_TakeoverWithoutPendingLeave(t *testing.T) {

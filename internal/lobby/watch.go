@@ -88,7 +88,7 @@ func (m *Manager) releaseFinishedGame(l *Lobby) {
 
 func (m *Manager) recoverGoroutine(where string) {
 	r := recover()
-	if r == nil || m == nil {
+	if r == nil {
 		return
 	}
 	slog.ErrorContext(m.appCtx, "lobby goroutine panicked",

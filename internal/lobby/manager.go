@@ -8,6 +8,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,13 +22,13 @@ import (
 )
 
 const (
-	lobbyCodeLength     = 8
+	CodeLength          = 8
 	lobbyCodeAttempts   = 10
 	joinRateLimitCount  = 10
 	joinRateLimitWindow = time.Second
 )
 
-var lobbyCodePattern = regexp.MustCompile(`^[A-Z0-9]{8}$`)
+var lobbyCodePattern = regexp.MustCompile(`^[A-Z0-9]{` + strconv.Itoa(CodeLength) + `}$`)
 
 type Manager struct {
 	mu           sync.RWMutex
@@ -63,7 +64,7 @@ func NewManager(ctx context.Context, matchRepo db.MatchRepository, games *game.R
 
 func (m *Manager) generateLobbyCodeLocked() (string, error) {
 	for range lobbyCodeAttempts {
-		if code := rand.Text()[:lobbyCodeLength]; m.lobbies[code] == nil {
+		if code := rand.Text()[:CodeLength]; m.lobbies[code] == nil {
 			return code, nil
 		}
 	}
@@ -222,68 +223,31 @@ func (m *Manager) dropSeat(l *Lobby, playerID string) {
 	m.leave(&game.Player{ID: playerID}, l)
 }
 
-type heldLocks struct {
-	manager *sync.RWMutex
-	lobby   *sync.RWMutex
-}
-
-func (m *Manager) holdLocks() heldLocks {
-	m.mu.Lock()
-	return heldLocks{manager: &m.mu}
-}
-
-func (h *heldLocks) lockLobby(l *Lobby) {
-	l.mu.Lock()
-	h.lobby = &l.mu
-}
-
-func (h *heldLocks) unlockLobby() {
-	if h.lobby == nil {
-		return
-	}
-	h.lobby.Unlock()
-	h.lobby = nil
-}
-
-func (h *heldLocks) unlock() {
-	h.unlockLobby()
-	if h.manager == nil {
-		return
-	}
-	h.manager.Unlock()
-	h.manager = nil
-}
-
 func (m *Manager) leave(p *game.Player, from *Lobby) {
-	held := m.holdLocks()
-	defer held.unlock()
-	l := m.playerLobby[p.ID]
-	if from != nil && l != from {
-		return
-	}
-	m.unseatLocked(p.ID)
-	if l == nil {
-		return
-	}
-
-	held.lockLobby(l)
-	l.unsubscribePlayerLocked(p.ID)
-	left := l.detachPlayerLocked(p)
-	held.unlockLobby()
-	var gone closing
-	if left.closeLobby {
-		gone = m.removeLobbyLocked(l)
-	}
-	held.unlock()
-
+	left, gone := m.vacate(p, from)
 	left.announce()
 	gone.close(m.appCtx)
 }
 
-func (m *Manager) Stats() (playing, open int) {
-	if m == nil {
-		return 0, 0
+func (m *Manager) vacate(p *game.Player, from *Lobby) (departure, closing) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l := m.playerLobby[p.ID]
+	if from != nil && l != from {
+		return departure{}, closing{}
 	}
+	m.unseatLocked(p.ID)
+	if l == nil {
+		return departure{}, closing{}
+	}
+	left := l.detachPlayer(p)
+	if !left.closeLobby {
+		return left, closing{}
+	}
+	return left, m.removeLobbyLocked(l)
+}
+
+func (m *Manager) Stats() (playing, open int) {
 	m.mu.RLock()
 	lobbies := slices.Collect(maps.Values(m.lobbies))
 	m.mu.RUnlock()
@@ -308,25 +272,30 @@ func (m *Manager) Kick(host, target *game.Player) error {
 		return errKickSelf
 	}
 
-	held := m.holdLocks()
-	defer held.unlock()
-	l := m.playerLobby[host.ID]
-	if l == nil {
-		return errHostNotInLobby
-	}
-	held.lockLobby(l)
-	idx, err := l.kickableGuestLocked(host, target)
+	kicked, err := m.vacateGuest(host, target)
 	if err != nil {
 		return err
 	}
-
-	kicked := departure{bc: l.broadcaster, event: EventPlayersUpdated}
-	l.removeGuestAtLocked(idx)
-	m.unseatLocked(target.ID)
-	held.unlock()
-
 	kicked.announce()
 	return nil
+}
+
+func (m *Manager) vacateGuest(host, target *game.Player) (departure, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l := m.playerLobby[host.ID]
+	if l == nil {
+		return departure{}, errHostNotInLobby
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	idx, err := l.kickableGuestLocked(host, target)
+	if err != nil {
+		return departure{}, err
+	}
+	l.removeGuestAtLocked(idx)
+	m.unseatLocked(target.ID)
+	return departure{bc: l.broadcaster, event: EventPlayersUpdated}, nil
 }
 
 func (m *Manager) RemoveLobby(code string) {

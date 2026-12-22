@@ -62,9 +62,6 @@ func (f BrowseFilter) matches(e BrowseEntry) bool {
 }
 
 func (m *Manager) BrowseLobbies(p *game.Player, f BrowseFilter) []BrowseEntry {
-	if m == nil {
-		return nil
-	}
 	lobbies := m.publicLobbies()
 	ratings := m.currentRatings(p)
 	limit := f.limit()
@@ -130,9 +127,6 @@ func (l *Lobby) onOfferLocked() bool {
 }
 
 func (m *Manager) GamesOnOffer() []game.Module {
-	if m == nil {
-		return nil
-	}
 	seen := map[string]game.Module{}
 	for _, l := range m.publicLobbies() {
 		seen[l.game.Slug] = l.game
