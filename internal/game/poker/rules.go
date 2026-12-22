@@ -143,6 +143,10 @@ func validateBet(state *game.State, extra *State, action game.Action) error {
 	toCall := extra.ToCall(p.ID)
 
 	switch action := action.(type) {
+	case ActionFold:
+		if toCall == 0 {
+			return errors.New("cannot fold, checking is free")
+		}
 	case ActionCheck:
 		if toCall > 0 {
 			return errors.New("cannot check, must call or raise")
