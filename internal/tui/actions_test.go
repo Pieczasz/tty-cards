@@ -19,6 +19,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
 	"pgregory.net/rapid"
 )
 
@@ -209,24 +210,32 @@ func (tb *table) frameProblem() string {
 	if row := tuitest.ClippedBoxRow(frame); row >= 0 {
 		return fmt.Sprintf("a box is cut off at row %d of a %dx%d frame:\n%s", row, g.Width, g.Height, ansi.Strip(frame))
 	}
-	if row := wrappedKeyBar(ansi.Strip(frame)); row >= 0 {
+	if row := wrappedKeyBar(frame, g.Palette().Dim.Render(" · ")); row >= 0 {
 		return fmt.Sprintf("the key bar wrapped at row %d of a %dx%d frame:\n%s", row, g.Width, g.Height, ansi.Strip(frame))
 	}
 	return ""
 }
 
-func wrappedKeyBar(frame string) int {
+// By the separator's own styling: a table may write " · " in its text on any row.
+func wrappedKeyBar(frame, hintSeparator string) int {
 	lines := strings.Split(frame, "\n")
 	for i := 1; i < len(lines); i++ {
-		if isHintRow(lines[i-1]) && isHintRow(lines[i]) {
+		if strings.Contains(lines[i-1], hintSeparator) && strings.Contains(lines[i], hintSeparator) {
 			return i
 		}
 	}
 	return -1
 }
 
-func isHintRow(line string) bool {
-	return strings.Contains(line, " · ")
+func TestWrappedKeyBar_SeesAKeyBarAndNotATablesText(t *testing.T) {
+	t.Parallel()
+	theme := styles.NewTheme(true)
+	separator := theme.Dim.Render(" · ")
+	hints := []styles.Hint{{Key: "a", Label: "one"}, {Key: "b", Label: "two"}, {Key: "c", Label: "six"}, {Key: "d", Label: "ten"}}
+
+	assert.Equal(t, 1, wrappedKeyBar(theme.KeyBar(13, hints...), separator))
+	assert.Equal(t, -1, wrappedKeyBar(theme.KeyBar(80, hints...), separator))
+	assert.Equal(t, -1, wrappedKeyBar(theme.Dim.Render("hand 3 · alice 10")+"\n"+theme.Dim.Render("pile 20 · war"), separator))
 }
 
 func TestSession_NoKeySequenceBreaksTheFrame(t *testing.T) {

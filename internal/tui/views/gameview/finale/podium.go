@@ -5,6 +5,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 )
 
 const (
@@ -185,7 +187,7 @@ func drawBody(st *stage, col column, r rise, floorY int) {
 		c.text(col.x, floorY-1-r.full, strings.Repeat(lowerBlocks[r.partial], col.w), edge)
 	}
 	if r.full > 0 {
-		c.centred(col.x, col.w, floorY-r.full, ordinal(s.Place), fill)
+		c.centred(col.x, col.w, floorY-r.full, styles.Ordinal(s.Place), fill)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
+	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 )
 
 type Player struct {
@@ -142,7 +143,7 @@ func (tb table) viewerLine() string {
 	case s.Left:
 		return "You left the table"
 	}
-	return fmt.Sprintf("You finished %s of %d", ordinal(s.Place), len(tb.ranked))
+	return fmt.Sprintf("You finished %s of %d", styles.Ordinal(s.Place), len(tb.ranked))
 }
 
 func (tb table) leaverLine() string {
@@ -177,20 +178,6 @@ func plural(n int, one, many string) string {
 		return "1 " + one
 	}
 	return fmt.Sprintf("%d %s", n, many)
-}
-
-func ordinal(n int) string {
-	suffix := "th"
-	switch {
-	case n%100 >= 11 && n%100 <= 13:
-	case n%10 == 1:
-		suffix = "st"
-	case n%10 == 2:
-		suffix = "nd"
-	case n%10 == 3:
-		suffix = "rd"
-	}
-	return fmt.Sprintf("%d%s", n, suffix)
 }
 
 func grouped(n int) string {

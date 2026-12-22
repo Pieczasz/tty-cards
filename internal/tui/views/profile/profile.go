@@ -175,9 +175,9 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *model) View() tea.View {
 	switch m.phase {
 	case deleteConfirming:
-		return tea.NewView(views.RenderModalScreen(m.global, screenTitle, deleteHints, m.renderContent))
+		return tea.NewView(views.RenderSeatedScreen(m.global, screenTitle, deleteHints, m.renderContent))
 	case deleteRunning, deleteDone:
-		return tea.NewView(views.RenderModalScreen(m.global, screenTitle, quitOnlyHints, m.renderContent))
+		return tea.NewView(views.RenderSeatedScreen(m.global, screenTitle, quitOnlyHints, m.renderContent))
 	case deleteIdle:
 	}
 	return tea.NewView(views.RenderScreen(m.global, screenTitle, profileHints, m.renderContent))
@@ -360,18 +360,7 @@ func placementPlain(placement int) string {
 	if placement == db.Unplaced {
 		return "unfinished"
 	}
-	suffix := "th"
-	if tens := placement % 100; tens < 11 || tens > 13 {
-		switch placement % 10 {
-		case 1:
-			suffix = "st"
-		case 2:
-			suffix = "nd"
-		case 3:
-			suffix = "rd"
-		}
-	}
-	return fmt.Sprintf("%d%s place", placement, suffix)
+	return styles.Ordinal(placement) + " place"
 }
 
 type accountDeletedMsg struct{ err error }
