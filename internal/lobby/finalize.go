@@ -58,17 +58,15 @@ func unratedReason(reason game.EndReason, shuttingDown bool) string {
 
 type matchResult struct {
 	ref         db.GameRef
-	userIDs     []uuid.UUID
-	places      []int
-	leavers     []uuid.UUID
+	seats       []db.Seat
 	interrupted bool
 }
 
-func (r matchResult) finalPlaces() []int {
+func (r matchResult) casualSeats() []db.Seat {
 	if r.interrupted {
-		return db.UnplacedSeats(len(r.userIDs))
+		return db.WithoutPlaces(r.seats)
 	}
-	return r.places
+	return r.seats
 }
 
 func (m *Manager) persist(ctx context.Context, over finishedGame) {
@@ -103,10 +101,8 @@ func (over finishedGame) resultToRecord(ctx context.Context) (matchResult, bool)
 				"lobby", over.lobbyCode, "game", over.game.Slug, "ranked", over.isRanked, "player_index", i)
 			return matchResult{}, false
 		}
-		res.userIDs = append(res.userIDs, s.Player.UserID)
-		res.places = append(res.places, s.Place)
+		res.seats = append(res.seats, db.Seat{UserID: s.Player.UserID, Place: s.Place, Left: s.Left})
 	}
-	res.leavers = leaverIDs(standings)
 	return res, true
 }
 
@@ -155,22 +151,12 @@ func (m *Manager) storeFreshRatingsLocked(slug string, written map[uuid.UUID]uin
 func (m *Manager) recordFinishedMatch(ctx context.Context, res matchResult, rated bool) (map[uuid.UUID]uint32, error) {
 	switch {
 	case !rated:
-		return nil, m.matchRepo.RecordCasualMatch(ctx, res.ref, res.userIDs, res.finalPlaces())
+		return nil, m.matchRepo.RecordCasualMatch(ctx, res.ref, res.casualSeats())
 	case res.interrupted:
-		return m.matchRepo.FinalizeInterruptedMatch(ctx, res.ref, res.userIDs, res.places, res.leavers)
+		return m.matchRepo.FinalizeInterruptedMatch(ctx, res.ref, res.seats)
 	default:
-		return m.matchRepo.FinalizeRankedMatch(ctx, res.ref, res.userIDs, res.places, res.leavers)
+		return m.matchRepo.FinalizeRankedMatch(ctx, res.ref, res.seats)
 	}
-}
-
-func leaverIDs(standings []game.Standing) []uuid.UUID {
-	var ids []uuid.UUID
-	for _, s := range standings {
-		if s.Left {
-			ids = append(ids, s.Player.UserID)
-		}
-	}
-	return ids
 }
 
 func (m *Manager) StopNewGames() {

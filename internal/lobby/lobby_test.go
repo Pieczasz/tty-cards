@@ -74,22 +74,26 @@ type MockMatchRepo struct {
 	mock.Mock
 }
 
-func (m *MockMatchRepo) RecordCasualMatch(
-	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int,
-) error {
-	return m.Called(ctx, ref, orderedUserIDs, places).Error(0)
+func (m *MockMatchRepo) RecordCasualMatch(ctx context.Context, ref db.GameRef, seats []db.Seat) error {
+	return m.Called(ctx, ref, seats).Error(0)
 }
 
 func (m *MockMatchRepo) FinalizeRankedMatch(
-	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int, leavers []uuid.UUID,
+	ctx context.Context, ref db.GameRef, seats []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
-	return finalized(m.Called(ctx, ref, orderedUserIDs, places, leavers))
+	return finalized(m.Called(ctx, ref, seats))
 }
 
 func (m *MockMatchRepo) FinalizeInterruptedMatch(
-	ctx context.Context, ref db.GameRef, orderedUserIDs []uuid.UUID, places []int, leavers []uuid.UUID,
+	ctx context.Context, ref db.GameRef, seats []db.Seat,
 ) (map[uuid.UUID]uint32, error) {
-	return finalized(m.Called(ctx, ref, orderedUserIDs, places, leavers))
+	return finalized(m.Called(ctx, ref, seats))
+}
+
+func seatsOf(userIDs ...uuid.UUID) any {
+	return mock.MatchedBy(func(seats []db.Seat) bool {
+		return slices.EqualFunc(seats, userIDs, func(s db.Seat, id uuid.UUID) bool { return s.UserID == id })
+	})
 }
 
 func finalized(args mock.Arguments) (map[uuid.UUID]uint32, error) {
@@ -244,7 +248,7 @@ func TestLobby_StartGameAndBroadcasterEvents(t *testing.T) {
 	mockRules.On("Standings", mock.Anything).Return([]*game.Player{leader, guest})
 
 	done := make(chan struct{})
-	mockRepo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything, mock.Anything).
+	mockRepo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), seatsOf(testutil.UID(1), testutil.UID(2))).
 		Run(func(mock.Arguments) {
 			close(done)
 		}).
@@ -294,7 +298,7 @@ func TestLobby_CasualGameIsRecordedWithoutElo(t *testing.T) {
 	acceptAnyAction(mockRules)
 
 	done := make(chan struct{})
-	mockRepo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), []uuid.UUID{testutil.UID(1), testutil.UID(2)}, mock.Anything).
+	mockRepo.On("RecordCasualMatch", mock.Anything, gameRef("MockGame"), seatsOf(testutil.UID(1), testutil.UID(2))).
 		Run(func(mock.Arguments) { close(done) }).
 		Return(nil)
 
@@ -312,7 +316,7 @@ func TestLobby_CasualGameIsRecordedWithoutElo(t *testing.T) {
 	}
 
 	mockRepo.AssertExpectations(t)
-	mockRepo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	mockRepo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestLobby_ToggleReady_EdgeCases(t *testing.T) {
@@ -579,8 +583,7 @@ func TestLobby_RecordFinishedMatch(t *testing.T) {
 			ranked: true,
 			reason: game.EndReasonInterrupted,
 			setup: func(r *MockMatchRepo) {
-				r.On("FinalizeInterruptedMatch", mock.Anything, gameRef("Mock"), []uuid.UUID{testutil.UID(1)},
-					mock.Anything, mock.Anything).Return(assert.AnError)
+				r.On("FinalizeInterruptedMatch", mock.Anything, gameRef("Mock"), seatsOf(testutil.UID(1))).Return(assert.AnError)
 			},
 			wantErr: true,
 		},
@@ -588,27 +591,27 @@ func TestLobby_RecordFinishedMatch(t *testing.T) {
 			name:   "ranked success",
 			ranked: true,
 			setup: func(r *MockMatchRepo) {
-				r.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), []uuid.UUID{testutil.UID(1)}, mock.Anything, mock.Anything).Return(nil)
+				r.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), seatsOf(testutil.UID(1))).Return(nil)
 			},
 		},
 		{
 			name:   "ranked failure is reported",
 			ranked: true,
 			setup: func(r *MockMatchRepo) {
-				r.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), []uuid.UUID{testutil.UID(1)}, mock.Anything, mock.Anything).Return(assert.AnError)
+				r.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), seatsOf(testutil.UID(1))).Return(assert.AnError)
 			},
 			wantErr: true,
 		},
 		{
 			name: "casual success",
 			setup: func(r *MockMatchRepo) {
-				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), []uuid.UUID{testutil.UID(1)}, mock.Anything).Return(nil)
+				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), seatsOf(testutil.UID(1))).Return(nil)
 			},
 		},
 		{
 			name: "casual failure is reported",
 			setup: func(r *MockMatchRepo) {
-				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), []uuid.UUID{testutil.UID(1)}, mock.Anything).Return(assert.AnError)
+				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), seatsOf(testutil.UID(1))).Return(assert.AnError)
 			},
 			wantErr: true,
 		},
@@ -623,7 +626,7 @@ func TestLobby_RecordFinishedMatch(t *testing.T) {
 
 			_, err := m.recordFinishedMatch(t.Context(), matchResult{
 				ref:         gameRef("Mock"),
-				userIDs:     []uuid.UUID{testutil.UID(1)},
+				seats:       testutil.FinishOrder(testutil.UID(1)),
 				interrupted: tt.reason == game.EndReasonInterrupted,
 			}, tt.ranked)
 
@@ -682,7 +685,7 @@ func TestLobby_FailedMatchWriteIsLoggedLoudly(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(original) })
 
 	repo := new(MockMatchRepo)
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), []uuid.UUID{testutil.UID(1)}, mock.Anything, mock.Anything).Return(assert.AnError)
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), seatsOf(testutil.UID(1))).Return(assert.AnError)
 	m := newTestManager(t, repo)
 	l, err := m.CreateLobby(mockPlayer("p1", testutil.UID(1)), WithCardGame("mock"), WithRanked(true))
 	require.NoError(t, err)
@@ -821,7 +824,7 @@ func TestLobby_FinalizeUsesTheSettingsTheGameStartedWith(t *testing.T) {
 	t.Parallel()
 	repo := new(MockMatchRepo)
 	done := make(chan struct{})
-	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), []uuid.UUID{testutil.UID(1)}, mock.Anything, mock.Anything).
+	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), seatsOf(testutil.UID(1))).
 		Return(nil).Run(func(mock.Arguments) { close(done) })
 
 	m := newTestManager(t, repo)
@@ -849,7 +852,7 @@ func TestLobby_FinalizeUsesTheSettingsTheGameStartedWith(t *testing.T) {
 		t.Fatal("the match was never finalized as the ranked Mock game it was")
 	}
 	repo.AssertExpectations(t)
-	repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestRatingFor_ZeroAndMissingReadAsTheStartingRating(t *testing.T) {

@@ -33,15 +33,12 @@ type UserRepository interface {
 	Leaderboard
 }
 
+// MatchRepository takes the seats in finish order.
 type MatchRepository interface {
-	// places is parallel to orderedUserIDs, 1-based, nil for a strict order.
-	RecordCasualMatch(ctx context.Context, ref GameRef, orderedUserIDs []uuid.UUID, places []int) error
-	// places as for RecordCasualMatch; leavers not seated are ignored.
+	RecordCasualMatch(ctx context.Context, ref GameRef, seats []Seat) error
 	FinalizeRankedMatch(
-		ctx context.Context, ref GameRef, orderedUserIDs []uuid.UUID, places []int, leavers []uuid.UUID,
+		ctx context.Context, ref GameRef, seats []Seat,
 	) (storedRatingOfEachWrittenSeat map[uuid.UUID]uint32, err error)
 	// Writes only the leavers' losses; with no leaver left to charge the match is recorded unranked.
-	FinalizeInterruptedMatch(
-		ctx context.Context, ref GameRef, orderedUserIDs []uuid.UUID, places []int, leavers []uuid.UUID,
-	) (map[uuid.UUID]uint32, error)
+	FinalizeInterruptedMatch(ctx context.Context, ref GameRef, seats []Seat) (map[uuid.UUID]uint32, error)
 }
