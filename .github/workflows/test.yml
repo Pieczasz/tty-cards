@@ -3,9 +3,9 @@ on:
   push:
     branches: [ "main", "master" ]
     paths-ignore: [ "web/**", "**.md" ]
+  # No paths-ignore: main requires these jobs, and a skipped workflow never reports them.
   pull_request:
     branches: [ "main", "master" ]
-    paths-ignore: [ "web/**", "**.md" ]
 
 permissions:
   contents: read
