@@ -113,7 +113,7 @@ func (m *model) renderSeat(s seat, compact bool, orientation gameview.Orientatio
 	if !compact {
 		rows = append(rows, renderChipStack(t, s.Chips))
 	}
-	block := lg.NewStyle().Padding(0, 1).Render(styles.JoinVertical(lg.Center, rows...))
+	block := styles.PadSides(1, styles.JoinVertical(lg.Center, rows...))
 
 	heroClockIsOnTheStatusLine := s.IsHero
 	if !s.IsTurn || heroClockIsOnTheStatusLine {
@@ -207,7 +207,7 @@ func (m *model) renderHero(compact bool) string {
 
 	block := gameview.RenderHeroBand(t, m.ActionErr, seatBlock, status, m.renderActionBar())
 	if !compact {
-		return lg.NewStyle().MarginBottom(1).Render(block)
+		return styles.MarginBottom(1, block)
 	}
 	return block
 }
