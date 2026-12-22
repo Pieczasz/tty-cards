@@ -435,6 +435,10 @@ unnoticed for so long.
 
 ### Changed - terminal UI
 
+- **Drawing costs a quarter to a half of what it did.** 300 seated players need
+  half the CPU, and a session flooding keys a quarter: screens are measured by a
+  faster width function and built at most once per 50 ms frame, always ending on
+  the latest state. The screens themselves are unchanged.
 - **A match ends with a finale.** The title decodes, the podium rises, the winner's
   card turns over and confetti falls; any key skips it. Winning because everyone
   else left gets the same show, with a line saying who left.
