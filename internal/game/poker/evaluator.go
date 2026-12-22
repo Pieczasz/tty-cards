@@ -159,32 +159,23 @@ func ranksOf(hand []rankedCard) []int {
 }
 
 const (
-	wheelMask = 1<<14 | 1<<5 | 1<<4 | 1<<3 | 1<<2
-	wheelHigh = 5
+	aceLowRank = 1
+	wheelHigh  = 5
+	fiveInARow = 1<<handSize - 1
 )
 
 func straightHigh(ranks []int) int {
-	if len(ranks) == 0 {
-		return 0
-	}
-	var seen uint16
-	seen |= 1 << ranks[0]
-	run, high := 1, ranks[0]
-	for i := 1; i < len(ranks); i++ {
-		seen |= 1 << ranks[i]
-		switch ranks[i] {
-		case ranks[i-1]:
-		case ranks[i-1] - 1:
-			run++
-			if run == handSize {
-				return high
-			}
-		default:
-			run, high = 1, ranks[i]
+	seen := 0
+	for _, r := range ranks {
+		seen |= 1 << r
+		if r == maxRankValue {
+			seen |= 1 << aceLowRank
 		}
 	}
-	if seen&wheelMask == wheelMask {
-		return wheelHigh
+	for high := maxRankValue; high >= wheelHigh; high-- {
+		if run := fiveInARow << (high - handSize + 1); seen&run == run {
+			return high
+		}
 	}
 	return 0
 }

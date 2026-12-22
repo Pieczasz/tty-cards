@@ -371,33 +371,30 @@ func (r stretchedRules) TurnDuration(*State) time.Duration { return r.override }
 
 func TestEngine_TurnTimeout_RulesCanStretchATurn(t *testing.T) {
 	t.Parallel()
+	const engineDefault = time.Minute
 
 	tests := []struct {
-		name     string
-		override time.Duration
-		wantMin  time.Duration
+		name           string
+		override, want time.Duration
 	}{
-		{name: "a longer phase gets a longer clock", override: time.Hour, wantMin: 30 * time.Minute},
-		{name: "zero keeps the engine default", override: 0, wantMin: 0},
+		{name: "a longer phase gets a longer clock", override: time.Hour, want: time.Hour},
+		{name: "zero keeps the engine default", override: 0, want: engineDefault},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			const engineDefault = time.Minute
-			rules := stretchedRules{
-				timeoutRules: &timeoutRules{safe: namedAction{name: "safe"}},
-				override:     tt.override,
-			}
-			engine := NewEngine(rules, []*Player{{ID: "a"}, {ID: "b"}},
-				WithTurnTimeout(engineDefault))
+			synctest.Test(t, func(t *testing.T) {
+				rules := stretchedRules{
+					timeoutRules: &timeoutRules{safe: namedAction{name: "safe"}},
+					override:     tt.override,
+				}
+				engine := NewEngine(rules, []*Player{{ID: "a"}, {ID: "b"}}, WithTurnTimeout(engineDefault))
+				t.Cleanup(engine.Close)
+				require.NoError(t, engine.Start())
 
-			t.Cleanup(engine.Close)
-			require.NoError(t, engine.Start())
-
-			remaining := time.Until(engine.turnDeadline())
-			assert.Greater(t, remaining, tt.wantMin)
-			assert.LessOrEqual(t, remaining, max(tt.override, engineDefault))
+				assert.Equal(t, tt.want, time.Until(engine.turnDeadline()))
+			})
 		})
 	}
 }
