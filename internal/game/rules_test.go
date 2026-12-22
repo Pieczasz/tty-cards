@@ -30,7 +30,7 @@ func TestAnyScoreAtLeast(t *testing.T) {
 	}
 }
 
-func TestRankByScore(t *testing.T) {
+func TestRankByLowestScore(t *testing.T) {
 	t.Parallel()
 
 	ids := func(in []Standing) []string {
@@ -56,20 +56,20 @@ func TestRankByScore(t *testing.T) {
 
 	t.Run("ascending by score", func(t *testing.T) {
 		t.Parallel()
-		got := RankByScore(table("abc", ""), byScore)
+		got := RankByLowestScore(table("abc", ""), byScore)
 		assert.Equal(t, []string{"b", "c", "a"}, ids(got))
 		assert.Equal(t, []int{1, 2, 3}, places(got))
 	})
 
 	t.Run("a negated score ranks descending", func(t *testing.T) {
 		t.Parallel()
-		got := RankByScore(table("abc", ""), func(p *Player) int { return -scores[p.ID] })
+		got := RankByLowestScore(table("abc", ""), func(p *Player) int { return -scores[p.ID] })
 		assert.Equal(t, []string{"a", "c", "b"}, ids(got))
 	})
 
 	t.Run("a tie shares a place and keeps seat order", func(t *testing.T) {
 		t.Parallel()
-		got := RankByScore(table("abc", ""), tied)
+		got := RankByLowestScore(table("abc", ""), tied)
 		assert.Equal(t, []string{"a", "b", "c"}, ids(got))
 		assert.Equal(t, []int{1, 1, 1}, places(got))
 	})
@@ -77,20 +77,20 @@ func TestRankByScore(t *testing.T) {
 	t.Run("the caller's seats are left alone", func(t *testing.T) {
 		t.Parallel()
 		state := table("abc", "")
-		RankByScore(state, byScore)
+		RankByLowestScore(state, byScore)
 		assert.Equal(t, "a", state.Players[0].ID, "ranking must not reorder the seats at the table")
 	})
 
 	t.Run("a leaver never ties a seated player", func(t *testing.T) {
 		t.Parallel()
-		got := RankByScore(table("ab", "c"), tied)
+		got := RankByLowestScore(table("ab", "c"), tied)
 		assert.Equal(t, []string{"a", "b", "c"}, ids(got))
 		assert.Equal(t, []int{1, 1, 3}, places(got), "the quitter places last on their own")
 	})
 
 	t.Run("leavers with an equal score share a place", func(t *testing.T) {
 		t.Parallel()
-		got := RankByScore(table("ab", "cd"), tied)
+		got := RankByLowestScore(table("ab", "cd"), tied)
 		assert.Equal(t, []string{"a", "b", "d", "c"}, ids(got))
 		assert.Equal(t, []int{1, 1, 3, 3}, places(got))
 	})

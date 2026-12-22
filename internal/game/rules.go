@@ -16,14 +16,17 @@ type Action interface {
 	Name() string
 }
 
+// The engine calls every method under its lock, so a rules package never calls the engine back.
 type Rules interface {
 	OnGameStart(state *State) error
 
 	ValidateAction(state *State, action Action) error
+	// An error here ends the match unrated: anything a player can get wrong belongs in ValidateAction.
 	ApplyAction(state *State, action Action) error
 	CheckWinCondition(state *State) bool
 	Standings(state *State) []Standing
 
+	// The move played for an absent player: it must pass ValidateAction, and nil gives their seat up.
 	TimeoutAction(state *State) Action
 }
 
@@ -61,19 +64,22 @@ func AnyScoreAtLeast(scores map[string]int, target int) bool {
 	return false
 }
 
-func RankByScore(state *State, score func(*Player) int) []Standing {
+// RankByLowestScore places every leaver below every seated player.
+func RankByLowestScore(state *State, score func(*Player) int) []Standing {
+	lowestFirst := func(a, b *Player) int { return cmp.Compare(score(a), score(b)) }
 	left := slices.Clone(state.LeftPlayers)
 	slices.Reverse(left)
-	seated := rankGroup(slices.Clone(state.Players), score, 1)
-	return append(seated, rankGroup(left, score, len(seated)+1)...)
+	seated := RankFrom(1, slices.Clone(state.Players), lowestFirst)
+	return append(seated, RankFrom(len(seated)+1, left, lowestFirst)...)
 }
 
-func rankGroup(players []*Player, score func(*Player) int, first int) []Standing {
-	slices.SortStableFunc(players, func(a, b *Player) int { return cmp.Compare(score(a), score(b)) })
+// RankFrom sorts players in place, best first; players who compare equal share a place.
+func RankFrom(first int, players []*Player, compare func(a, b *Player) int) []Standing {
+	slices.SortStableFunc(players, compare)
 	out := make([]Standing, len(players))
 	for i, p := range players {
 		out[i] = Standing{Player: p, Place: first + i}
-		if i > 0 && score(p) == score(players[i-1]) {
+		if i > 0 && compare(players[i-1], p) == 0 {
 			out[i].Place = out[i-1].Place
 		}
 	}
