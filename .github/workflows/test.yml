@@ -87,6 +87,9 @@ jobs:
         test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
         test -z "$(go fix -diff ./...)" || { go fix -diff ./...; exit 1; }
 
+    - name: go.mod is tidy
+      run: go mod tidy -diff
+
     - name: golangci-lint (integration tag)
       run: golangci-lint run --build-tags=integration ./...
 
