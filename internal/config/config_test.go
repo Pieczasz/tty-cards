@@ -742,3 +742,13 @@ func TestLoad_ExamplePasswordIsRefusedOutsideDevelopment(t *testing.T) {
 		})
 	}
 }
+
+func TestValidate_NamesEveryBadLimitAtOnce(t *testing.T) {
+	t.Parallel()
+
+	err := (&config.Config{Env: "development"}).Validate()
+
+	require.ErrorContains(t, err, "RATE_LIMIT_CONNECTIONS")
+	require.ErrorContains(t, err, "MAX_CONNECTIONS")
+	assert.ErrorContains(t, err, "REGISTRATION_WINDOW")
+}

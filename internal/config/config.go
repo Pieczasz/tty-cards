@@ -152,12 +152,7 @@ func (r *envReader) readRateLimits(cfg *Config) {
 }
 
 func (c *Config) Validate() error {
-	if err := c.validateDB(); err != nil {
-		return err
-	}
-	if err := c.validateProxy(); err != nil {
-		return err
-	}
+	errs := []error{c.validateDB(), c.validateProxy()}
 	for _, check := range []struct {
 		bad bool
 		msg string
@@ -173,10 +168,10 @@ func (c *Config) Validate() error {
 		{c.RegistrationWindow < time.Second, "REGISTRATION_WINDOW must be at least 1s"},
 	} {
 		if check.bad {
-			return errors.New(check.msg)
+			errs = append(errs, errors.New(check.msg))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (c *Config) validateDB() error {
