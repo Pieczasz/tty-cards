@@ -153,19 +153,10 @@ function stageHandsBelowTheFold(): HTMLElement[] {
   return cards;
 }
 
-function showWhateverIsStillHidden(staged: HTMLElement[]) {
-  for (const el of staged) {
-    if (el.style.opacity === "0") unhide(el);
-  }
-}
-
 function choreograph() {
   startTypewriters();
   const staged = [...stageSectionsBelowTheFold(), ...stageHandsBelowTheFold()];
-  setTimeout(
-    () => showWhateverIsStillHidden(staged),
-    MS_UNTIL_EVERYTHING_IS_SHOWN,
-  );
+  setTimeout(() => staged.forEach(unhide), MS_UNTIL_EVERYTHING_IS_SHOWN);
 }
 
 if (!prefersReducedMotion) choreograph();
