@@ -16,7 +16,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/repository"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	gossh "golang.org/x/crypto/ssh"
 )
@@ -45,6 +44,8 @@ type testEnv struct {
 	cleanup  func()
 }
 
+const loginsPerWindow = 5
+
 func setupTestEnvironment(t *testing.T) testEnv {
 	t.Helper()
 	gormDB := testutil.SetupTestDB(t)
@@ -58,8 +59,8 @@ func setupTestEnvironment(t *testing.T) testEnv {
 		Config: &config.Config{
 			ServerPort:              listener.Addr().(*net.TCPAddr).Port,
 			SSHKeyPath:              t.TempDir() + "/id_ed25519",
-			RateLimitCount:          5,
-			RateLimitWindow:         time.Second,
+			RateLimitCount:          loginsPerWindow,
+			RateLimitWindow:         time.Hour,
 			RegistrationLimit:       5,
 			RegistrationWindow:      time.Hour,
 			RegistrationLimitWide:   5,
@@ -253,27 +254,16 @@ func TestServer_RateLimit(t *testing.T) {
 		HostKeyCallback: gossh.InsecureIgnoreHostKey(),
 	}
 
-	var failed bool
-	for range 6 {
+	for range loginsPerWindow {
 		client, err := gossh.Dial("tcp", env.addr, clientConfig)
-		if err != nil {
-			failed = true
-			break
-		}
+		require.NoError(t, err)
 		session, err := client.NewSession()
-		if err != nil {
-			failed = true
-			break
-		}
-
-		err = session.Shell()
-		if err != nil {
-			failed = true
-			break
-		}
-		session.Close()
-		client.Close()
+		require.NoError(t, err)
+		require.NoError(t, session.Shell())
+		_ = session.Close()
+		_ = client.Close()
 	}
 
-	assert.True(t, failed, "Expected rate limit to block connection")
+	_, err := gossh.Dial("tcp", env.addr, clientConfig)
+	require.ErrorContains(t, err, "unable to authenticate")
 }
