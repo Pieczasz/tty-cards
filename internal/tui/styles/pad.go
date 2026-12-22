@@ -12,33 +12,24 @@ func PadCenter(width int, s string) string {
 }
 
 func padHorizontal(width int, pos lg.Position, s string) string {
-	lines := strings.Split(s, "\n")
-
-	contentWidth := 0
-	for _, line := range lines {
-		contentWidth = max(contentWidth, Width(line))
-	}
-	gap := width - contentWidth
-	if gap <= 0 {
+	b := splitBlock(s)
+	if b.width >= width {
 		return s
 	}
 
-	var b strings.Builder
-	b.Grow(len(s) + len(lines)*(gap+1))
-
-	for i, line := range lines {
+	var sb strings.Builder
+	sb.Grow(b.bytes + len(b.lines)*(width-b.width+1))
+	for i, line := range b.lines {
 		if i > 0 {
-			b.WriteByte('\n')
+			sb.WriteByte('\n')
 		}
-		total := gap + max(0, contentWidth-Width(line))
-
-		left := leftPadding(total, pos)
-
-		b.WriteString(spaces(left))
-		b.WriteString(line)
-		b.WriteString(spaces(total - left))
+		short := width - b.widths[i]
+		left := leftPadding(short, pos)
+		sb.WriteString(spaces(left))
+		sb.WriteString(line)
+		sb.WriteString(spaces(short - left))
 	}
-	return b.String()
+	return sb.String()
 }
 
 // Left and Right are lipgloss's own special cases, opposite to what the centre formula gives them.

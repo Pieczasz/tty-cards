@@ -74,10 +74,6 @@ func forfeitReason(standings []shedStanding, width int) string {
 	return named
 }
 
-func shedHeadline(base BaseState) string {
-	return MatchOverTitle(base.WinnerName)
-}
-
 func cardsLeft(s shedStanding) string {
 	switch {
 	case s.left:
@@ -130,7 +126,7 @@ func renderStandings(t *styles.Theme, standings []shedStanding, heroID string, i
 func renderShedResult(g router.GlobalContext, base BaseState, ranked []game.Standing, heroID string) string {
 	t := g.Palette()
 	standings := shedStandings(ranked, base.Seats)
-	h := HandOver{Title: shedHeadline(base), Subtitle: shedEndReason(base, standings, HandOverWidth(g)), Hints: LobbyHints}
+	h := HandOver{Title: MatchOverTitle(base.WinnerName), Subtitle: shedEndReason(base, standings, HandOverWidth(g)), Hints: LobbyHints}
 	table := renderStandings(t, standings, heroID, HandOverWidth(g), layHandOver(g, h).room())
 	h.Rows = strings.Split(table, "\n")
 	return RenderHandOver(g, h)

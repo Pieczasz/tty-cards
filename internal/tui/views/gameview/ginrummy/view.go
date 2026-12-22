@@ -25,9 +25,7 @@ var (
 	keyHintsDiscard = []styles.Hint{
 		gameview.PickHint, gameview.JumpHint, {Key: components.KeyEnter, Label: "discard"}, {Key: "k", Label: "knock"}, gameview.LeaveHint,
 	}
-	keyHintsNextHand  = []styles.Hint{{Key: components.KeyEnter, Label: "next hand"}, gameview.LeaveHint}
-	keyHintsAwaitDeal = []styles.Hint{{Label: "waiting for the next hand"}, gameview.LeaveHint}
-	keyHintsLeave     = []styles.Hint{gameview.LeaveHint}
+	keyHintsLeave = []styles.Hint{gameview.LeaveHint}
 )
 
 func (m *model) View() tea.View {
@@ -118,7 +116,7 @@ func (m *model) renderScoreboard() string {
 		Subtitle: m.renderOutcome(),
 		Header:   fmt.Sprintf("%-*s  %9s", nameColumnWidth, "player", "total"),
 		Rows:     m.scoreRows(),
-		Hints:    m.nextHandHint(),
+		Hints:    m.NextHandHints(),
 	}
 	h.ApplyMatchEnd(m.Base.EndReason, m.matchComplete, m.Base.Phase, m.Base.WinnerName, m.leaverNames())
 	if m.Base.EndReason == game.EndReasonForfeit {
@@ -126,13 +124,6 @@ func (m *model) renderScoreboard() string {
 		return gameview.RenderHandOver(m.Global, h)
 	}
 	return m.renderWithHandCards(h)
-}
-
-func (m *model) nextHandHint() []styles.Hint {
-	if m.Base.MyTurn {
-		return keyHintsNextHand
-	}
-	return keyHintsAwaitDeal
 }
 
 func (m *model) scoreRows() []string {

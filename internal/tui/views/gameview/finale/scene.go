@@ -83,13 +83,13 @@ func (p plan) tight() plan {
 
 func (s scene) arrange(tb table, p plan, grid restGrid, room int) scene {
 	guess := p.lineGuess(tb)
-	grid = grid.withCols(p.restCols).fit(room - heightOf(p, 1, guess, minColumn, grid.withoutRows(), tb))
+	grid = grid.withCols(p.restCols).fit(room - heightOf(p, 1, guess, minColumn, grid.withoutRows()))
 
-	s.banner = chooseBanner(tb, s.inner.w, room-heightOf(p, 0, guess, minColumn, grid, tb))
+	s.banner = chooseBanner(tb, s.inner.w, room-heightOf(p, 0, guess, minColumn, grid))
 	lines := subtitleLines(tb, s.banner.figure, p.lines, s.inner.w)
-	column := min(max(room-heightOf(p, s.banner.height(), len(lines), 0, grid, tb), minColumn), maxColumn)
+	column := min(max(room-heightOf(p, s.banner.height(), len(lines), 0, grid), minColumn), maxColumn)
 
-	used := heightOf(p, s.banner.height(), len(lines), column, grid, tb)
+	used := heightOf(p, s.banner.height(), len(lines), column, grid)
 	return s.stack(tb, p, lines, column, grid, s.inner.y+max(room-used, 0)/2)
 }
 
@@ -120,10 +120,10 @@ func (p plan) lineGuess(tb table) int {
 	return min(p.lines, len(tb.allLines()))
 }
 
-func heightOf(p plan, bannerRows, lineRows, column int, grid restGrid, tb table) int {
+func heightOf(p plan, bannerRows, lineRows, column int, grid restGrid) int {
 	gap := p.gap()
 	rows := bannerRows + gap + lineRows + gap
-	rows += podiumHeight(tb, p.trophy, column)
+	rows += podiumHeight(p.trophy, column)
 	if grid.count() > 0 {
 		rows += gap + grid.height()
 	}
@@ -151,7 +151,7 @@ func choosePlan(tb table, grid restGrid, width, room int) plan {
 		if p.trophy {
 			column = minColumn + 1
 		}
-		if heightOf(p, 1, p.lineGuess(tb), column, grid.withCols(p.restCols), tb) <= room {
+		if heightOf(p, 1, p.lineGuess(tb), column, grid.withCols(p.restCols)) <= room {
 			return p
 		}
 	}

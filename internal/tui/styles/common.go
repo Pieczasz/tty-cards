@@ -50,6 +50,10 @@ func boxHeight(screenHeight int) int {
 	return max(min(screenHeight-screenMarginY, maxBoxHeight), 0)
 }
 
+func BoxSize(screenWidth, screenHeight int) (width, height int) {
+	return boxWidth(screenWidth), boxHeight(screenHeight)
+}
+
 func innerHeight(screenHeight int) int {
 	return max(boxHeight(screenHeight)-boxChromeY, 0)
 }

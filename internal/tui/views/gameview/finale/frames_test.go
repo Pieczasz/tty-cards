@@ -139,8 +139,7 @@ func randomMatch(rng *rand.Rand) Match {
 			place = i + 1
 		}
 		players[i] = Player{
-			Name: randomName(rng), Place: place, Result: rng.IntN(100000),
-			Rated: rng.IntN(2) == 0, RatingDelta: rng.IntN(80) - 40, Left: rng.IntN(6) == 0,
+			Name: randomName(rng), Place: place, Result: rng.IntN(100000), Left: rng.IntN(6) == 0,
 		}
 	}
 	return Match{

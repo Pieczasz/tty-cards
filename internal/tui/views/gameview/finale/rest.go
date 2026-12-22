@@ -17,23 +17,18 @@ const (
 )
 
 type restGrid struct {
-	entries                []standing
-	from                   int
-	cols, rows, more       int
-	maxCols                int
-	nameW, valueW, ratingW int
-	x, y                   int
+	entries          []standing
+	cols, rows, more int
+	maxCols          int
+	nameW, valueW    int
+	x, y             int
 }
 
 func newRestGrid(tb table, width int) restGrid {
-	from := min(podiumSlots, len(tb.ranked))
-	g := restGrid{entries: tb.ranked[from:], from: from}
+	g := restGrid{entries: tb.ranked[min(podiumSlots, len(tb.ranked)):]}
 	for _, s := range g.entries {
 		g.nameW = max(g.nameW, len(nameLabel(s)))
 		g.valueW = max(g.valueW, len(tb.value(s, s.Result)))
-		if s.Rated && !s.Left {
-			g.ratingW = max(g.ratingW, len(signed(s.RatingDelta)))
-		}
 	}
 	g.nameW = min(g.nameW, maxNameW)
 	if over := g.rowWidth() - width; over > 0 {
@@ -62,11 +57,7 @@ func fitName(s standing, width int) string {
 }
 
 func (g restGrid) rowWidth() int {
-	w := placeWidth + fieldGap + g.nameW + fieldGap + g.valueW
-	if g.ratingW > 0 {
-		w += fieldGap + g.ratingW
-	}
-	return w
+	return placeWidth + fieldGap + g.nameW + fieldGap + g.valueW
 }
 
 func (g restGrid) count() int {
@@ -125,12 +116,8 @@ func (g restGrid) shown() int {
 }
 
 func (g restGrid) row(tb table, s standing) string {
-	line := fmt.Sprintf("%*s%*s%s%*s%*s",
+	return fmt.Sprintf("%*s%*s%s%*s%*s",
 		placeWidth, styles.Ordinal(s.Place), fieldGap, "", fitName(s, g.nameW), fieldGap, "", g.valueW, tb.value(s, s.Result))
-	if g.ratingW > 0 && s.Rated && !s.Left {
-		line += fmt.Sprintf("%*s%*s", fieldGap, "", g.ratingW, signed(s.RatingDelta))
-	}
-	return line
 }
 
 func drawRest(st *stage) {
@@ -143,9 +130,6 @@ func drawRest(st *stage) {
 		s := g.entries[i]
 		x, y := g.cellAt(i)
 		c.text(x, y, g.row(tb, s), restPen(pn, s, pen))
-		if g.ratingW > 0 && s.Rated && !s.Left && pen == pn.textFade[fadeSteps-1] {
-			c.text(x+g.rowWidth()-g.ratingW, y, fmt.Sprintf("%*s", g.ratingW, signed(s.RatingDelta)), deltaPen(pn, s.RatingDelta))
-		}
 	}
 	if g.more > 0 {
 		drawMore(st)
@@ -169,14 +153,4 @@ func restPen(pn pens, s standing, faded string) string {
 		return pn.you
 	}
 	return pn.text
-}
-
-func deltaPen(pn pens, delta int) string {
-	switch {
-	case delta > 0:
-		return pn.success
-	case delta < 0:
-		return pn.failure
-	}
-	return pn.muted
 }
