@@ -35,7 +35,6 @@ const (
 
 type sessionState struct {
 	traceCtx context.Context
-	span     trace.Span
 	started  time.Time
 	player   *game.Player
 	model    router.Closer
@@ -117,14 +116,11 @@ func (reg *sessionRegistry) failSessionf(s ssh.Session, outcome string, err erro
 	var ctx context.Context = s.Context()
 	if st, ok := reg.load(s); ok {
 		st.outcome = outcome
-		if st.traceCtx != nil {
-			ctx = st.traceCtx
-		}
-		if st.span != nil {
-			st.span.RecordError(err)
-			st.span.SetStatus(codes.Error, outcome)
-		}
+		ctx = st.traceCtx
 	}
+	span := trace.SpanFromContext(ctx)
+	span.RecordError(err)
+	span.SetStatus(codes.Error, outcome)
 	observability.SSHSession(ctx, outcome)
 	wish.Fatalf(s, format, args...)
 }

@@ -3,7 +3,6 @@ package ssh
 import (
 	"errors"
 	"sync"
-	"sync/atomic"
 
 	"uuid"
 )
@@ -26,7 +25,7 @@ type Displaceable interface {
 type SessionTracker struct {
 	mu          sync.Mutex
 	accounts    map[uuid.UUID]*account
-	live        atomic.Int64
+	live        int
 	next        uint64
 	maxSessions int
 }
@@ -86,17 +85,19 @@ func (t *SessionTracker) claim(a *account) (uint64, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if a.gen == 0 {
-		if t.maxSessions > 0 && t.live.Load() >= int64(t.maxSessions) {
+		if t.maxSessions > 0 && t.live >= t.maxSessions {
 			return 0, errServerFull
 		}
-		t.live.Add(1)
+		t.live++
 	}
 	t.next++
 	return t.next, nil
 }
 
 func (t *SessionTracker) Count() int {
-	return int(t.live.Load())
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.live
 }
 
 func (t *SessionTracker) ReleaseWith(userID uuid.UUID, gen uint64, fn func()) bool {
@@ -128,6 +129,6 @@ func (t *SessionTracker) withLive(userID uuid.UUID, gen uint64, fn func(*account
 func (t *SessionTracker) free(a *account) {
 	a.gen, a.conn, a.sess = 0, nil, nil
 	t.mu.Lock()
-	t.live.Add(-1)
+	t.live--
 	t.mu.Unlock()
 }
