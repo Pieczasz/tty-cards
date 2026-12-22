@@ -18,7 +18,7 @@ type gameStart struct {
 	req    finalizeRequest
 }
 
-func (l *Lobby) watchLocked(engine *game.Engine, ref db.GameRef) (gameStart, error) {
+func (l *Lobby) watchLocked(engine *game.Engine) (gameStart, error) {
 	ch, err := engine.Subscribe()
 	if err != nil {
 		observability.SubscribeFailure(context.Background(), "game")
@@ -26,9 +26,9 @@ func (l *Lobby) watchLocked(engine *game.Engine, ref db.GameRef) (gameStart, err
 	}
 	return gameStart{engine: engine, feed: ch, req: finalizeRequest{
 		lobbyCode: l.code,
-		game:      ref,
+		game:      db.GameRef{Slug: l.game.Slug, Name: l.game.Name},
 		isRanked:  l.options.isRanked,
-		startedAt: l.startedAt,
+		startedAt: time.Now(),
 	}}, nil
 }
 
