@@ -4,391 +4,184 @@
 [![License](https://img.shields.io/github/license/Pieczasz/tty-cards)](./LICENSE)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/Pieczasz/tty-cards/test.yml?branch=main)](https://github.com/Pieczasz/tty-cards/actions)
 
-An SSH server that deals cards. You `ssh` in, you get a full terminal UI, and you
-play against other people connected to the same process. No download, no browser,
-no account form - the first connection with your SSH key claims your username.
+**Multiplayer card games over SSH.** No download, no browser, no sign-up form.
 
 ```
 ssh tty.cards
 ```
 
-Go, [Charm](https://charm.sh/) (Bubble Tea + Wish), PostgreSQL for what has to
-outlive the process. One process holds every table.
+Your SSH key is your account. The name you log in with the first time is yours
+from then on (`ssh you@tty.cards`; 2 to 16 letters, digits or underscores). You
+get a full terminal UI, a lobby of open tables, and real people on the other side
+of the felt.
 
-**Documentation lives in [`docs/`](docs/README.md)** - start there for the design,
-the reading order and the reasoning behind every non-obvious choice. This file is
-orientation, commands and configuration.
+<p align="center"><img src="docs/img/finale.gif" alt="The last hand of a poker match, then the finale: the podium rises, an ace turns over, confetti falls and the final standings appear" width="760"></p>
 
-## Play
+<table>
+  <tr>
+    <td><img src="docs/img/crazy-eights.png" alt="A four-player Crazy Eights table with the ten of hearts picked from a hand of seven"></td>
+    <td><img src="docs/img/uno.png" alt="A four-player Uno table with a red five on the discard pile and a red Reverse picked"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/poker.png" alt="Four-player Texas Hold'em on the flop, with 1000 chips in the pot"></td>
+    <td><img src="docs/img/hearts-scoreboard.png" alt="The Hearts scoreboard between hands, with the last trick and the totals"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/home.png" alt="The home screen, welcoming alice"></td>
+    <td><img src="docs/img/finale.png" alt="The winner's finale: YOU WON over a podium, with confetti in the air"></td>
+  </tr>
+</table>
 
-```
-ssh tty.cards
-```
+## The games
 
-Any SSH client works. Your public-key fingerprint is your identity; the name you
-log in with the first time becomes your username (`ssh -l yourname tty.cards` to
-pick it).
-
-Create a table or browse the public ones, set it **Casual** or **Ranked**, and
-press Ready. Ranked tables move Elo; casual tables only record history.
-
-### The five games
-
-| Game | Seats | In one line |
+| Game | Seats | The short version |
 |---|---|---|
-| **Crazy Eights** | 2-6 | Match the rank or the current suit; an eight is wild and names the next suit. First empty hand wins. |
-| **Poker** (No-Limit Hold'em) | 2-9 | A 10-hand match. 1000 chips, blinds 25/50, real side pots. Most chips at the end wins. |
-| **Uno** | 2-10 | Match colour, number or symbol. Skip, Reverse and the draw cards pick the next actor explicitly. |
-| **Hearts** | exactly 4 | Pass three, 2♣ leads, follow suit, avoid hearts and the queen. Shooting the moon charges everyone else 26. Match ends at 100. |
-| **Gin Rummy** | exactly 2 | Draw, meld, discard. Knock at 10 deadwood or less, gin at 0, undercut on a tie. Match ends at 100. |
+| **Crazy Eights** | 2-6 | Match the rank or the suit. An eight is wild and names the next suit. First empty hand wins. |
+| **Poker** (Texas Hold'em) | 2-9 | No-limit, 10 hands, 1000 chips, blinds 25/50, real side pots. Most chips at the end wins. |
+| **Uno** | 2-10 | Match colour, number or symbol. Skips, Reverses and the draw cards do what you expect. |
+| **Hearts** | 4 | Pass three, 2♣ leads, follow suit, dodge the hearts and the queen of spades. Or shoot the moon. When someone reaches 100, the lowest score wins. |
+| **Gin Rummy** | 2 | Draw, meld, discard. Knock at 10 deadwood or less, go gin at 0, get undercut on a tie. Played to 100. |
 
-Seat limits come from each game's `MinPlayers`/`MaxPlayers`
-(`internal/game/*/rules.go`); the lobby clamps its own capacity to them.
+Every table is **casual** (history only) or **ranked** (Elo). Create one, share
+its 8-character code or leave it public in the browser, and press Ready.
 
-Where the tables differ from the rules you may know: Crazy Eights deals seven
-cards at every table size; Uno ranks the other seats by fewest cards left and has
-no "UNO" call; Gin Rummy scores the gin and undercut bonuses (25 each) and nothing
-else - no big gin, no box or game bonus. In Hearts one seat leaving ends the match
-for everyone: only the leaver's rating moves, and only down.
+### House rules worth knowing
 
-### Rules that apply at every table
+Card games have a hundred variants. These are the ones this server plays.
 
-- **30 seconds a turn** (`game.DefaultTurnTimeout`). When it runs out the rules
-  play a safe move for you - poker checks, or calls when nobody can bet more than
-  you already have in, and otherwise folds; Uno and Crazy Eights draw; Hearts
-  passes its most dangerous cards and plays its first legal card; Gin Rummy knocks
-  when it holds gin and otherwise sheds its priciest deadwood. A turn that carries
-  on - Gin's draw then discard, an Uno skip that comes back to you - keeps its
-  clock, with at least 10 seconds left.
-- **Three missed turns in a row loses the seat** (`game.MaxMissedTurns`). Acting
-  clears the count; a move the rules *reject* does not.
-- **esc asks before you forfeit.** Mid-game, esc shows "Leave and forfeit this
-  game?" and only `y` leaves; any other key keeps you playing.
-- **A dropped connection holds your seat for 90 seconds**
-  (`disconnectGrace` in `internal/lobby`). Reconnect inside that and you land back at the
-  table mid-hand. A waiting-lobby seat leaves at once.
-- **One live session per account.** A second connection displaces the first and
-  closes it, so a half-open TCP session cannot lock you out of your own seat.
+**Crazy Eights and Uno**
+- Drawing ends your turn. The card you drew waits until your next one.
+- You may draw even when you could play.
+- When the stock and the discard pile are both used up, a draw is a pass. Once every
+  seat passes in a row, the hand ends and the fewest cards wins (a tie is a draw).
+- Crazy Eights deals seven cards at every table size and never opens on an eight.
+- Uno never opens on a wild. There is no "UNO!" call and no challenge: a Wild
+  Draw Four is simply refused while you hold a card of the current colour.
+- Everyone behind the winner is placed by cards left. In Uno, a Draw Two or Wild
+  Draw Four played as the last card is drawn before counting.
+- An opening Skip, Reverse or Draw Two in Uno hits the first player.
+- Heads-up Uno: a Reverse acts as a Skip, and a Draw Two or Wild Draw Four hands
+  the turn straight back to whoever played it.
 
-## Run it locally
+**Poker**
+- A match is ten hands, or until one player has every chip.
+- Equal stacks at the end share a place, and so do players who go out on the same hand.
+- The button always moves to the next player with chips, so when someone goes out
+  you may post the big blind twice in a row, or skip it.
+- When checking is free you cannot fold, and all-in asks once before it shoves.
 
-### Docker Compose (the whole stack)
+**Hearts**
+- The pass goes round the table one seat at a time.
+- Shooting the moon charges everyone else 26, and the scoreboard says who did it.
+- The last trick of each hand stays on screen with the scoreboard.
+- A tie for the lowest score at the end shares first place.
+- Hearts needs all four seats: one player leaving ends the match, and only the
+  leaver's rating moves. Your profile lists it as unfinished.
 
-Requires Docker, Docker Compose and an SSH client.
+**Gin Rummy**
+- No first-turn upcard offer. The first player simply draws from the stock or takes the upcard.
+- Bonuses: 25 for gin, 25 for an undercut, nothing else (no big gin, no box bonus).
+- A knock is scored the way a sensible knocker would lay it down: least deadwood
+  first, then whatever leaves the defender the most after layoffs. Gin blocks layoffs.
+- A hand with two cards left in the stock, or 100 turns of passing the upcard back and forth, is a wall: no score.
+- The first player alternates each hand. A match stops after 50 hands, with the leader winning
+  (level on points is a draw).
+- Hands are sorted, and your current deadwood is always on screen.
+
+### At every table
+
+- **30 seconds a turn**, 45 for the Hearts pass and 60 to deal the next hand.
+  When it runs out the server plays a safe move for you:
+  poker checks or folds, Crazy Eights and Uno draw, Hearts passes its most
+  dangerous cards and plays its first legal card, Gin sheds its priciest deadwood.
+- **Three missed turns in a row loses the seat.** You land on the home screen
+  with a notice; your session stays open.
+- **esc asks before you forfeit.** Only `y` leaves.
+- **A dropped connection holds your seat for 90 seconds.** Reconnect and you are
+  back at the table mid-hand.
+- **One session per account.** Log in again and the old session ends, its
+  terminal restored and told why.
+- **5 minutes without input closes a session**, with a one-line notice. Waiting
+  at a table keeps you for up to 30 minutes; a game in progress never times out.
+
+### Ranked play
+
+Ratings start at 1500 and move after every ranked match, never mid-match.
+
+- Every seat is compared with every other seat. At an even 4-seat table the
+  winner gains about 16, second about 5, third loses about 5, last about 16.
+- Leaving a ranked match never raises your rating. A leaver pays every player
+  who stayed. The exception is poker: once you are out of chips you may go, and
+  you keep the place you finished in.
+- You are provisional for your first 5 ranked matches and your first 72 hours.
+  An established player gains nothing from beating a provisional one.
+- Once two accounts have shared 3 ranked matches in 24 hours (any game) that moved
+  either one's rating, they exchange nothing with each other, and everyone else at
+  the table is rated as normal.
+
+## How it works
+
+```
+                     ┌──────────────────────── one Go process ───────────────────────┐
+ ssh ──► nginx :22 ──┼─► Wish SSH ──► Bubble Tea UI ──► lobby ──► game engine + rules │──► Postgres
+ https ► nginx :443 ─┼─► /api/ read-only stats                                       │    (users, ratings,
+                     └───────────────────────────────────────────────────────────────┘     match history)
+```
+
+- **One process holds every table.** Live games are in memory: no Redis, no
+  message queue. Postgres keeps only what has to outlive a restart.
+- **The rules know nothing about terminals.** Each game is a `game.Rules`
+  implementation driven by one engine; the UI is a separate Bubble Tea view.
+  Adding a game is one rules package, one view and one catalog entry.
+- **Nothing can hold a table hostage.** Turn clocks, a reconnect grace period,
+  a documented lock order, and a graceful drain on deploy so a restart never
+  silently eats a match.
+- Built with [Wish](https://github.com/charmbracelet/wish),
+  [Bubble Tea](https://github.com/charmbracelet/bubbletea) and
+  [Lip Gloss](https://github.com/charmbracelet/lipgloss), with OpenTelemetry
+  into Grafana, Loki, Tempo and Prometheus.
+
+## Run your own
+
+The whole stack (server, Postgres, nginx with Let's Encrypt, and the
+observability services) is one compose file sized for a 12 GB / 6-core VPS,
+with about 8 GiB of memory limits in total.
 
 ```bash
-cp .env.example .env
-# set DB_PASSWORD - a strong unique password; it has no usable default
-
+cp .env.example .env    # set DB_PASSWORD: openssl rand -hex 32
 docker compose up -d --build
-ssh -p 22 yourname@localhost
+ssh -p 22 you@localhost
 ```
 
-Migrations run automatically (the `migrate` service) before the backend starts.
-SSH host keys persist in the `ssh-keys` volume - keep it across redeploys or every
-client sees a host-key change. Locally nginx serves `https://localhost` with a
-self-signed placeholder, and the `certbot` service fails to validate `tty.cards`
-and retries hourly; `docker compose stop certbot` if that noise bothers you.
-
-**Ports.** The stack publishes exactly three to the world, all on nginx: **22**
-(SSH), **443** (`/api/` over TLS; everything else redirects to the site on `www`)
-and **80** (the ACME challenge and a redirect to https). Grafana is the one exception and is bound
-to `127.0.0.1:3000` - reach it with `ssh -L 3000:127.0.0.1:3000 <host>`. The
-backend's `6969` (SSH) and `6970` (stats API) stay on the compose network; see
-[`docs/SECURITY.md`](docs/SECURITY.md) for why publishing them is a real hole and
-not a nitpick.
-
-**Sizing.** Every service carries an explicit `mem_limit` and they add up to
-7936 MiB (7.75 GiB) and 4 cores of a 12 GB / 6-core VPS, leaving the rest to the host.
-The arithmetic is in the header comment of `compose.yaml`.
-
-### Without Docker
+Just the server, against a local Postgres:
 
 ```bash
-# prerequisites: Go 1.27.3, PostgreSQL 18
-
-cp .env.example .env
-export DB_DSN='postgres://postgres:PASSWORD@localhost:5432/terminal_card?sslmode=disable'
-make install-tools     # golang-migrate
-make migrate-up
-make build
+export DB_DSN='postgres://postgres:PASSWORD@localhost:5432/tty_cards?sslmode=disable'
+make install-tools migrate-up build
 PROXY_PROTOCOL=false ./bin/server
+ssh -p 6969 you@localhost
 ```
 
-`PROXY_PROTOCOL=false` is required when you connect a bare `ssh` client: the
-default assumes nginx in front, speaking PROXY protocol, and a bare client sends
-no PROXY header.
+`./scripts/dev-session.sh` opens four players (alice, bob, carol, dave) in a tmux
+session, each with its own key in `~/.ssh/tty-cards-dev` (created on first run), which
+is the quickest way to play against yourself. `TC_PLAYERS="alice bob"` picks fewer.
 
-```bash
-ssh -p 6969 yourname@localhost
-```
+Deploying for real: [`docs/operations.md`](docs/operations.md).
 
-`./scripts/dev-session.sh` opens three tmux-attached clients with distinct keys
-against a running server, which is the fastest way to test anything multiplayer.
-
-## Tests
+## Development
 
 ```bash
 make test-short        # unit tests, no Docker
-make test              # go test -race ./...
-make test-integration  # -tags=integration, needs Docker (testcontainers)
-make lint              # golangci-lint (v2.15.0 in CI)
-make ci                # fmt, fix, lint, test, build
-
-go test -race -run TestName ./internal/game/poker/
-go test -race -run 'TestX/subtest_name' ./internal/lobby/
+make test              # the unit tests again, with -race
+make test-integration  # Postgres via testcontainers (needs Docker)
+make lint              # golangci-lint, both build tags
+make ci                # what CI runs: fmt, fix, lint, deadcode, semgrep, 95% coverage gate, build
 ```
 
-Fuzz targets (8 of them: `FuzzBestMeldSplit`, `FuzzClassifyHand`,
-`FuzzEvaluateHand`, `FuzzJoinLobbyByCode`, `FuzzNetKey`, `FuzzToUint32`,
-`FuzzPile_DrawN`, `FuzzValidateUsername`) run as ordinary tests over their
-seed corpus; to actually fuzz one:
-
-```bash
-go test -run='^$' -fuzz=FuzzBestMeldSplit -fuzztime=60s ./internal/game/ginrummy/
-```
-
-Benchmarks (rendering, evaluator, broadcaster, Elo, rate limiter):
-
-```bash
-go test -run='^$' -bench=. -benchmem ./internal/tui/views/gameview/poker/
-```
-
-`make loadtest` drives N concurrent SSH sessions at a **running** server and
-prints connect / first-frame latency percentiles. It asserts nothing; it is a
-measurement tool. Point it at your own server, never a public one. With `PLAY=0.4`
-(`-play-fraction`) 40% of the sessions sit at Crazy Eights tables of `TABLE` (4)
-seats and play through the real TUI: the host creates a public lobby, the guests
-join by the code read off its screen, each bot moves 1-4 s after its turn comes up,
-and a finished table plays again until the hold ends. It then also reports moves,
-move round-trip (keypress to the frame showing it applied), games completed and
-output frames per second per session. The rest park in the join browser. Every
-session registers a fresh account and every run from one address trips the
-per-network limits, so start the server under test with `REGISTRATION_LIMIT`,
-`REGISTRATION_LIMIT_WIDE` and `REGISTRATION_GLOBAL_LIMIT` above the session count
-and `RATE_LIMIT_CONNECTIONS` above sessions-per-second of the ramp, and give each run
-on the same database a new `PREFIX`. Refusals at auth and at registration are
-counted separately in the report.
-
-## Layout
-
-```
-cmd/server/        composition root, Dockerfile
-cmd/loadtest/      SSH concurrency harness
-
-internal/
-  catalog/         the one place a game is declared (rules + view, together)
-  config/          env parsing + nginx/alloy/loki/tempo/prometheus/grafana assets
-  db/              GORM models, repository interfaces, SQL migrations
-  repository/      the GORM implementations
-  ssh/             Wish server, auth, session ownership
-  tui/             Bubble Tea router, views, styles
-  lobby/           tables, disconnect grace, match finalization
-  game/            engine + Rules contract; crazyeight|poker|uno|hearts|ginrummy
-  deck/            shared card mechanics
-  elo/             rating math
-  broadcaster/     latest-wins fan-out
-  httpapi/         read-only public stats JSON
-  observability/   OpenTelemetry setup and instruments
-  ratelimit/       sliding window + IPv6 /64 and /48 keying
-  systemtest/      end-to-end through public APIs only
-
-web/               Astro marketing site (not part of the Go module)
-docs/              architecture, decisions, and the doc index
-```
-
-## Configuration
-
-Full list with comments in [`.env.example`](.env.example).
-
-| Variable | Default | Notes |
-|---|---|---|
-| `ENV` | `development` | `production`, `staging` or `development`; anything else fails the boot. `production` requires `DB_PASSWORD`. Process environment only: `.env` is read after `ENV`, so an `ENV` line there fails the boot |
-| `SERVER_HOST` / `SERVER_PORT` | `0.0.0.0` / `6969` | never publish `6969`; an IPv6 literal host (`::`) binds |
-| `PROXY_PROTOCOL` | `true` | `false` for a bare local `ssh` client |
-| `PROXY_TRUSTED_CIDRS` | empty | comma-separated; when set, a PROXY header is honored only from these networks and every other connection is refused. Empty trusts any peer in development only; with `PROXY_PROTOCOL` or `API_TRUST_PROXY` on, any other `ENV` refuses to boot |
-| `MAX_CONNECTIONS` | `1000` | concurrent sessions (one per account; compose sets 1250, the most measured to hold on its 3 cores); the listener's backstop is twice this. Each session costs memory (`docs/architecture.md` §3.2), so raise it only with `GOMEMLIMIT` and the backend's `mem_limit` |
-| `SSH_KEY_PATH` | `.wishlist/server` | host key |
-| `SERVICE_VERSION` | the build's module version | stamped on `service.version` so dashboards can tell deploys apart |
-| `RATE_LIMIT_CONNECTIONS` / `RATE_LIMIT_WINDOW` | `5` / `1s` | SSH **auth attempts** per client network (IPv6 /64), and 16 times that per IPv6 /48 (a free tunnel is one /48 of 65,536 /64s). The window is a Go duration (`1s`, `500ms`) |
-| `REGISTRATION_LIMIT` / `REGISTRATION_WINDOW` | `5` / `1h` | new accounts per client network (IPv6 /64); raise for `make loadtest` |
-| `REGISTRATION_LIMIT_WIDE` | `20` | new accounts per IPv6 /48 per `REGISTRATION_WINDOW` (a free tunnel is one /48 of 65,536 /64s); IPv4 stays per address. Raise with `REGISTRATION_LIMIT` for `make loadtest` |
-| `REGISTRATION_GLOBAL_LIMIT` | `600` | new accounts across every network per `REGISTRATION_WINDOW`; returning players never spend it. Raise for `make loadtest` |
-| `DB_*` | see `.env.example` | Postgres; outside `ENV=development` `DB_SSLMODE` defaults to `require` and must be `require`, `verify-ca` or `verify-full`, whatever the host |
-| `DB_MAX_OPEN_CONNS` | `25` | pool size, independent of the SSH cap |
-| `API_PORT` | `6970` | stats API; reached only through nginx `/api/` |
-| `API_ALLOW_ORIGIN` | `*` | the stats API's CORS origin |
-| `API_REQUESTS_PER_MINUTE` | `120` | per client network |
-| `API_TRUST_PROXY` | `false` | compose opts in; only safe behind a proxy that sets `X-Forwarded-For` itself |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` (`https://` in production) | logs, metrics, traces. A URL: `http://` exports in plaintext, `https://` over TLS; a bare `host:port` fails the boot |
-| `LOG_LEVEL` | `INFO` | stderr and OTLP both |
-
-Boolean variables (`PROXY_PROTOCOL`, `API_TRUST_PROXY`) take what Go's
-`strconv.ParseBool` does: `1`, `t`, `true`, `0`, `f`, `false` (also `True`/`TRUE`).
-Anything else - `yes`, `off` - fails the boot rather than meaning one or the other,
-and the error lists every invalid variable at once.
-
-Compose itself reads two more, for the certificate: `TTY_DOMAIN` (default
-`tty.cards`), the name `proxy-certs` and `certbot` issue for, and `ACME_EMAIL`
-(optional), the contact on the ACME account; unset registers without one. The backup script's
-`BACKUP_*` variables are under [Backups](#backups).
-
-New accounts are separately capped at `REGISTRATION_LIMIT` per
-`REGISTRATION_WINDOW` per client network, `REGISTRATION_LIMIT_WIDE` per IPv6 /48
-and `REGISTRATION_GLOBAL_LIMIT` across all of them; a sign-up refused by one of the
-three spends none of the others. Returning players never spend that budget, and
-neither does a name that fails validation - that player is told why.
-Usernames are unique regardless of case.
-
-## Observability
-
-Alloy -> Loki / Tempo / Prometheus -> Grafana, all in the same compose file, none
-of it published beyond Grafana's loopback binding. The app **pushes** OTLP and
-nothing scrapes it; Alloy exports only the host's metrics, and Prometheus scrapes
-the pipeline itself (Alloy, Loki, Tempo, Alertmanager) so a dead component alerts
-instead of going quiet. Alerts go to Alertmanager, which delivers them to Telegram
-once the bot token and chat id are on the host ([`docs/SECURITY.md`](docs/SECURITY.md), "Alert delivery").
-
-Retention is explicit: **logs 14 days** (`internal/config/loki/loki.yaml`),
-**traces 48 hours** (`internal/config/tempo/tempo.yaml`), **metrics 30 days**
-(`compose.yaml`). What is in them, per field, is in
-[`docs/data-inventory.md`](docs/data-inventory.md).
-
-## Self-hosting
-
-1. A VM with Docker, with IPv6 enabled for user-defined networks (the `edge`
-   network sets `enable_ipv6: true`, so an IPv6 player keeps their own address).
-   12 GB / 6 cores is what `compose.yaml` is sized against; the stack itself wants
-   7.75 GiB and 4 cores.
-2. Move the host's own `sshd` off port 22 (`Port 2222` in `/etc/ssh/sshd_config`)
-   and reconnect there - the game proxy owns 22.
-3. Firewall: allow 22, 80 and 443, plus your admin SSH port from trusted
-   addresses only. Do not open Postgres, Grafana, `6969` or `6970`.
-4. DNS: point the apex (`TTY_DOMAIN`, default `tty.cards`) at the VM with A and
-   AAAA records, **DNS only** (grey cloud) - see [TLS](#tls-on-the-apex).
-5. `cp .env.example .env` and set `DB_PASSWORD`; compose refuses to start
-   without it. Set `TTY_DOMAIN` if it is not `tty.cards` (and the two
-   `server_name` lines and the `www` redirect in `internal/config/nginx.conf`),
-   and optionally `ACME_EMAIL`. Compose sets `ENV=production` on the backend.
-6. `docker compose up -d --build`, then `docker compose logs -f certbot` until it
-   prints `installed the certificate`; nginx picks it up within a minute. Check
-   with `curl -sI https://<domain>/api/v1/stats`.
-7. Backups: schedule `scripts/backup.sh` and the drill ([Backups](#backups)),
-   with an off-host `BACKUP_REMOTE`, and run `make backup restore-drill` once by
-   hand now.
-8. Smoke test: register a new key -> create a lobby -> play each game -> drop
-   mid-hand -> reconnect -> check profile and leaderboard.
-
-### TLS on the apex
-
-The apex serves the stats API over https (the website on `www` calls it from an
-https page) and answers the ACME challenge on http. nginx cannot start without a
-certificate and Let's Encrypt cannot issue one before nginx answers, so:
-
-- `proxy-certs` writes a self-signed placeholder into the `proxy-tls` volume on
-  first start, and nginx boots with it;
-- `certbot` (`internal/config/certbot/renew.sh`) requests the real certificate
-  over the webroot, copies it into `proxy-tls`, and re-checks twice a day
-  (renewing 30 days before expiry, retrying hourly after a failure);
-- the `proxy` service reloads nginx when the certificate file changes.
-
-Keep the `letsencrypt` volume: it holds the ACME account and the certificates, and
-losing it means re-issuing against Let's Encrypt's weekly duplicate limit. HSTS
-starts at `max-age=300`; once the first automatic renewal has gone through (about
-60 days in) raise it in `nginx.conf` to `604800`, then `31536000`
-(`docs/decisions.md`).
-
-### Backups
-
-`scripts/backup.sh` writes `backups/tty-cards-<UTC stamp>.tar`, holding the
-database (`pg_dump` custom format) and the contents of the `ssh-keys` volume - the
-host key every returning player's `known_hosts` pins. It keeps the newest
-`BACKUP_KEEP` (14) archives, and with `BACKUP_REMOTE` set (an rclone `remote:path`,
-configured in `RCLONE_CONFIG`, default `~/.config/rclone/rclone.conf`) copies each
-one off the host through the pinned `rclone` image and keeps the same number there.
-An archive on the same disk as the database is not a backup of it: set a remote,
-and make it an rclone `crypt` remote - an archive is the whole user base plus the
-host's private key. Needs only Docker on the host (and `ssh-keygen` for the drill).
-
-```bash
-make backup                                        # ./scripts/backup.sh
-make restore-drill                                 # newest archive, throwaway container
-make restore BACKUP=backups/tty-cards-<stamp>.tar  # replaces the live database and key
-```
-
-`scripts/restore-drill.sh` restores an archive into a throwaway Postgres (the db
-service's image, no network) and fails unless the dump restores cleanly,
-`schema_migrations` is clean and no newer than the checkout, `users` has rows
-(`DRILL_MIN_USERS`) and the archive holds the host key, whose fingerprint it
-prints. `scripts/restore.sh` is the real thing, on a fresh host or a running one:
-it stops the backend, restores the dump into a new database beside the live one
-and swaps it in only once that succeeds (a dump that fails to restore leaves the
-live database as it was), puts the key back and starts the stack, whose `migrate`
-then applies any newer migrations. On a new host, clone the repo, write `.env`, copy the archive over and
-run `scripts/restore.sh` before the first `up`.
-
-Schedule both, from the repo root as the user that runs Docker. cron:
-
-```cron
-30 3 * * *  cd /srv/tty-cards && BACKUP_REMOTE=b2crypt:tty-cards ./scripts/backup.sh >> backups/backup.log 2>&1
-0  5 * * 0  cd /srv/tty-cards && ./scripts/restore-drill.sh >> backups/drill.log 2>&1
-```
-
-or a systemd timer (`/etc/systemd/system/tty-cards-backup.{service,timer}`):
-
-```ini
-[Service]
-Type=oneshot
-WorkingDirectory=/srv/tty-cards
-Environment=BACKUP_REMOTE=b2crypt:tty-cards
-ExecStart=/srv/tty-cards/scripts/backup.sh
-ExecStartPost=/srv/tty-cards/scripts/restore-drill.sh
-
-[Timer]
-OnCalendar=*-*-* 03:30:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-```
-
-`systemctl enable --now tty-cards-backup.timer`; a failed run shows in
-`systemctl --failed` and the journal.
-
-Notes worth reading before you deploy:
-
-- **Registration is open on purpose.** Any public key is accepted. For a private
-  community put it behind a firewall, a VPN or an allowlist -
-  [`docs/SECURITY.md`](docs/SECURITY.md).
-- Compose's Postgres serves TLS with a self-signed certificate the one-shot
-  `db-certs` service makes on first start (remove the `db-tls` volume to rotate it),
-  and the backend connects with `DB_SSLMODE=require`. Its `pg_hba.conf`
-  (`internal/config/postgres/`) rejects plaintext TCP outright. For an external managed
-  database prefer `verify-full` with its CA. Plaintext is accepted only with
-  `ENV=development`.
-- The `edge` network's subnets (`172.29.69.0/24`, `fd6b:1e37:9a52:6969::/64`) are
-  what the backend's `PROXY_TRUSTED_CIDRS` trusts. If they collide with a network
-  on your host, change both in `compose.yaml` together.
-- Grafana answers only to `Host: localhost` (DNS-rebinding protection): tunnel
-  with `ssh -L 3000:127.0.0.1:3000 <host>` and open `http://localhost:3000`.
-
-## Docs
-
-Start at [`docs/README.md`](docs/README.md) - it says what each document is for
-and the order to read them in.
-
-| Doc | For |
-|---|---|
-| [`docs/architecture.md`](docs/architecture.md) | Topology, contracts, invariant list |
-| [`docs/decisions.md`](docs/decisions.md) | The policies a later change has to keep |
-| [`docs/onboarding.md`](docs/onboarding.md) | Product story, annotated file tree, day one |
-| [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) | How to add a game, test conventions, PR norms |
-| [`docs/SECURITY.md`](docs/SECURITY.md) | Reporting a vulnerability; what is in scope |
-| [`docs/data-inventory.md`](docs/data-inventory.md) | Per-field personal-data inventory |
-| [`docs/changelog.md`](docs/changelog.md) | What changed, in user-facing terms |
-| [`web/src/legal/`](web/src/legal/) | The published privacy policy and terms |
-| [`CLAUDE.md`](CLAUDE.md) / [`AGENTS.md`](AGENTS.md) | Terse briefs for coding agents |
+Design notes, invariants and the reasoning behind the non-obvious choices are in
+[`docs/`](docs/README.md). Contributing: [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).
+Security reports: [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ## License
 
-MIT - see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
