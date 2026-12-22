@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/repository"
@@ -143,13 +144,41 @@ func seatPair(t *testing.T, database *gorm.DB, prefix string) []uuid.UUID {
 	return ids
 }
 
+func TestFinalizeIsNotRepeatedOnceCommitWasSent(t *testing.T) {
+	t.Parallel()
+	database := testutil.SetupTestDB(t)
+	installStatementHooks(t, database)
+	loseTheConnectionAtCommit(t, database)
+	ids := seatPair(t, database, "commit")
+	var ran atomic.Int32
+	limited, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	ctx := withHook(limited, `INSERT INTO "matches"`, func(*gorm.DB) { ran.Add(1) })
+
+	err := repository.NewMatchRepository(database).
+		RecordCasualMatch(ctx, db.GameRef{Slug: "commit", Name: "Commit"}, testutil.FinishOrder(ids...))
+
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	require.True(t, ok, "got %v", err)
+	assert.Equal(t, "57P01", pgErr.Code)
+	assert.Equal(t, int32(1), ran.Load(), "a match whose commit may have succeeded was written again")
+}
+
+func loseTheConnectionAtCommit(t *testing.T, database *gorm.DB) {
+	t.Helper()
+	require.NoError(t, database.Exec(`CREATE FUNCTION lose_commit() RETURNS trigger LANGUAGE plpgsql AS
+		$$ BEGIN RAISE EXCEPTION 'terminating connection' USING ERRCODE = '57P01'; END $$`).Error)
+	require.NoError(t, database.Exec(`CREATE CONSTRAINT TRIGGER lose_commit AFTER INSERT ON matches
+		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION lose_commit()`).Error)
+}
+
 func TestFinalizeRetriesATransactionPostgresAborted(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
 	installStatementHooks(t, database)
 	matches := repository.NewMatchRepository(database)
 
-	for i, code := range []string{"40P01", "40001"} {
+	for i, code := range []string{"40P01", "40001", "57P01"} {
 		t.Run(code, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
