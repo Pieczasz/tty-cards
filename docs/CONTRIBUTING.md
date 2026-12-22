@@ -4,19 +4,19 @@ The project is open source so it can outlive whoever is currently maintaining it
 That goal drives most of the rules below: every one of them exists so the next
 person can change the code without reading all of it first.
 
-Start with [`README.md`](../README.md) to run it, then
+Start with [`README.md`](../README.md) to run it ([`operations.md`](operations.md) for configuration), then
 [`architecture.md`](architecture.md) for the contracts you must not break.
 
 Security bugs do **not** go in an issue - see [`SECURITY.md`](SECURITY.md).
 
 ## Setup
 
-Go **1.27.3** (see `go.mod`; CI pins the same). PostgreSQL 18 for anything that
+Go **1.27.5** (see `go.mod`; CI pins the same). PostgreSQL 18 for anything that
 touches the database. Docker for the integration suite.
 
 ```bash
 cp .env.example .env
-export DB_DSN='postgres://postgres:PASSWORD@localhost:5432/terminal_card?sslmode=disable'
+export DB_DSN='postgres://postgres:PASSWORD@localhost:5432/tty_cards?sslmode=disable'
 make install-tools   # golang-migrate
 make migrate-up
 make test-short
@@ -25,12 +25,12 @@ make build
 
 ### Linting locally
 
-CI runs golangci-lint **v2.15.0** via `golangci/golangci-lint-action@v7` with
+CI runs golangci-lint **v2.16.0** via `golangci/golangci-lint-action@v7` with
 `install-mode: goinstall` - prebuilt binaries lag the module's Go version and
 refuse `go 1.27.x`. Match it locally the same way:
 
 ```bash
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 ~/go/bin/golangci-lint run      # or `make lint` if it is on your PATH
 ```
 
@@ -64,8 +64,16 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
 ## Adding a game
 
-Five games exist; a sixth touches the engine in no way at all. Crazy Eights is
-the smallest reference implementation, Poker the most demanding.
+A new game touches the engine in no way at all. It is two packages and one entry in
+the catalog, and every edit outside those is listed in steps 3 to 5. Copy the
+game nearest in shape, rules and view both:
+
+| Shape | Copy | What it shows |
+|---|---|---|
+| shed your hand to win | `crazyeight` | `shed` and `gameview.ShedTable` do nearly everything, so its view teaches little about any other shape |
+| points over several hands | `hearts` | phases, a scoreboard between hands, results other than cards left |
+| stock and discard, two seats | `ginrummy` | a turn of two steps, a layout with one opponent |
+| betting | `poker` | the most demanding: side pots, showdowns, seats still in after leaving |
 
 ### 1. Rules - `internal/game/<name>/`
 
@@ -80,7 +88,8 @@ plays for a player who stopped playing, and without it a player who walks away
 would freeze the table. `Standings` returns places, not just an order: rank every
 seated player, then every leaver below them, and let a draw share a place within
 either group but never across it. A game ranked on one number gets all of that
-from `game.RankByScore(state, score)`.
+from `game.RankByLowestScore(state, score)`; where the highest score wins, return it
+negated.
 
 Add the optional interfaces you actually need, each with its own compile-time
 assertion:
@@ -108,9 +117,9 @@ If a lone remaining seat still has a hand to play out (poker's all-in leaver sti
 contests the pot), return `game.LeaveKeepsHandOpen`, or the engine hands that seat a
 forfeit win; otherwise `game.LeaveSettled`.
 Deal the opening hands with `State.Deal`. A shedding game should reuse package
-`internal/game/shed` (embed `shed.State`, and call `shed.ValidatePlay`,
-`shed.DrawInto`, `shed.OpenDiscard`, `shed.HandEmptyOrAllPassed`, `shed.Leave`,
-`shed.Standings`) rather than copy it.
+`internal/game/shed` (embed `shed.State` and call its `PlayCard`, `DrawCards`,
+`HandEmptyOrAllPassed` and `Leave`, plus `shed.ValidatePlay`, `shed.OpenDiscard`
+and `shed.Standings`) rather than copy it.
 Name who acts next with `State.SetTurn` / `State.OverrideTurn`, never by writing
 `CurrentTurn` and `OverrideNextTurn` by hand, and keep a seat on turn for the rest
 of the same turn (gin's draw before its discard) with `State.ContinueTurn`, the one
@@ -124,8 +133,8 @@ allow-list (`depguard` `game-is-pure`: stdlib, `deck`, `broadcaster`,
 `internal/game/...`, `uuid`), so a rules package that needs anything else is a
 decision to discuss first.
 
-Read `State.Extra` through one per-package `extraOf(state) *State` that asserts
-without `ok`, as every game does: the wrong type there is a wiring bug.
+Read `State.Extra` in rules code through `game.ExtraOf[State](state)`, as every
+game does: it panics on the wrong type, because that is a wiring bug.
 A helper a view calls inside `Frame` keeps the `ok` form, because `Frame` does not recover.
 
 Use `internal/deck` rather than writing your own: `RankValue` / `RunOrder` /
@@ -137,12 +146,13 @@ Use `internal/deck` rather than writing your own: `RankValue` / `RunOrder` /
 Expose `New(global router.GlobalContext, table *game.BoundEngine, slug string) tea.Model`
 (the seat the lobby bound to the session's player - a view never holds a
 `*game.Engine`, and semgrep fails one that does), keep the model itself unexported,
-embed `gameview.Session` (built with `gameview.NewSession(global, table, slug)`), and
-implement your rules rendering and nothing else. The slug is the catalog's, and it is
+embed `gameview.Session` (built with `gameview.NewSession(global, table, slug, flavour)`), and
+implement your rules rendering and nothing else. `flavour` is the `finale.Flavour` your
+match ending is drawn with: unit, glyphs, colours and trophy card. The slug is the catalog's, and it is
 the `game_type` label your view's metrics carry, the same one the lobby's carry for
 this game. Session already owns subscribing, `Init` (the feed listener and the
-turn-clock tick - do not write your own), the `Update` loop (`HandleFrame`), the last rejected move
-(`ActionErr`), the hand cursor, the forfeit prompt, leaving, idle removal and the
+turn-clock tick - do not write your own), the `Update` loop (`Dispatch`), the last rejected move
+(`ActionErr`), the hand cursor (`HandleCursorKey`), the forfeit prompt, leaving, idle removal (home with a notice) and the
 idle-quit exemption, and `Close`. A suit or colour choice is `gameview.ChoicePicker`
 (crazy eights and uno share it); a between-hands result screen is
 `gameview.RenderHandOver(global, gameview.HandOver{...})` (hearts, gin rummy and
@@ -151,14 +161,32 @@ clockwise from the hero's left. Wire it the way `crazyeight` does:
 - Your key handler closes any prompt of your own on esc first, then calls
   `m.HandleLeaveKey(key)` before its own bindings and returns if it consumed the
   key - mid-game esc must ask before it forfeits.
-- `View` returns `m.LeaveConfirmScreen()` before anything else when it is armed.
+- `m.Overlay()` is the finale or the leave prompt. The finale shows cards left; a game
+  that keeps score passes its own results to `m.OnMatchEnd`.
 - Submit through `m.Submit(action)`, which keeps the result in `m.ActionErr`, and
   render `m.ActionErr` in the hero band (`gameview.RenderHeroBand`).
+- Key hints are `[]styles.Hint` drawn by `Theme.KeyBar` (`gameview.RenderBands` does it
+  for you): lowercase verbs, `esc leave` while seated, `enter back to lobby` once it is over.
 
 The view package keeps your rules package's name, as `text/template` and
 `html/template` share one, and imports the rules as `logic`. `lobby` is the
 exception: it always names `internal/lobby`, so the lobby screens are package
 `lobbyview`, and `importas` fails any other alias for either.
+
+`View` picks one of four, in this order, as `hearts` does:
+
+1. `m.Overlay()`, if it is up;
+2. your own result screen, between hands and once the match is over;
+3. `gameview.RenderWaitingScreen`, whenever `m.Base.Phase` is not `game.Playing`;
+4. the table, through `gameview.RenderBands`.
+
+`BaseState.Hand` is the hero's `Cards`, face up. If a player may not see their own
+cards (a face-down pile), draw the count and never `Hand`, and leave
+`HandleCursorKey` out: there is nothing to pick.
+
+Write a suit glyph through `components.HoldSuits`: before a plain space some terminals
+draw it two cells wide, and `TestFrame_NoSuitStandsBeforeAPlainSpace` fails a frame that
+does.
 
 Copy anything you keep past `Sync` (`maps.Clone`, `HandResult.Clone`), in one pure
 `readTable(state, ...)` that returns a value you assign once `Sync` returns, as
@@ -190,11 +218,21 @@ and `internal/tui/app.go` both read it.
 `Factory`) beside `View`; export the seat range as `MinPlayers` / `MaxPlayers`
 constants from the rules package. `catalog_test.go` fails on a missing field or a
 duplicate slug, and `game.NewRegistry` panics on either, or on seat bounds no table
-can meet, at boot. `internal/catalog/rules_test.go` runs the shared Rules contract
-over every entry, and fails until its `moves` map has your game's candidate moves (see
-below). **The slug is
+can meet, at boot. **The slug is
 persisted** (`games.slug`), so treat it as permanent: changing it later means a
 data migration, not a rename. The display `Name` is free to change.
+
+Three test lists name the games one by one, and fail until yours is in them:
+
+- the slugs in `TestGames_SlugsArePersisted`, `internal/catalog/catalog_test.go`;
+- `moves` in `internal/catalog/rules_test.go` (step 4);
+- `winsWithoutAForfeit` in `internal/tui/views/gameview/gameviewtest/endings_test.go`,
+  only if a leaver interrupts your match: the frame and finale tests win every other
+  game by having the rest of the table leave.
+
+Two more in `gameviewtest` are yours to extend, and nothing fails if you forget: add a
+game with a screen between hands to `betweenHands` (`frame_test.go`), and a won match to
+`scenes` (`gallery_test.go`).
 
 ### 4. Tests the game does not ship without
 
@@ -219,12 +257,17 @@ data migration, not a rename. The display `Name` is free to change.
 - **Nothing per view for `Close`.** `TestGames_CloseReleasesTheEngineSubscription`
   in `internal/catalog/close_test.go` checks every entry in `Games` releases its
   subscription (counted with `Engine.SubscriberCount`).
-- **`goleak_test.go`** with `goleak.VerifyTestMain(m)` in both new packages. 26
-  packages have one; a view that subscribes and forgets to `Close` is exactly
-  what it catches.
+- **`goleak_test.go`** with `goleak.VerifyTestMain(m)` in both new packages. A view that
+  subscribes and forgets to `Close` is exactly what it catches.
 
 You do **not** need to seed a `games` row: `getOrCreateGame` reads by slug at
 finalize time and upserts on the slug the first time it is missing.
+
+### 5. The prose that counts the games
+
+No test reads these: the heading and table under "The five games" in `README.md`, "Five
+games ship" in `docs/onboarding.md`, and in `web/src/pages/index.astro` the page
+description, the `games` list and the "Five games." heading.
 
 ## Test conventions
 
@@ -233,14 +276,21 @@ finalize time and upserts on the slug the first time it is missing.
 - **`pgregory.net/rapid`** for properties - Elo's invariants, poker's "nobody
   loses chips nobody matched" (`streets_test.go`), the timeout soaks.
 - **Fuzz targets** for anything that parses or searches untrusted or
-  combinatorial input. Eight exist today: `FuzzBestMeldSplit`,
-  `FuzzClassifyHand`, `FuzzEvaluateHand`, `FuzzJoinLobbyByCode`, `FuzzNetKey`,
-  `FuzzToUint32`, `FuzzPile_DrawN`, `FuzzValidateUsername`. They run over
-  their seed corpus in the ordinary suite; commit any crasher the fuzzer finds as
-  a `testdata/fuzz` seed.
+  combinatorial input (`grep -r 'func Fuzz'` lists them; `FuzzInputGuardDecoder`
+  pushes raw client bytes through the terminal decoder). They run over their seed
+  corpus in the ordinary suite; to fuzz one,
+  `go test -run='^$' -fuzz=FuzzBestMeldSplit -fuzztime=60s ./internal/game/ginrummy/`.
+  Commit any crasher the fuzzer finds as a `testdata/fuzz` seed.
 - **`go.uber.org/goleak`** `TestMain` in every package that starts a goroutine.
-- **Benchmarks** for render paths and hot evaluators - 20 exist; add one when you
-  touch a `View()` or the poker evaluator.
+- **Benchmarks** for render paths and hot evaluators; add one when you touch a
+  `View()` or the poker evaluator.
+- **`make loadtest`** drives N concurrent SSH sessions at a running server and
+  prints connect, first-frame and (with `PLAY=0.4`) move round-trip percentiles.
+  It asserts nothing. Every session registers a fresh account, so start the server
+  under test with `REGISTRATION_LIMIT`, `REGISTRATION_LIMIT_WIDE`,
+  `REGISTRATION_GLOBAL_LIMIT` and `RATE_LIMIT_CONNECTIONS` raised, and give each run
+  a new `PREFIX`. Through nginx on the VPS: `docs/operations.md`, "First deploy".
+- **`scripts/tui-gallery.sh`** renders every screen in every state from the `TestGallery` tests, both themes from 64x20 to 200x60, into PNGs and a contact sheet at `bin/tui-gallery/index.html` (needs `freeze` and Chrome).
 - **Integration tests** behind `//go:build integration`. `testutil.SetupTestDB`
   applies the real migrations and skips when Docker is absent. Note that
   `internal/systemtest` is mostly *not* tagged - only `persistence_test.go` needs
@@ -262,20 +312,18 @@ executes a line buys the number and none of the safety.
 
 - `make fmt` and `make lint` clean. `goimports` grouping.
 - Wrap errors with `%w`, lowercase messages (`wrapcheck` is on).
-- **Comments explain *why*, not *what*.** The codebase is intentionally light on
-  them; the ones that exist mostly record a failure mode or a rejected
-  alternative. If a comment would restate the code, delete it. If a guard looks
-  unnecessary, the comment must say what it is guarding against - and if it is
-  genuinely unreachable, delete the guard and say *that* instead.
+- **Almost no comments.** Say it with a name or by extracting a small function.
+  A comment is kept only for a constraint the code cannot show, in one line. If a
+  guard is genuinely unreachable, delete the guard.
 - Colours live in `theme.go`. `TestNoRawColoursOutsideTheme` enforces it.
 - Match key names, not key literals: `tea.KeyPressMsg.String()` normalises the
   spacebar to `"space"`, and `" "` silently never matches.
 
 ### Size gates - split, do not raise
 
-`.golangci.yml` sets `funlen` 75 lines / 55 statements, `cyclop` 21, `gocognit`
-30, `nestif` 9, `lll` 140. Each sits **just above** the worst surviving function,
-so a new violation means your function is the worst one in the repo. Split it.
+`.golangci.yml` sets `funlen`, `cyclop`, `gocognit`, `nestif` and `lll`; the
+numbers are there and nowhere else. They are set for small functions, so a new
+violation means a function is doing more than one thing. Split it.
 Raising a threshold to land a change is how the gate stops meaning anything, and
 it is not accepted in review. (Tests are excluded from all five: a table-driven
 test is legitimately long and repetitive, and its branchiness is not a
@@ -320,6 +368,6 @@ the squashed base schema; every change since is a new numbered pair on top of it
 
 Issues: what you did, what you expected, what happened, plus terminal emulator,
 OS and SSH client. For a feature, say who it helps - a player or an operator -
-and which of the invariants in `docs/architecture.md` §12 it would touch.
+and which of the invariants in `docs/architecture.md` it would touch.
 
 Happy coding.
