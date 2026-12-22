@@ -386,13 +386,13 @@
 
   function complete(term: Terminal, e: KeyboardEvent) {
     const partial = term.input.value.trim().toLowerCase();
-    const leavesTheTerminal = !partial || e.shiftKey;
-    if (leavesTheTerminal) return;
-    e.preventDefault();
+    if (!partial || e.shiftKey) return;
     const match = documentedCommandNames().find((name) =>
       name.startsWith(partial),
     );
-    if (match) setInput(term, match);
+    if (!match || match === term.input.value) return;
+    e.preventDefault();
+    setInput(term, match);
   }
 
   function recall(term: Terminal, e: KeyboardEvent) {
