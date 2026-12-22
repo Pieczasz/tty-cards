@@ -143,18 +143,3 @@ func benchParallelTable(b *testing.B, n int) (*game.Engine, *model) {
 	}
 	return engine, m
 }
-
-//nolint:paralleltest // reports a measurement, kept off shared timing
-func TestCapacity_TableRenderRate(t *testing.T) {
-	const seats = 6
-	const window = 6.0
-
-	onTurn := 1000.0 / 100.0
-	watching := 1.0
-	gated := onTurn + float64(seats-1)*watching
-	ungated := float64(seats) * onTurn
-
-	t.Logf("MEASUREMENT %d-seat table during the last %.0fs of a turn: %.0f renders/s gated, %.0f ungated (%.1fx)",
-		seats, window, gated, ungated, ungated/gated)
-	t.Logf("MEASUREMENT at ~1ms a frame that is %.0fms of CPU per second, down from %.0fms", gated, ungated)
-}

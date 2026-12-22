@@ -36,7 +36,7 @@ func (m *model) View() tea.View {
 		return tea.NewView(m.renderScoreboard())
 	}
 	if m.Base.Phase != game.Playing {
-		return tea.NewView(gameview.RenderWaitingScreen(m.Global, m.Base.Phase, m.Base.WinnerName))
+		return tea.NewView(gameview.RenderWaitingScreen(m.Global))
 	}
 
 	minimalSeat := gameview.IsCompact(m.Global.Width, m.Global.Height)

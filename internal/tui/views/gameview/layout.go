@@ -305,12 +305,8 @@ func tickInterval(remaining time.Duration, onTurn bool) time.Duration {
 	}
 }
 
-func RenderWaitingScreen(g router.GlobalContext, phase game.Phase, winner string) string {
-	switch {
-	case phase != game.Finished:
-		return renderGameNotice(g, waitingTitle, "Waiting for the game to start...", LeaveHint)
-	}
-	return RenderHandOver(g, HandOver{Title: MatchOverTitle(winner), Hints: LobbyHints})
+func RenderWaitingScreen(g router.GlobalContext) string {
+	return renderGameNotice(g, waitingTitle, "Waiting for the game to start...", LeaveHint)
 }
 
 const (
