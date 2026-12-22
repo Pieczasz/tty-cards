@@ -91,6 +91,7 @@ func newServer(deps Deps, reg *sessionRegistry) (*Server, error) {
 		return nil, fmt.Errorf("create wish server: %w", err)
 	}
 	server.HandshakeTimeout = handshakeTimeout
+	server.ServerConfigCallback = cheapKeyExchanges
 	server.ConnCallback = closeSessionless(reg.sessionless)
 	server.ChannelHandlers = map[string]ssh.ChannelHandler{
 		"session": limitSessionChannels(ssh.DefaultSessionHandler),

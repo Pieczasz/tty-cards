@@ -1,0 +1,315 @@
+package ssh
+
+import (
+	"bytes"
+	"io"
+	"log/slog"
+	"net"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/Pieczasz/tty-cards/internal/db"
+	"github.com/Pieczasz/tty-cards/internal/testutil"
+
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	gossh "golang.org/x/crypto/ssh"
+)
+
+type floodingConn struct {
+	net.Conn
+	left   int
+	closed chan struct{}
+}
+
+func (c *floodingConn) Read(p []byte) (int, error) {
+	if c.left == 0 {
+		return 0, io.EOF
+	}
+	n := min(len(p), c.left)
+	c.left -= n
+	return n, nil
+}
+
+func (*floodingConn) RemoteAddr() net.Addr { return stubAddr{"192.0.2.1:2222"} }
+
+func (c *floodingConn) Close() error {
+	close(c.closed)
+	return nil
+}
+
+func TestCloseSessionless_SlowsAConnectionThatFloods(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		sent int
+		want time.Duration
+	}{
+		"a burst passes at once":         {sent: wireBurstBytes, want: 0},
+		"a flood drops to the byte rate": {sent: wireBurstBytes + 10*wireBytesPerSecond, want: 10 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				raw := &floodingConn{left: tt.sent, closed: make(chan struct{})}
+				conn := closeSessionless(time.Hour)(newStubSSHContext(raw.RemoteAddr()), raw)
+				started := time.Now()
+
+				got, err := io.Copy(io.Discard, struct{ io.Reader }{conn})
+
+				require.NoError(t, err)
+				assert.Equal(t, int64(tt.sent), got, "a slowed connection lost bytes")
+				assert.InDelta(t, tt.want, time.Since(started), float64(time.Millisecond))
+			})
+		})
+	}
+}
+
+func TestThrottledConn_NoReadSleepsLongPastAClose(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		conn := throttleReads(&floodingConn{left: 1 << 30})
+		_, err := io.CopyN(io.Discard, conn, wireBurstBytes)
+		require.NoError(t, err)
+		started := time.Now()
+
+		_, err = conn.Read(make([]byte, 1<<20))
+
+		require.NoError(t, err)
+		assert.LessOrEqual(t, time.Since(started), 200*time.Millisecond)
+	})
+}
+
+func TestNewServer_OffersOnlyCheapKeyExchanges(t *testing.T) {
+	t.Parallel()
+	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(110), Username: "exchanger"})
+
+	for exchange, served := range map[string]bool{
+		gossh.KeyExchangeMLKEM768X25519:   true,
+		gossh.KeyExchangeCurve25519:       true,
+		gossh.KeyExchangeECDHP256:         true,
+		gossh.KeyExchangeECDHP384:         false,
+		gossh.KeyExchangeECDHP521:         false,
+		gossh.KeyExchangeDH14SHA256:       false,
+		gossh.InsecureKeyExchangeDH14SHA1: false,
+		gossh.InsecureKeyExchangeDH1SHA1:  false,
+	} {
+		t.Run(exchange, func(t *testing.T) {
+			t.Parallel()
+			signer, err := gossh.NewSignerFromKey(testPrivateKey(t))
+			require.NoError(t, err)
+			client, err := gossh.Dial("tcp", addr, &gossh.ClientConfig{
+				KeyExchanges: []string{exchange}, User: "exchanger",
+				Auth: []gossh.AuthMethod{gossh.PublicKeys(signer)}, HostKeyCallback: gossh.InsecureIgnoreHostKey(),
+			})
+			if !served {
+				require.ErrorContains(t, err, "no common algorithm for key exchange")
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, client.Close())
+		})
+	}
+}
+
+type fakeChannel struct {
+	gossh.Channel
+	data, extended *io.PipeReader
+}
+
+func (c *fakeChannel) Read(p []byte) (int, error) { return c.data.Read(p) }
+func (c *fakeChannel) Stderr() io.ReadWriter {
+	return struct {
+		io.Reader
+		io.Writer
+	}{c.extended, io.Discard}
+}
+func (*fakeChannel) Close() error { return nil }
+
+type fakeNewChannel struct {
+	gossh.NewChannel
+	channel  *fakeChannel
+	requests chan *gossh.Request
+}
+
+func (c *fakeNewChannel) Accept() (gossh.Channel, <-chan *gossh.Request, error) {
+	return c.channel, c.requests, nil
+}
+
+type fakePeer struct {
+	data, extended *io.PipeWriter
+	requests       chan *gossh.Request
+}
+
+func (p *fakePeer) hangUp() {
+	close(p.requests)
+	_ = p.data.Close()
+	_ = p.extended.Close()
+}
+
+func acceptFake(t *testing.T, conn net.Conn) (gossh.Channel, *fakePeer) {
+	t.Helper()
+	ctx := newStubSSHContext(conn.RemoteAddr())
+	closeSessionless(time.Minute)(ctx, conn)
+	cs, _ := ctx.Value(ctxKeyConnSessions).(*connSessions)
+	peer := &fakePeer{requests: make(chan *gossh.Request)}
+	channel := &fakeChannel{}
+	channel.data, peer.data = io.Pipe()
+	channel.extended, peer.extended = io.Pipe()
+
+	ch, admitted, err := sessionChannel{
+		NewChannel: &fakeNewChannel{channel: channel, requests: peer.requests}, ctx: ctx, conn: cs,
+	}.Accept()
+	require.NoError(t, err)
+	go gossh.DiscardRequests(admitted)
+	return ch, peer
+}
+
+func TestSessionChannel_KeepsNothingTheSessionWillNotRead(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, peer := acceptFake(t, &floodingConn{closed: make(chan struct{})})
+		defer peer.hangUp()
+		var data, extended int
+		go func() { extended, _ = peer.extended.Write(make([]byte, 1<<20)) }()
+		go func() { data, _ = peer.data.Write(make([]byte, 1<<20)) }()
+
+		synctest.Wait()
+		assert.Equal(t, 1<<20, extended, "extended data, which no session reads, was left queued")
+		assert.Zero(t, data, "input was taken from a session that may still read it")
+
+		require.NoError(t, ch.Close())
+		synctest.Wait()
+		assert.Equal(t, 1<<20, data, "input to a channel the server closed was left queued")
+	})
+}
+
+func TestSessionChannel_AnUnconfirmedCloseDoesNotHoldTheConnection(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		conn := &floodingConn{closed: make(chan struct{})}
+		ch, peer := acceptFake(t, conn)
+		defer peer.hangUp()
+		peer.requests <- &gossh.Request{Type: "shell"}
+		synctest.Wait()
+
+		time.Sleep(time.Hour)
+		select {
+		case <-conn.closed:
+			t.Fatal("a connection with a session running was closed")
+		default:
+		}
+		require.NoError(t, ch.Close())
+		ended := time.Now()
+		<-conn.closed
+
+		assert.Equal(t, time.Minute, time.Since(ended))
+	})
+}
+
+func TestNewServer_RefusesSignals(t *testing.T) {
+	t.Parallel()
+	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(111), Username: "signaller"})
+	s := newSession(t, dialInProcess(t, addr, "signaller"))
+
+	for _, stage := range []string{"before the shell", "with the shell running"} {
+		accepted, err := s.SendRequest("signal", true, gossh.Marshal(struct{ Name string }{"INT"}))
+		require.NoError(t, err)
+		assert.False(t, accepted, stage)
+		if stage == "before the shell" {
+			require.NoError(t, s.RequestPty("xterm", 40, 80, gossh.TerminalModes{}))
+			require.NoError(t, s.Shell())
+		}
+	}
+}
+
+func TestPacedReader_GathersADripIntoFewReads(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fromClient, client := io.Pipe()
+		paced := &pacedReader{r: fromClient}
+		started := time.Now()
+		go func() {
+			for range 100 {
+				_, _ = io.Copy(client, bytes.NewReader([]byte("a")))
+			}
+			_ = client.Close()
+		}()
+
+		buf := make([]byte, 16)
+		n, err := paced.Read(buf)
+		require.NoError(t, err)
+		assert.Equal(t, 1, n)
+		assert.Zero(t, time.Since(started), "the first key waited")
+		_, err = io.Copy(io.Discard, paced)
+
+		require.NoError(t, err)
+		assert.Equal(t, 100*inputReadEvery, time.Since(started))
+	})
+}
+
+func TestNewServer_PacesTheInputOfASession(t *testing.T) {
+	t.Parallel()
+	reg := newSessionRegistry(cellBudget, extraCellBudget)
+	addr, _ := startServerWithRegistry(t, stubUserRepo{user: &db.User{ID: testutil.UID(112), Username: "dripper"}}, reg)
+	openShell(t, dialInProcess(t, addr, "dripper"))
+
+	var running *sessionState
+	require.Eventually(t, func() bool {
+		reg.states.Range(func(_, v any) bool {
+			running, _ = v.(*sessionState)
+			return false
+		})
+		return running != nil && running.program.Load() != nil
+	}, 5*time.Second, 10*time.Millisecond)
+
+	assert.IsType(t, &pacedReader{}, running.input.r)
+}
+
+//nolint:paralleltest // swaps the process-wide logger
+func TestNewServer_LogsAPrintableClientVersion(t *testing.T) {
+	logs := captureLogs(t)
+	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(113), Username: "painter"})
+	signer, err := gossh.NewSignerFromKey(testPrivateKey(t))
+	require.NoError(t, err)
+	client, err := gossh.Dial("tcp", addr, &gossh.ClientConfig{
+		User: "painter", ClientVersion: "SSH-2.0-A\u009b31m\x7f\u202eB",
+		Auth: []gossh.AuthMethod{gossh.PublicKeys(signer)}, HostKeyCallback: gossh.InsecureIgnoreHostKey(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+	openShell(t, client)
+	require.Eventually(t, func() bool { return logs.levels("ssh session connected")[slog.LevelInfo] == 1 },
+		5*time.Second, 10*time.Millisecond)
+	require.NoError(t, client.Close())
+	require.Eventually(t, func() bool { return logs.levels("ssh session disconnected")[slog.LevelInfo] == 1 },
+		5*time.Second, 10*time.Millisecond)
+
+	for _, r := range logs.snapshot() {
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "client_version" {
+				assert.Equal(t, "SSH-2.0-A?31m??B", a.Value.String())
+			}
+			assert.False(t, strings.ContainsRune(a.Value.String(), '\u009b'), a.Key)
+			return true
+		})
+	}
+}
+
+func TestPacedReader_KeepsASequenceSplitAcrossPacketsWhole(t *testing.T) {
+	t.Parallel()
+	require.Less(t, inputReadEvery, uv.DefaultEscTimeout/2, "a read may come after the decoder gave up on a split sequence")
+	synctest.Test(t, func(t *testing.T) {
+		events := make(chan uv.Event, 10)
+
+		err := uv.NewTerminalReader(&pacedReader{r: &chunkedReader{data: []byte("\x1b[1;5A"), size: 1}}, "xterm-256color").
+			StreamEvents(t.Context(), events)
+
+		require.NoError(t, err)
+		require.Len(t, events, 1, "the decoder gave up on the sequence between two reads")
+		assert.Equal(t, uv.KeyPressEvent{Code: uv.KeyUp, Mod: uv.ModCtrl}, <-events)
+	})
+}
