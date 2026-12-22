@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/broadcaster"
-	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/elo"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/observability"
@@ -34,7 +33,6 @@ type Lobby struct {
 	activeEngine *game.Engine
 	playerSubs   map[string][]<-chan Event
 	createdAt    time.Time
-	startedAt    time.Time
 }
 
 type Event struct {
@@ -416,8 +414,7 @@ func (l *Lobby) startGameLocked(opts []game.EngineOption) (gameStart, error) {
 	if err != nil {
 		return gameStart{}, err
 	}
-	l.startedAt = time.Now()
-	start, err := l.watchLocked(engine, db.GameRef{Slug: l.game.Slug, Name: l.game.Name})
+	start, err := l.watchLocked(engine)
 	if err != nil {
 		engine.Close()
 		return gameStart{}, fmt.Errorf("watch game for lobby %s (%s): %w", l.code, l.game.Slug, err)
@@ -443,9 +440,7 @@ func (l *Lobby) newStartedEngineLocked(opts []game.EngineOption) (*game.Engine, 
 
 func (l *Lobby) recordGameStartLocked() {
 	observability.GameStarted(context.Background(), l.game.Slug, l.options.isRanked)
-	if !l.createdAt.IsZero() {
-		observability.LobbyStarted(context.Background(), l.game.Slug, time.Since(l.createdAt))
-	}
+	observability.LobbyStarted(context.Background(), l.game.Slug, time.Since(l.createdAt))
 }
 
 func (l *Lobby) releaseFinishedGameLocked() *game.Engine {
