@@ -1,45 +1,59 @@
 ---
 title: "Where the frames went"
-description: "Profiling the tty.cards render path: thousands of allocations to draw a poker table, what pprof said about them, and the one optimisation that got thrown away."
+description: "Profiling the tty.cards render path: thousands of allocations to draw a poker table, what pprof said about them, and the cache that turned out to be a security problem."
 date: 2026-08-08
 draft: false
 ---
 
-Nobody complained about speed. The question was how many players fit on one VPS, and that
-needs a number for what a drawn frame costs.
+Nobody complained about speed. The question was how many players fit on one VPS, and
+that needs a number for what a drawn frame costs.
 
-A frame is one `View()` call - the string a terminal gets after a keypress. The first
-pass, benchmarked against a real model with a real engine behind it, looked like this:
+A frame is one `View()` call: the string a terminal gets after a keypress or a table
+event. Go can count what one costs. The benchmark uses a real view on a real engine, at
+120x40:
 
+```go
+// internal/tui/views/gameview/poker/bench_test.go
+func BenchmarkPokerView_Render(b *testing.B) {
+	for _, seats := range []int{2, 6, 9} {
+		b.Run(fmt.Sprintf("seats=%d", seats), func(b *testing.B) {
+			m := benchTable(b, seats)
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = m.View()
+			}
+		})
+	}
+}
 ```
-BenchmarkPokerView_Render/seats=6      1,036 µs/op   4,151 allocs/op
-BenchmarkCrazyEightView_Render/seats=4 1,298 µs/op   4,310 allocs/op
-```
 
-The microseconds are fine. Four thousand allocations per keypress is the number to look at.
+Benchmark `View()`, not the helpers under it. A helper can get faster without the frame
+noticing.
+
+I give allocations here, not microseconds. They barely move between runs, even on a
+busy laptop, and they are what the garbage collector has to clean up. The "before" numbers come from
+commit `3c778ed`, the last one before this work, run with the same kind of benchmark.
+There, a six-seat poker table cost 5,000 to 5,300 allocations per frame.
 
 ## Profiling
 
 ```sh
 go test -run='^$' -bench=BenchmarkPokerView_Render -memprofile=mem.out \
   ./internal/tui/views/gameview/poker/
-go tool pprof -sample_index=alloc_objects -top mem.out
+go tool pprof -sample_index=alloc_objects -top -cum mem.out
 ```
 
-`alloc_objects` counts allocations instead of weighing them, which reorders the list
-completely - the top entry by bytes was a buffer allocated once, the top by count was a
-function returning a one-space string a few thousand times. `-peek` on a suspicious leaf
-prints its callers with their share, which separates "slow" from "called by everyone".
+`alloc_objects` counts allocations instead of weighing them in bytes, which can reorder
+the list completely. When one leaf looks suspicious, `-peek` with its name prints the
+callers and their share. That separates "slow" from "called by everyone".
 
-## Half the frame was whitespace
+## 40% of the frame was whitespace
 
-48.6% of a frame's allocations were lipgloss generating blank space. `PlaceHorizontal`
-builds padding one rune at a time through a style renderer that supports a styled fill and
-a custom rune - neither of which we use. Every framed screen calls it three times, and
-every card and seat inside calls it again.
+About 40% of that frame's allocations were lipgloss producing blank space.
+`PlaceHorizontal` builds its padding one rune at a time, and measures each rune, because
+it supports a custom fill. Every fill here is a space.
 
-Replacement is the same function without those, padding served from one preallocated run
-(`internal/tui/styles/pad.go`):
+The replacement slices its padding out of one string made at startup:
 
 ```go
 // internal/tui/styles/pad.go
@@ -58,72 +72,62 @@ func spaces(n int) string {
 }
 ```
 
-In isolation: 82,255 ns -> 4,199 ns, 1,239 allocs -> 2.
+Slicing a string does not allocate. Centring a 12-line block went from 1,239
+allocations to 2 (`BenchmarkPadCenter` runs both).
 
-It is held to lipgloss's output by a `rapid` property test over random content, widths,
-heights and all nine positions (`internal/tui/styles/pad_test.go`) - which caught the
-first version being wrong. lipgloss special-cases `Left` and `Right` in the opposite
-direction to its own centre formula, so unifying them mirrored the layout.
+If you replace a library function, test against the library. A `rapid` property test
+compares this one with lipgloss on random content, widths, heights and all nine
+positions (`internal/tui/styles/pad_test.go`). There is a trap to catch: lipgloss
+handles `Left` and `Right` as special cases that run opposite to its own centre formula,
+so one tidy formula for all three mirrors the layout.
 
 ## Cards are pure functions
 
-A rendered card depends on rank, suit, selected, and dark palette. A few hundred strings
-for the life of the process (`internal/tui/components/card.go`):
+A rendered card depends on five small values, so it is rendered once per combination
+and kept for the life of the process:
 
 ```go
 // internal/tui/components/card.go
 type cardKey struct {
+	pack     Pack
 	rank     deck.Rank
 	suit     deck.Suit
 	selected bool
 	dark     bool
 }
 
-var cardCache sync.Map // cardKey -> string
+var cardCache sync.Map
 ```
 
-The palette collapses to one bool because every colour in a `Theme` is a function of
-`Dark` - `TestRenderCard_CacheKeyCoversTheWholePalette` fails if anyone adds one that
-isn't. Same for the columns of an overlapping fan, which mattered more: every row of
-every card was re-emitting its own colour escape sequence each frame.
+A whole palette fits in one bool because `NewTheme(isDark)` picks every colour from a
+light and dark pair. The key has a fixed, small set of values, so the map has a ceiling
+and needs no eviction. The columns of an overlapping hand are cached the same way
+(`internal/tui/components/fan.go`).
 
-That pass took poker from 4,151 allocs down toward a thousand, and Crazy Eights with it.
+## The menus were worse
 
-## The unbenchmarked views were worse
+The home screen had no benchmark. It cost about 18,450 allocations, three and a half
+times the poker table. 83% of them were `go-figure`, which draws the big banners and
+parses the whole figlet font again on every call.
 
-The menus had no benchmarks, on the assumption they were trivial. First measurements:
-
-| view | allocs/frame |
-| --- | --- |
-| Home | 17,588 |
-| Profile | 12,411 |
-| Leaderboard | 12,003 |
-| Poker, 6 seats *(mid-pass)* | ~930 |
-
-`go-figure` draws the banner at the top of every screen and re-parsed the whole figlet
-font on every call - most of a menu frame. Fixed titles now go through
-`styles.RenderFigureASCII`, which memoises per `(text, font)`
-(`internal/tui/styles/common.go`).
+Titles now go through `styles.RenderFigureASCII`, which remembers each banner by text
+and font (`internal/tui/styles/common.go`).
 
 ## The cache that was a vulnerability
 
-The home screen used to banner the player's own username through that shared cache, and
-anyone with an SSH key can register one. So the cache was keyed on attacker-supplied
-data, one multi-line string per key, unbounded.
+The first version of that cache had a hole. The home screen also drew the player's own
+name as a banner, through the same shared cache. Anyone with an SSH key can register a
+name, so strangers were choosing the cache keys.
 
-The shared cache is now only for fixed strings in the source. Player-chosen text uses
-`RenderFigureUncached`, and the home view keeps a per-session memo
-(`internal/tui/views/home/home.go`):
+I had capped it at 512 entries, so it could not eat the memory. The cap was the
+weak spot instead: fill it with 512 names, and any title not cached yet would parse the
+font again on every frame, for everyone.
+
+The rule now is that the shared cache takes only text written in the source. A name goes
+through `RenderFigureUncached`, and each session remembers just its own:
 
 ```go
 // internal/tui/views/home/home.go
-title := styles.RenderFigureASCII("tty cards", width, styles.TitleHeightBudget(g.Height))
-// ...
-theme.Welcome.Render(styles.RenderFigureASCII("Welcome", width, each)),
-theme.Accented.Render(m.nameBannerFor(name, width, each)),
-
-// nameBannerFor renders outside the shared banner cache: a player chooses their
-// name, and a cache keyed on it would let any account mint entries.
 func (m *model) nameBannerFor(name string, width, height int) string {
 	key := nameBannerKey{name: name, width: width, height: height}
 	if key != m.nameKey || m.nameBanner == "" {
@@ -133,77 +137,95 @@ func (m *model) nameBannerFor(name string, width, height int) string {
 }
 ```
 
-A second cache went entirely. Caching the wrapped header and footer was worth ~17%, but
-its keys were whole rendered banners, username included, and nothing forced headers to
-stay static. 17% on a keypress-driven render is not worth leaving that for the next
-person.
+Before you add a cache, ask who picks the key. If the answer is a user, keep it in that
+user's session.
 
-## One optimisation was fake
+The same library had a second surprise. In strict mode, `go-figure` calls `log.Fatal` on
+any character outside printable ASCII. In a command-line tool that is an error message.
+In a server it ends the process and every game in it. Usernames here are ASCII only, so
+they could not trigger it, but the banners now use the non-strict mode, which draws a
+`?` instead.
 
-Walking lines with a callback instead of `strings.Split` went from two allocations to one.
-At frame level it was neutral to slightly worse: the closure escapes to the heap and it
-scans the string twice. Reverted.
+## 137 KiB per player, upstream
 
-Which is why the benchmarks call `View()` and not the helpers.
+Allocations per frame were half of the capacity question. The other half was what one
+SSH session keeps on the heap. That profile pointed past my code, into
+[charmbracelet/ultraviolet](https://github.com/charmbracelet/ultraviolet), the terminal
+layer under Bubble Tea v2.
 
-## The bug was not in our code
+Every `NewTerminalReader` builds its own table of key sequences and keeps it. Nothing
+writes to the table afterwards, and with terminfo off it is identical every time. An SSH
+server runs one Bubble Tea program per connection, so it holds one copy per player.
 
-Frame allocs were only half the capacity question. The other half was what one SSH
-session retained on the heap. Profiling that pointed past the app into
-[charmbracelet/ultraviolet](https://github.com/charmbracelet/ultraviolet) - the
-terminal layer under Bubble Tea v2 and Lip Gloss v2.
+I measured it again in December 2026, on the version tty.cards uses with Bubble Tea
+2.4.1: still 137 KiB per reader. That is roughly 140 MB at 1,000 players. I can't fix it
+from my side, because the table is an unexported field filled in by the constructor.
 
-Every `NewTerminalReader` built its own key lookup table and kept it for the reader's
-life. Readers never write to it, and with terminfo off the table depends only on the
-legacy flags, so a wish/SSH server with one Bubble Tea program per connection was
-keeping an identical ~137 KiB table per connected user:
+I filed it with a patch that shares one table
+([issue #197](https://github.com/charmbracelet/ultraviolet/issues/197),
+[PR #199](https://github.com/charmbracelet/ultraviolet/pull/199)). The patch leaves out
+the terminfo case on purpose: there the table depends on `TERM`, and on SSH the client
+picks `TERM`. It is the same cache key problem as the banners.
 
-| per `NewTerminalReader` | today | shared |
+Next to it was a plain bug. `Legacy`, `UseTerminfo` and the logger are copied inside the
+constructor, so setting them afterwards never reaches the part that decodes keys
+([issue #196](https://github.com/charmbracelet/ultraviolet/issues/196),
+[PR #198](https://github.com/charmbracelet/ultraviolet/pull/198)). As of December 2026,
+all four are still open.
+
+## Then some of it came back
+
+Allocations per frame at 120x40, measured on `3c778ed` and again in December 2026:
+
+| frame | before | now |
 | --- | --- | --- |
-| retained heap | 136.7 KiB | 0.9 KiB |
-| build time | 135 µs | ~100 ns |
-| allocated | 300 KB / 1,262 allocs | 384 B / 3 allocs |
+| Poker, 6 seats | 5,000 - 5,300 | 595 - 620 |
+| Crazy Eights, 4 seats | 5,200 - 5,260 | 545 - 565 |
+| Home screen | 18,450 | 170 - 185 |
 
-At 1,000 sessions that was 137 MB - about 12% of the live heap, and the largest item
-after the cell buffers. A 120×40 session dropped from 1.30 to 1.17 MiB with the table
-shared. There is no downstream workaround: the table is unexported and built inside
-the constructor.
+The poker row was not a straight line. At the end of October that frame cost 660
+allocations. In December I redesigned the table to draw the opponents as full cards when
+there is room, and my first version found out whether there was room by drawing the whole
+table and measuring it. At 120x40 with six seats it does not fit, so every frame drew the
+table twice and threw the first one away. The frame was back up to about 1,340
+allocations, and about 740 of them were for the picture nobody saw.
 
-Filed upstream, with a PR that caches one table per legacy-flag set (and deliberately
-does not cache the terminfo path, because `TERM` is client-chosen on SSH):
+It looked right on screen. Running the August benchmark again is what showed the cost.
 
-- issue: [ultraviolet#197](https://github.com/charmbracelet/ultraviolet/issues/197)
-- PR: [ultraviolet#199](https://github.com/charmbracelet/ultraviolet/pull/199)
+The fix is to ask a cheaper question first. The board and the player's own hand are
+drawn once and shared by both attempts, and the opponents are only drawn as full cards
+if there are enough rows for them:
 
-The same pass found a correctness bug next to it: `Legacy`, `UseTerminfo` and
-`SetLogger` set after `NewTerminalReader` were silently ignored, because the
-constructor copies them into the scanner before the caller can set them. Bubble Tea
-never sets those fields, so most apps never notice; direct `TerminalReader` users do.
+```go
+// internal/tui/views/gameview/poker/layout.go
+func (m *model) fittingParts() tableParts {
+	zones := m.seatZones()
+	if !gameview.IsCompact(m.Global.Width, m.Global.Height) {
+		table := m.renderBoardAndHero(artBoardAndHero)
+		for _, l := range []layout{allArt, artBoardAndHero} {
+			if l.artOpponents && !m.hasRowsForArtSeats(zones, table) {
+				continue
+			}
+			if p := m.withOpponents(table, zones, l); m.fits(p) {
+				return p
+			}
+		}
+	}
+	return m.withOpponents(m.renderBoardAndHero(allCompact), zones, allCompact)
+}
 
-- issue: [ultraviolet#196](https://github.com/charmbracelet/ultraviolet/issues/196)
-- PR: [ultraviolet#198](https://github.com/charmbracelet/ultraviolet/pull/198)
+// Drawing card art only to find it does not fit is most of the cost of a frame.
+func (m *model) hasRowsForArtSeats(zones gameview.TableZones[seat], table tableParts) bool {
+	artSeatRows := lg.Height(components.FaceDownCard(m.Global.Palette())) + seatTextRows
+	sides := max(len(zones.Left), len(zones.Right)) * artSeatRows
+	rows := max(lg.Height(table.center), sides) + lg.Height(table.hero)
+	if len(zones.Top) > 0 {
+		rows += artSeatRows + 1
+	}
+	return rows <= m.Global.Height
+}
+```
 
-Both were opened first against bubbletea
-([#1824](https://github.com/charmbracelet/bubbletea/issues/1824),
-[#1823](https://github.com/charmbracelet/bubbletea/issues/1823)) and refiled on
-ultraviolet, which owns the reader. They are still open upstream as of writing.
-
-## Allocations are the ceiling
-
-Allocation rate decides whether more cores become more players. On the parallel
-benchmark, `GOGC=100` turned more cores into a weak win; GC was the ceiling, not CPU.
-`GOGC=400` turned the same jump into a real one - compose documents ~62% more frames a
-second on 6 cores. `compose.yaml` sets `GOGC=400` with `GOMEMLIMIT=2560MiB` as the
-backstop against that relaxed collector.
-
-Re-measured on the same benches today:
-
-| | first pass | now |
-| --- | --- | --- |
-| Poker frame, 6 seats | 1,036 µs / 4,151 allocs | **~374 µs / ~660 allocs** |
-| Crazy Eights frame, 4 seats | 1,298 µs / 4,310 allocs | **~911 µs / ~618 allocs** |
-| Home screen | 1,353 µs / 17,588 allocs | **~361 µs / ~168 allocs** |
-
-What is left is mostly lipgloss composing the 120×40 border and wrapping text. No
-shortcut there, and it only runs on keypress - a browsing player is cheap against a
-table that redraws on every event.
+It is a few heights and some arithmetic. `fits` still has the final say,
+because the check counts rows and not columns. If you decide on a layout by rendering
+it, count how many you throw away.
