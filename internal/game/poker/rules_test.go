@@ -46,10 +46,19 @@ func TestRules_Metadata(t *testing.T) {
 func TestRules_ValidateAction(t *testing.T) {
 	t.Parallel()
 
-	t.Run("fold is always valid", func(t *testing.T) {
+	t.Run("fold valid when facing a bet", func(t *testing.T) {
 		t.Parallel()
 		state := createTestState()
+		gametest.Extra[*State](t, state).CurrentBet = 100
 		assert.NoError(t, (&Rules{}).ValidateAction(state, ActionFold{}))
+	})
+
+	t.Run("fold invalid when nothing owed", func(t *testing.T) {
+		t.Parallel()
+		state := createTestState()
+		gametest.Extra[*State](t, state).CurrentBet = 0
+		err := (&Rules{}).ValidateAction(state, ActionFold{})
+		assert.ErrorContains(t, err, "checking is free")
 	})
 
 	t.Run("check valid when nothing owed", func(t *testing.T) {
