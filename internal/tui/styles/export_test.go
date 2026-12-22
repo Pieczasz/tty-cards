@@ -6,7 +6,6 @@ var (
 	PadHorizontal = padHorizontal
 	PadVertical   = padVertical
 	RenderBox     = renderBox
-	CentreWrapped = centreWrapped
 )
 
 func ResetFigureCacheForTest() {

@@ -43,15 +43,13 @@ func renderTopBand(g router.GlobalContext, top string) string {
 }
 
 func renderBottomBand(g router.GlobalContext, player string, hints []styles.Hint) string {
-	hintLine := lg.NewStyle().Width(g.Width).Align(lg.Center).Render(g.Palette().KeyBar(g.Width, hints...))
+	hintLine := styles.CentreWrapped(g.Width, g.Palette().KeyBar(g.Width, hints...))
 
 	var band string
 	if IsCompact(g.Width, g.Height) {
 		band = styles.JoinVertical(lg.Center, player, hintLine)
 	} else {
-		band = lg.NewStyle().MarginBottom(1).Render(
-			styles.JoinVertical(lg.Center, player, styles.MarginTop(1, hintLine)),
-		)
+		band = styles.MarginBottom(1, styles.JoinVertical(lg.Center, player, styles.MarginTop(1, hintLine)))
 	}
 	return styles.Clamp(g.Width, 0, band)
 }
