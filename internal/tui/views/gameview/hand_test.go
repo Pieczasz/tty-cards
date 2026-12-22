@@ -142,16 +142,14 @@ func TestRenderWaitingScreen_FitsTheTerminal(t *testing.T) {
 
 	for _, size := range tuitest.FitSizes {
 		for _, tc := range []struct {
-			name  string
-			phase game.Phase
-			want  string
+			name string
+			want string
 		}{
-			{name: "waiting", phase: game.Waiting, want: "Waiting for the game to start"},
-			{name: "finished", phase: game.Finished, want: "MATCH COMPLETE - alice wins"},
+			{name: "waiting", want: "Waiting for the game to start"},
 		} {
 			t.Run(fmt.Sprintf("%dx%d_%s", size.Width, size.Height, tc.name), func(t *testing.T) {
 				t.Parallel()
-				out := RenderWaitingScreen(testContext(size.Width, size.Height), tc.phase, "alice")
+				out := RenderWaitingScreen(testContext(size.Width, size.Height))
 
 				assert.Contains(t, out, tc.want)
 				assert.LessOrEqual(t, lg.Width(out), size.Width)
@@ -161,22 +159,11 @@ func TestRenderWaitingScreen_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-func TestRenderWaitingScreen_NamesNoWinnerItDoesNotHave(t *testing.T) {
-	t.Parallel()
-
-	out := tuitest.StripANSI(RenderWaitingScreen(testContext(80, 24), game.Finished, ""))
-	assert.Contains(t, out, "MATCH COMPLETE")
-	assert.NotContains(t, out, "wins")
-
-	out = tuitest.StripANSI(RenderWaitingScreen(testContext(80, 24), game.Finished, "alice"))
-	assert.Contains(t, out, "alice wins")
-}
-
 func TestRenderWaitingScreen_OffersOnlyTheWayOut(t *testing.T) {
 	t.Parallel()
 
-	for phase, way := range map[game.Phase]string{game.Waiting: "esc leave", game.Finished: "enter back to lobby"} {
-		out := tuitest.StripANSI(RenderWaitingScreen(testContext(120, 40), phase, "alice"))
+	for phase, way := range map[game.Phase]string{game.Waiting: "esc leave"} {
+		out := tuitest.StripANSI(RenderWaitingScreen(testContext(120, 40)))
 
 		assert.Contains(t, out, way)
 		for _, global := range []string{"new game", "join game", "profile", "leaderboard"} {
@@ -330,9 +317,7 @@ func TestGameNotices_AreTitledForWhatTheyShow(t *testing.T) {
 		for _, tc := range []struct {
 			name, out, want string
 		}{
-			{"game over", tuitest.StripANSI(RenderWaitingScreen(g, game.Finished, "alice")), MatchOverTitle("alice")},
-			{"a draw", tuitest.StripANSI(RenderWaitingScreen(g, game.Finished, "")), MatchOverTitle("")},
-			{"waiting", tuitest.StripANSI(RenderWaitingScreen(g, game.Waiting, "")), titleBanner(waitingTitle, size.Width, size.Height)},
+			{"waiting", tuitest.StripANSI(RenderWaitingScreen(g)), titleBanner(waitingTitle, size.Width, size.Height)},
 		} {
 			assert.Contains(t, tc.out, tc.want, "%s at %dx%d", tc.name, size.Width, size.Height)
 			assert.NotContains(t, tc.out, titleBanner(playingTitle, size.Width, size.Height),

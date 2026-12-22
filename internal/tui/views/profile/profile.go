@@ -142,9 +142,7 @@ func (m *model) applyLoaded(msg profileLoadedMsg) {
 	m.err = msg.err
 	m.historyErr = msg.historyErr
 	logFailure(m.global.RequestContext(), "loading user profile", msg.err)
-	if msg.historyErr != nil {
-		slog.ErrorContext(m.global.RequestContext(), "database error while loading match history", "error", msg.historyErr)
-	}
+	logFailure(m.global.RequestContext(), "loading match history", msg.historyErr)
 }
 
 func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
