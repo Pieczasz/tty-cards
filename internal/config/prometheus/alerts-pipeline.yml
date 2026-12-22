@@ -95,6 +95,19 @@ groups:
         annotations:
           summary: "Prometheus is deleting blocks to stay under its size cap"
 
+      # Let's Encrypt certificates last 90 days and certbot renews at 30, so under 14
+      # means two weeks of failed renewals. 0 is a certificate that was never issued,
+      # and an absent series a certbot that never ran.
+      - alert: CertificateExpiring
+        expr: >-
+          ttycards_certificate_expiry_timestamp_seconds - time() < 14 * 86400
+          or absent(ttycards_certificate_expiry_timestamp_seconds)
+        for: 2h
+        labels:
+          severity: page
+        annotations:
+          summary: "the apex certificate is missing or expires within 14 days (docker compose logs certbot)"
+
       - alert: AlertDeliveryFailing
         expr: sum by (integration) (increase(alertmanager_notifications_failed_total[15m])) > 0
         labels:

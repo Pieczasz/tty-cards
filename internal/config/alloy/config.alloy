@@ -82,6 +82,11 @@ otelcol.exporter.prometheus "default" {
 // counters would be this container's own interfaces, so they are off, like NFS.
 prometheus.exporter.unix "host" {
   disable_collectors = ["nfs", "nfsd", "netdev", "netclass", "netstat", "sockstat"]
+
+  // What certbot/renew.sh writes: when the apex certificate expires.
+  textfile {
+    directory = "/textfile"
+  }
 }
 
 prometheus.scrape "host" {
