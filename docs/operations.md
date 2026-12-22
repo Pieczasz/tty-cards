@@ -227,8 +227,9 @@ an SSH key.
     reconnect, check profile and leaderboard. The restore drill in step 13 needs the
     account this leaves.
 12. **External uptime check.** Every alert above comes from this host, so a dead
-    host is silent. Point an outside monitor at `https://<domain>/api/v1/stats` and
-    TCP port 22.
+    host is silent. Point an outside monitor at `https://<domain>/api/v1/leaderboard`
+    and TCP port 22. The leaderboard answers 503 within about 5 minutes of the database
+    going away, which no alert here covers; `/api/v1/stats` answers from memory.
 13. **Backups.** Set up an rclone `crypt` remote and the systemd timer with its
     failure alert ([Backups](#backups)). The policy says the off-site copy is in the EU:
     choose that region, or change the policy. Then prove the whole path once, reading
@@ -308,7 +309,9 @@ seen it refuses plain http to the apex for that many seconds.
 and the `ssh-keys` volume, the host key every returning player's `known_hosts`
 pins. It keeps the newest `BACKUP_KEEP` archives and, with `BACKUP_REMOTE` set,
 copies each one off the host through the pinned `rclone` image and keeps the same
-number there.
+number there. A bucket with versioning on keeps what the script deletes: turn that off or add
+a lifecycle rule that expires old versions, or deleted accounts outlive the 14 days the
+policy promises. On Backblaze B2 the script deletes for good by itself.
 
 | Variable | Default | |
 |---|---|---|

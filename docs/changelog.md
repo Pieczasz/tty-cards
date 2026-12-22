@@ -172,6 +172,9 @@ unnoticed for so long.
 
 ### Changed - sessions and security
 
+- **Two ways around the memory limits are closed.** A client that stopped reading
+  could open session channels without end, because the server waited to tell it no
+  before hanging up; and data sent after a client's end-of-input was kept.
 - **Terminal input is bounded per session**: about 60 messages a second (bursts to
   120) and one window resize per 100 ms. Typing and key repeat never come near it.
   Only ASCII input is read; nothing here takes anything else.
@@ -299,6 +302,12 @@ unnoticed for so long.
 
 ### Changed - configuration and metrics (operators)
 
+- **`restore.sh` builds the backend first**, so going back after a failed deploy no
+  longer starts the new version on the old schema, and swaps the databases in one
+  transaction: interrupted anywhere, there is always one whole live database.
+- **Old off-site backups are really deleted on Backblaze B2**, which only hid them.
+- **Point the outside monitor at `/api/v1/leaderboard`**: it fails when the database
+  is down, `/api/v1/stats` does not.
 - **`GoroutineGrowth` no longer fires on a healthy server.** A session runs 17 to 19
   goroutines and the alert allowed 12, so about 30 players set it off.
 - **One game's leaderboard reads only that game.** With few ranked players in it,
@@ -437,6 +446,9 @@ unnoticed for so long.
 
 ### Changed - terminal UI
 
+- Enlarging the terminal on a late leaderboard page no longer ends the session.
+- Watching a match to its end without a key press no longer counts as idling.
+- Poker's all-in and raise prompts close when the clock plays the hand for you.
 - **Drawing costs a quarter to a half of what it did.** 300 seated players need
   half the CPU, and a session flooding keys a quarter: screens are measured by a
   faster width function and built at most once per 50 ms frame, always ending on

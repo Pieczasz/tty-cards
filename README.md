@@ -148,7 +148,7 @@ observability services) is one compose file sized for a 12 GB / 6-core VPS,
 with about 8 GiB of memory limits in total.
 
 ```bash
-cp .env.example .env    # set DB_PASSWORD: openssl rand -hex 32
+cp .env.example .env    # set DB_PASSWORD and GRAFANA_ADMIN_PASSWORD, each: openssl rand -hex 32
 docker compose up -d --build
 ssh -p 22 you@localhost
 ```

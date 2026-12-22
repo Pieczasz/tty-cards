@@ -70,6 +70,7 @@ rclone() {
 remote=${BACKUP_REMOTE%/}
 rclone copyto "/backups/$name" "$remote/$name"
 echo "copied to $remote/$name"
+# Backblaze B2 only hides a deleted file unless told otherwise; other remotes ignore the flag.
 for old in $(rclone lsf --files-only --include 'tty-cards-*.tar' "$remote" | prune); do
-	rclone deletefile "$remote/$old"
+	rclone deletefile --b2-hard-delete "$remote/$old"
 done
