@@ -575,6 +575,31 @@ func TestSyncState_DropsTheAllInQuestionWhenTheTurnIsLost(t *testing.T) {
 	assert.Nil(t, m.pendingAllIn)
 }
 
+func TestSyncState_DropsAPromptThatBelongsToAnotherDecision(t *testing.T) {
+	t.Parallel()
+	for name, movedOn := range map[string]func(*model){
+		"another street": func(m *model) { m.street = "River" },
+		"another hand":   func(m *model) { m.handNumber-- },
+		"the hand ended": func(m *model) { m.handComplete = !m.handComplete },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, m := tableOnTurn(t, 3)
+			_, _ = m.Update(tuitest.Key("a"))
+			m.syncState()
+			require.NotNil(t, m.pendingAllIn, "a refresh within the decision must not close the prompt")
+
+			m.raising = true
+			movedOn(m)
+			m.syncState()
+
+			require.True(t, m.Base.MyTurn)
+			assert.Nil(t, m.pendingAllIn)
+			assert.False(t, m.raising)
+		})
+	}
+}
+
 func TestAllIn_EveryWayToShoveAsksTheSameQuestionFirst(t *testing.T) {
 	t.Parallel()
 
