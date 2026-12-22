@@ -29,6 +29,8 @@ const (
 	joinLiveUsers   = "JOIN users ON users.id = rankings.user_id AND users.deleted_at IS NULL"
 	joinLiveGames   = "JOIN games ON games.id = rankings.game_id AND games.deleted_at IS NULL"
 	byEloThenUserID = "rankings.elo desc, rankings.user_id"
+	// Through the join alone Postgres walks every game's ratings in Elo order until the page fills.
+	ofGameSlug = "rankings.game_id = (SELECT id FROM games WHERE slug = ? AND deleted_at IS NULL)"
 )
 
 func isUniqueViolation(err error) bool {
@@ -212,20 +214,21 @@ func (q *UserRepository) fetchBestPlayers(ctx context.Context, gameSlug string, 
 	ctx, span := tracer.Start(ctx, "db.BestPlayers", trace.WithAttributes(attribute.Int("limit", fetch)))
 	defer func() { recordSpanResult(span, err); span.End() }()
 
-	query := q.db.WithContext(ctx).Preload("User").Preload("Game").
-		Joins(joinLiveUsers).Joins(joinLiveGames).
-		Order(byEloThenUserID).
-		Limit(fetch)
-	if gameSlug != "" {
-		query = query.Where("games.slug = ?", gameSlug)
-	}
-
 	var rankings []db.Ranking
-	if err := query.Find(&rankings).Error; err != nil {
+	query := topRankings(q.db.WithContext(ctx), gameSlug, fetch)
+	if err := query.Preload("User").Preload("Game").Find(&rankings).Error; err != nil {
 		return nil, fmt.Errorf("query rankings: %w", err)
 	}
 	span.SetAttributes(attribute.Int("rows", len(rankings)))
 	return rankings, nil
+}
+
+func topRankings(tx *gorm.DB, gameSlug string, fetch int) *gorm.DB {
+	query := tx.Joins(joinLiveUsers).Joins(joinLiveGames).Order(byEloThenUserID).Limit(fetch)
+	if gameSlug != "" {
+		query = query.Where(ofGameSlug, gameSlug)
+	}
+	return query
 }
 
 func (q *UserRepository) storeBestPlayers(gameSlug string, gen uint64, rankings []db.Ranking) {
