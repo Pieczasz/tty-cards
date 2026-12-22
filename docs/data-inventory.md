@@ -15,7 +15,7 @@ published port. Schema is `internal/db/migrations/`.
 
 | Table.column | What it is | Why it exists |
 |---|---|---|
-| `users.username` | chosen names are 1-16 chars, `[A-Za-z0-9_]`, unique case-insensitively (`idx_users_username_lower`; the display case is kept), **publicly displayed** on the in-game leaderboard and on the website. After erasure it reads `deleted_` plus 32 hex digits of the UUID (`db.AnonymisedUsername`, 40 chars), pinned to that row's id by `username_valid` | identity |
+| `users.username` | chosen names are 2-16 chars (`db.ValidateUsername`; the table's own check allows 1), `[A-Za-z0-9_]`, unique case-insensitively (`idx_users_username_lower`; the display case is kept), **publicly displayed** on the in-game leaderboard and on the website. After erasure it reads `deleted_` plus 32 hex digits of the UUID (`db.AnonymisedUsername`, 40 chars), pinned to that row's id by `username_valid` | identity |
 | `users.id` | UUIDv7 primary key (`uuidv7()`); **this is also the `player_id` that appears in logs** (`internal/lobby/player.go`). Time-ordered, not a sequence. | joins |
 | `users.last_seen_at` | last connection timestamp | activity |
 | `users.created_at` / `updated_at` / `deleted_at` | account lifecycle; `deleted_at` is a GORM **soft** delete | lifecycle |
@@ -56,7 +56,7 @@ terminal mid-request does not roll it back.
 
 Two details a notice should state plainly: erasure is **not** reversible and does not
 remove the person from other players' match history, only their name from it; and the
-leaderboard cache is cleared wholesale on deletion, because its 5-minute TTL would
+leaderboard cache is cleared wholesale on deletion (and after every ranked write), because its 5-minute TTL would
 otherwise be five more minutes of an erased name on screen.
 
 A ranking is never re-created for an erased account. The erasure takes the same
@@ -125,7 +125,10 @@ Personal data in those logs today:
 - **Lobby codes** in `internal/lobby/finalize.go`, `manager.go` and `watch.go` - a live
   join code for a private room, which is a secret more than it is personal data.
 - **Not logged anywhere: the SSH fingerprint and the username.** `internal/ssh/auth.go`
-  logs neither, including on its failure paths.
+  logs neither, including on its failure paths. Postgres would: when two first logins
+  race, its unique violation quotes the value they collided on in a `DETAIL` line, so
+  `compose.yaml` runs it with `log_error_verbosity=terse`, which drops that line (CI
+  asserts it).
 
 nginx's access logs carry no address: `internal/config/nginx.conf` sets a
 `log_format privacy` that omits `$remote_addr` and the User-Agent (the compiled-in
@@ -142,7 +145,11 @@ proxy's lines to `redacted` before they reach Loki (`stage.replace`,
 Deliberately the shortest retention here, because Tempo used to hold the strongest
 link in the system: the `ssh.session` span carried the client address and the username
 together, so a trace joined an IP to an account to a session duration. **It no longer
-carries the address.** `startSession` (`internal/ssh/server.go`) sets only
+carries the address, but the two can still be joined:** the connect and disconnect lines
+in Loki carry `client_net` and the `trace_id` of that same span, and Grafana links one to
+the other. So for 48 hours an operator can read which network a username connected from.
+After that the same `trace_id` on lines with a `player_id` still ties a network to an
+account id for the logs' 14 days. `startSession` (`internal/ssh/server.go`) sets only
 `client_version` and the terminal size; `finishSession` adds `user` at the end. The
 comment in `startSession` states the reason.
 
@@ -181,7 +188,9 @@ series from it either. Alloy's host exporter adds machine metrics only.
 ### Docker's own log files
 
 `compose.yaml` caps every container at 3 × 10 MB of JSON (`x-logging`). That is a size
-bound, not a time bound; Loki's 14 days is the retention that counts.
+bound, not a time bound: a session costs the backend about 500 bytes there, so 30 MB is
+some 60,000 sessions, and on a quiet server the oldest lines, client networks included,
+outlive Loki's 14 days. The privacy policy says so.
 
 ## 4. The website
 
@@ -220,7 +229,7 @@ per-user endpoint, no writes, no auth.
 | Log read positions, metrics not yet written | Alloy `alloy-data` volume | until delivered; the WAL is truncated within hours | `compose.yaml` (`--storage.path`) |
 | Metrics | Prometheus | **30 days**, 8 GB cap | `compose.yaml` (`--storage.tsdb.retention.time=30d`) |
 | Container stdout on disk | Docker json-file | 3 × 10 MB, size-bound not time-bound | `compose.yaml` `x-logging` |
-| Backups: the whole database and the SSH host key (optional) | the host's `backups/`, and an off-host rclone remote when `BACKUP_REMOTE` is set | **the newest `BACKUP_KEEP` (14) archives**, in both places - a count, so the age depends on the schedule; written `0600` (`umask 077`), never in the image build context. An erased account survives in older archives until they age out | `scripts/backup.sh`, `.dockerignore` |
+| Backups: the whole database and the SSH host key (optional) | the host's `backups/`, and an off-host rclone remote when `BACKUP_REMOTE` is set | **the newest `BACKUP_KEEP` (14) archives**, in both places - a count, so the age depends on the schedule; written `0600` (`umask 077`), never in the image build context. An erased account survives in older archives until they age out; a restore erases it again only while the database it replaces can be read (`scripts/restore.sh`, `operations.md`) | `scripts/backup.sh`, `.dockerignore` |
 | Rate-limit counters | process memory | one window (1s SSH auth, 1 min refusal warning, 1h registration, 60s API) | `internal/ratelimit` |
 | Live session and table state | process memory | until disconnect / match end | - |
 
@@ -232,5 +241,5 @@ per-user endpoint, no writes, no auth.
    what was here before - but it is still one. (lobby / game)
 2. **Lobby codes at INFO** - `internal/lobby/finalize.go`, `manager.go`, `watch.go`. A live join code
    for a private room is a secret more than it is personal data. (lobby)
-3. **The username on the `ssh.session` span** for 48h. Nothing joins it to an address
-   any more, so this is the weakest of the three and may be worth keeping. (ssh)
+3. **The username on the `ssh.session` span** for 48h. The `trace_id` in the logs
+   joins it to a client network (§3, Traces). (ssh)

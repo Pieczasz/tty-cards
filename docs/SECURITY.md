@@ -118,11 +118,10 @@ assumes. Breaking one is how a safe deployment becomes an unsafe one.
 - **The only ports the stack publishes to the world are 22, 80 and 443**, all
   on nginx. Grafana is the single exception and is bound to `127.0.0.1:3000`; reach
   it with `ssh -L 3000:127.0.0.1:3000 <host>` and never bind it wider.
-- **Grafana has no login at all** - anonymous Admin, login form off. That is safe
-  only because the port is published on loopback and CI asserts it stays there:
-  reaching it means an SSH session on the host, which already owns everything.
-  Widening the binding without adding authentication is a vulnerability. It
-  answers only to `Host: localhost` (`GF_SERVER_ENFORCE_DOMAIN`), which is what
+- **Grafana needs a login** - `admin` with `GRAFANA_ADMIN_PASSWORD`, anonymous
+  access off (CI asserts both the loopback binding and that). Grafana 12 supports
+  anonymous access only at Viewer, so the old anonymous-Admin setup was on its way
+  out anyway. It answers only to `Host: localhost` (`GF_SERVER_ENFORCE_DOMAIN`), which is what
   stops a DNS-rebinding page in the operator's browser from reaching it through
   the tunnel; open it as `http://localhost:3000`.
 - **Set a strong, unique `DB_PASSWORD`.** Compose refuses to start without one,
@@ -152,10 +151,10 @@ assumes. Breaking one is how a safe deployment becomes an unsafe one.
 - **Keep the container restrictions.** Every service runs with
   `no-new-privileges`; the backend is `FROM scratch`, `read_only` and
   `cap_drop: [ALL]`; nginx keeps only the four capabilities its master process
-  needs, Alloy only `DAC_OVERRIDE` for its data directory, and the other sidecars
-  none, so none of them can spoof `db` on the default network with raw packets
-  (CI asserts `cap_drop: [ALL]` on every restarting service but `db` and the
-  one-shot `migrate`). Images are pinned by digest and CI actions by commit SHA,
+  needs, Postgres the five its entrypoint needs to step down from root, Alloy only
+  `DAC_OVERRIDE` for its data directory, and the other sidecars none, so none of
+  them can send raw packets as another service (CI asserts `cap_drop: [ALL]` on
+  every restarting service but the one-shot `migrate`). Images are pinned by digest and CI actions by commit SHA,
   with the CI token read-only and Dependabot moving the pins and the Go modules.
 - **Protect your backups, and keep one off the host.** `scripts/backup.sh` writes
   each archive `0600` and keeps the newest `BACKUP_KEEP` (14); `backups/` never
@@ -163,7 +162,10 @@ assumes. Breaking one is how a safe deployment becomes an unsafe one.
   included, **and the ssh host's private key**: whoever holds it can impersonate the
   server to every player. Send the off-host copy (`BACKUP_REMOTE`) to an rclone
   `crypt` remote, and run `scripts/restore-drill.sh` on a schedule - it proves an
-  archive restores without touching the live database.
+  archive restores without touching the live database. Both restore a dump logged in
+  as an ordinary role: one written by a compromised backend can carry code. What a
+  restore after a break-in still cannot give you back is in
+  [`operations.md`](operations.md), "What a restore cannot do".
 - **TLS on the apex.** nginx serves only TLS 1.2 and 1.3 with forward-secret AEAD
   ciphers and no session tickets, and sends HSTS (`max-age=300` to start; raise it
   once https has held). Plain http answers the ACME challenge and `/healthz` and
@@ -184,7 +186,7 @@ Alertmanager delivers every alert to Telegram. The bot token and chat id are fil
 on the host, outside the checkout so neither can be committed, and Alertmanager
 reads them only when it sends. Until they are in place it still runs and shows
 alerts at `alertmanager:9093`, logs each failed send, and Prometheus fires
-`AlertmanagerNotificationsFailing`. To set it up:
+`AlertDeliveryFailing`. To set it up:
 
 1. Message [@BotFather](https://t.me/BotFather), send `/newbot`, and keep the token
    it gives you.
@@ -222,5 +224,5 @@ land there and are deployed from there.
 - [`../web/src/legal/privacy.md`](../web/src/legal/privacy.md) - what is stored about a player and for how long
 - [`data-inventory.md`](data-inventory.md) - the same
   question answered per file, for auditors
-- [`architecture.md`](architecture.md) §2 - the layered limits and where each one
+- [`architecture.md`](architecture.md), "Topology" - the layered limits and where each one
   is enforced
