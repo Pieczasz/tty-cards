@@ -143,15 +143,15 @@ const (
 	spareFeedsWithLobbyWatcher = 8
 )
 
-func feedCapacity(seats int) int {
+func FeedCapacity(seats int) int {
 	return feedsPerSeatWithReconnect*seats + spareFeedsWithLobbyWatcher
 }
 ```
 
 One feed is the live seat. The second covers a reconnect that overlaps the old
 session's teardown. The spare eight hold the lobby's watcher, the goroutine that waits
-for the game to end so it can record the result, plus some headroom. Lobbies use the
-same formula, `2*MaxPlayers + 8`.
+for the game to end so it can record the result, plus some headroom. A lobby calls the
+same function with the most players its game allows.
 
 Get that number wrong and a real player is the one who gets refused, which is the
 worst thing to run out of.
