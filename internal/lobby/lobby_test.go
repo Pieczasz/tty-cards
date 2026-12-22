@@ -690,12 +690,12 @@ func TestLobby_FailedMatchWriteIsLoggedLoudly(t *testing.T) {
 	engine := game.NewEngine(&stubRules{}, []*game.Player{mockPlayer("p1", testutil.UID(1))})
 	t.Cleanup(engine.Close)
 
-	m.requestFinalize(l, engine, game.EndReasonWin, finalizeRequest{
+	m.settle(l, finishedGame{finalizeRequest{
 		lobbyCode: l.code,
 		game:      gameRef("Mock"),
 		isRanked:  true,
 		startedAt: time.Now(),
-	})
+	}, engine, game.EndReasonWin})
 
 	assert.Contains(t, logged.String(), "record finished match",
 		"a lost match result has to be shouted about")

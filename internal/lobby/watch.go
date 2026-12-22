@@ -51,7 +51,7 @@ func (m *Manager) watchGame(l *Lobby, start gameStart) {
 		case game.EventPlayerIdle:
 			observability.PlayerIdleRemoved(ctx, slug)
 		case game.EventGameEnded:
-			m.requestFinalize(l, engine, event.Reason, start.req)
+			m.settle(l, finishedGame{start.req, engine, event.Reason})
 			return
 		default:
 		}
@@ -59,15 +59,15 @@ func (m *Manager) watchGame(l *Lobby, start gameStart) {
 
 	// RemoveLobby can close the feed before a leave in flight ends the game on the closed engine.
 	if engine.IsFinished() {
-		m.requestFinalize(l, engine, engine.EndReason(), start.req)
+		m.settle(l, finishedGame{start.req, engine, engine.EndReason()})
 	}
 }
 
-func (m *Manager) requestFinalize(l *Lobby, engine *game.Engine, reason game.EndReason, req finalizeRequest) {
-	observability.GameFinished(m.appCtx, req.game.Slug, req.isRanked, reason.String(),
-		time.Since(req.startedAt))
+func (m *Manager) settle(l *Lobby, over finishedGame) {
+	observability.GameFinished(m.appCtx, over.game.Slug, over.isRanked, over.reason.String(),
+		time.Since(over.startedAt))
 	m.releaseFinishedGame(l)
-	m.finalizeFinishedGame(req, engine, reason)
+	m.finalize(over)
 }
 
 func (m *Manager) releaseFinishedGame(l *Lobby) {

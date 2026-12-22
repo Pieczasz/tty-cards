@@ -361,27 +361,23 @@ func TestDisconnectPlayer_GraceExpiryForfeitsTheSeat(t *testing.T) {
 	m, l, _, guest := startedGame(t)
 
 	m.DisconnectPlayer(t.Context(), guest)
-	m.expireLeaveGen(guest, 0)
+	m.expireHolds(m.heldSeats(l))
 
 	assert.False(t, l.HasPlayer(guest), "the expired seat is given up")
 	m.ResumePlayer(t.Context(), guest)
 	assert.Nil(t, m.FindLobbyByPlayer(guest), "nothing to resume after expiry")
 }
 
-func TestReleaseHeldSeats_StaleReleaseKeepsANewerHold(t *testing.T) {
+func TestExpireHolds_StaleReleaseKeepsANewerHold(t *testing.T) {
 	t.Parallel()
 
 	m, l, _, guest := startedGame(t)
 	m.DisconnectPlayer(t.Context(), guest)
-	var once sync.Once
-	m.heldSeatsCollected = func() {
-		once.Do(func() {
-			m.ResumePlayer(t.Context(), guest)
-			m.DisconnectPlayer(t.Context(), guest)
-		})
-	}
+	held := m.heldSeats(l)
+	m.ResumePlayer(t.Context(), guest)
+	m.DisconnectPlayer(t.Context(), guest)
 
-	m.releaseHeldSeats(l)
+	m.expireHolds(held)
 
 	assert.True(t, pendingGrace(m, guest.ID), "a stale release expired the newer hold")
 	assert.True(t, l.HasPlayer(guest), "a stale release forfeited the newer hold's seat")
@@ -709,13 +705,38 @@ func TestBeginShutdown_GivesUpSeatsHeldForAReconnect(t *testing.T) {
 	assert.Nil(t, m.FindLobbyByPlayer(guest))
 }
 
+func TestBeginShutdown_AdmitsNoGameOnceRatingHasStopped(t *testing.T) {
+	t.Parallel()
+	const starters, shutdowns = 8, 3000
+	for range shutdowns {
+		m := NewManager(t.Context(), nil, testGames)
+		var admitted atomic.Bool
+		var wg sync.WaitGroup
+		for range starters {
+			wg.Go(func() {
+				for ratingStopped := false; !ratingStopped; {
+					ratingStopped = m.shuttingDown.Load()
+					release, ok := m.watchers.Enter()
+					release()
+					if ok && ratingStopped {
+						admitted.Store(true)
+					}
+				}
+			})
+		}
+		m.BeginShutdown()
+		wg.Wait()
+		require.False(t, admitted.Load(), "a game started that would end unrated")
+	}
+}
+
 func TestStopNewGames_KeepsAHoldThatExpiresInTheDrainWindow(t *testing.T) {
 	t.Parallel()
 	m, l, _, guest := startedGame(t)
 
 	m.DisconnectPlayer(t.Context(), guest)
 	m.StopNewGames()
-	m.expireLeaveGen(guest, 0)
+	m.expireHolds(m.heldSeats(l))
 
 	assert.True(t, pendingGrace(m, guest.ID), "the hold expired inside the drain window")
 	assert.True(t, l.HasPlayer(guest), "the seat was forfeited while the match was still rated")
@@ -779,7 +800,7 @@ func TestFinalize_SilentDropsAreCountedAndLogged(t *testing.T) {
 			engine := game.NewEngine(tt.rules, tt.seats)
 			t.Cleanup(engine.Close)
 
-			m.finalizeFinishedGame(tt.req, engine, tt.reason)
+			m.finalize(finishedGame{tt.req, engine, tt.reason})
 
 			assert.True(t, logged.contains(tt.wantLog), "the drop was silent: %s", logged.String())
 			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -800,9 +821,9 @@ func TestFinalize_AbandonedRankedMatchIsRecordedWithoutElo(t *testing.T) {
 	engine := game.NewEngine(&stubRules{}, seats)
 	t.Cleanup(engine.Close)
 
-	m.finalizeFinishedGame(finalizeRequest{
+	m.finalize(finishedGame{finalizeRequest{
 		lobbyCode: "EEEEEEEE", game: gameRef("Mock"), isRanked: true, startedAt: time.Now(),
-	}, engine, game.EndReasonAbandoned)
+	}, engine, game.EndReasonAbandoned})
 
 	repo.AssertExpectations(t)
 	repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -832,9 +853,9 @@ func TestFinalize_CasualMatchKeepsSharedPlaces(t *testing.T) {
 	engine := game.NewEngine(&sharedPlaceRules{}, seats)
 	t.Cleanup(engine.Close)
 
-	m.finalizeFinishedGame(finalizeRequest{
+	m.finalize(finishedGame{finalizeRequest{
 		lobbyCode: "FFFFFFFF", game: gameRef("Mock"), startedAt: time.Now(),
-	}, engine, game.EndReasonWin)
+	}, engine, game.EndReasonWin})
 
 	repo.AssertExpectations(t)
 }
@@ -935,9 +956,9 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 			t.Cleanup(engine.Close)
 			engine.WithState(func(state *game.State) { state.LeftPlayers = []*game.Player{leaver} })
 
-			m.finalizeFinishedGame(finalizeRequest{
+			m.finalize(finishedGame{finalizeRequest{
 				lobbyCode: "CCCCCCCC", game: gameRef("Mock"), isRanked: tt.ranked, startedAt: time.Now(),
-			}, engine, game.EndReasonInterrupted)
+			}, engine, game.EndReasonInterrupted})
 
 			repo.AssertExpectations(t)
 			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -977,9 +998,9 @@ func TestFinalize_OrdinaryRankedFinishNamesItsLeavers(t *testing.T) {
 			t.Cleanup(engine.Close)
 			engine.WithState(func(state *game.State) { state.LeftPlayers = tt.left })
 
-			m.finalizeFinishedGame(finalizeRequest{
+			m.finalize(finishedGame{finalizeRequest{
 				lobbyCode: "CCCCCCCC", game: gameRef("Mock"), isRanked: true, startedAt: time.Now(),
-			}, engine, game.EndReasonForfeit)
+			}, engine, game.EndReasonForfeit})
 
 			repo.AssertExpectations(t)
 			repo.AssertNotCalled(t, "FinalizeInterruptedMatch",
@@ -1078,14 +1099,14 @@ func TestDisconnectPlayer_ForgetsTheWrittenRatingsOfASeatlessPlayer(t *testing.T
 	p := seated(3)
 	m.refreshRatings("mockgame", map[uuid.UUID]uint32{p.UserID: 1486})
 	m.mu.RLock()
-	require.NotEmpty(t, m.written, "the write was not kept for the seatless player")
+	require.NotEmpty(t, m.freshRatings, "the write was not kept for the seatless player")
 	m.mu.RUnlock()
 
 	m.DisconnectPlayer(t.Context(), p)
 
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	assert.Empty(t, m.written)
+	assert.Empty(t, m.freshRatings)
 }
 
 func TestRefreshRatings_DoesNotRaceReadersOfTheOldSeat(t *testing.T) {
