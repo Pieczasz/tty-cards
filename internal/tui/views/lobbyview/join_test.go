@@ -260,6 +260,28 @@ func TestJoin_ViewShowsTheColumns(t *testing.T) {
 	assert.Contains(t, rendered, ">", "the selection marker sits left of the table")
 }
 
+func TestJoin_OnlyTheMarkerHangsLeftOfTheText(t *testing.T) {
+	t.Parallel()
+	m := newManager(t)
+	openPublicTable(t, m, "poker", testutil.UID(1), "poker")
+	view := newJoinModel(t, m)
+
+	columnOf := func(text string) int {
+		for line := range strings.Lines(tuitest.StripANSI(view.renderContent(30))) {
+			if before, _, found := strings.Cut(line, text); found {
+				return lg.Width(before)
+			}
+		}
+		t.Fatalf("%q is not on the screen", text)
+		return 0
+	}
+
+	assert.Zero(t, columnOf(">Poker"))
+	for _, text := range []string{"g game:", "Game  ", "-----", "Poker", "1-1 of 1", "Have a private", "> 8-character"} {
+		assert.Equal(t, 1, columnOf(text), text)
+	}
+}
+
 func TestJoin_GlobalKeysSurviveTheCodePrompt(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
