@@ -74,6 +74,9 @@ unnoticed for so long.
 
 ### Changed - ratings and payouts
 
+- **A match that ends while Postgres restarts is no longer lost.** The write is
+  repeated until its 15-second deadline, and never once COMMIT was sent, so it
+  cannot be recorded twice.
 - **An eliminated poker player keeps the place they went out in**, whether they
   stay to watch or leave. Leaving used to drop them below everyone who stayed.
   Leaving with chips, or all-in with the hand still open, is a forfeit as before.
