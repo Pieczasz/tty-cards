@@ -22,6 +22,18 @@ else
 	set -- "$@" --register-unsafely-without-email
 fi
 
+# In seconds since the epoch, for the CertificateExpiring alert; 0 until one is issued.
+publish_expiry() {
+	expiry=0
+	if [ -s "$live/fullchain.pem" ]; then
+		end=$(openssl x509 -noout -enddate -dateopt iso_8601 -in "$live/fullchain.pem") || return
+		end=${end#notAfter=}
+		expiry=$(date -u -d "${end%Z}" +%s) || return
+	fi
+	echo "ttycards_certificate_expiry_timestamp_seconds $expiry" >/metrics/certificate.prom.new &&
+		mv /metrics/certificate.prom.new /metrics/certificate.prom
+}
+
 while :; do
 	# Twice a day, as Let's Encrypt asks. A failure (DNS not pointed here yet, port
 	# 80 closed) retries hourly: well inside the five failed validations per hour
@@ -38,5 +50,6 @@ while :; do
 		mv /tls/fullchain.pem.new /tls/fullchain.pem
 		echo "installed the certificate for $TTY_DOMAIN"
 	fi
+	publish_expiry || echo "could not publish the certificate's expiry" >&2
 	sleep "$pause"
 done
