@@ -890,6 +890,7 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 	seated := []*game.Player{mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2))}
 	leaver := mockPlayer("c", testutil.UID(3))
 	standings := []uuid.UUID{testutil.UID(1), testutil.UID(2), testutil.UID(3)}
+	unplaced := []int{db.Unplaced, db.Unplaced, db.Unplaced}
 
 	tests := []struct {
 		name     string
@@ -906,9 +907,9 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 			},
 		},
 		{
-			name: "casual: history only",
+			name: "casual: history only, and nobody is placed",
 			expect: func(r *MockMatchRepo) {
-				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), standings, mock.Anything).Return(nil).Once()
+				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), standings, unplaced).Return(nil).Once()
 			},
 		},
 		{
@@ -916,7 +917,7 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 			ranked:   true,
 			shutdown: true,
 			expect: func(r *MockMatchRepo) {
-				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), standings, mock.Anything).Return(nil).Once()
+				r.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), standings, unplaced).Return(nil).Once()
 			},
 		},
 	}
