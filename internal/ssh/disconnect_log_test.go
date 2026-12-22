@@ -41,9 +41,8 @@ func TestNewServer_ADisconnectIsNotLoggedAsAnError(t *testing.T) {
 	logs := captureLogs(t)
 	addr, tracker := startInProcessServer(t, &db.User{ID: testutil.UID(97), Username: "leaver"})
 	client := dialInProcess(t, addr, "leaver")
-	openShell(t, client)
+	shellRecording(t, client)
 	require.Eventually(t, func() bool { return tracker.Count() == 1 }, 3*time.Second, 10*time.Millisecond)
-	time.Sleep(200 * time.Millisecond)
 
 	require.NoError(t, client.Close())
 	require.Eventually(t, func() bool { return tracker.Count() == 0 }, 5*time.Second, 10*time.Millisecond)

@@ -22,9 +22,7 @@ var terminalRestore = []string{"\x1b[?1049l", "\x1b[?25h", "\x1b[?2004l", "\x1b[
 
 func shellRecording(t *testing.T, client *gossh.Client) (*gossh.Session, *lockedBuffer) {
 	t.Helper()
-	s, err := client.NewSession()
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = s.Close() })
+	s := newSession(t, client)
 	out := &lockedBuffer{}
 	s.Stdout, s.Stderr = out, out
 	require.NoError(t, s.RequestPty("xterm-256color", 24, 80, gossh.TerminalModes{}))

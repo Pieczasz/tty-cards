@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
@@ -222,4 +224,32 @@ func TestLoadOrRegisterUser_RefundsWhenRegisterCreatesNobody(t *testing.T) {
 
 	ok, _ := allowRegistration(t.Context(), budget, session)
 	assert.True(t, ok, "a failed register spent the only registration this network had")
+}
+
+//nolint:paralleltest // swaps the slog default
+func TestLoadOrRegisterUser_OnlyAClientThatLeftIsNotAnError(t *testing.T) {
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	late, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+
+	for _, tt := range []struct {
+		name string
+		ctx  context.Context
+		want slog.Level
+	}{
+		{name: "the client left", ctx: left, want: slog.LevelDebug},
+		{name: "the database was too slow", ctx: late, want: slog.LevelError},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			repo := new(MockUserRepository)
+			repo.On("LoadUserByFingerprint", mock.Anything, "fp").Return(nil, nil, tt.ctx.Err())
+
+			_, err := loadOrRegisterUser(tt.ctx, repo, "user", "fp", unbudgeted)
+
+			require.ErrorIs(t, err, errInternal)
+			assert.Equal(t, map[slog.Level]int{tt.want: 1}, logs.levels("database error while authenticating user"))
+		})
+	}
 }

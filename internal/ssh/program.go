@@ -136,6 +136,12 @@ func (reg *sessionRegistry) reportProgramExit(s ssh.Session, err error) {
 		}
 		ctx = st.traceCtx
 	}
+	// A command panics on bubbletea's own goroutine, where reportingModel cannot see it.
+	if errors.Is(err, tea.ErrProgramPanic) {
+		reg.recordSessionPanic(s, err)
+		notifySessionPanic(s)
+		return
+	}
 	if clientGone(s, err) {
 		slog.DebugContext(ctx, "session output failed, its client is gone", "error", err)
 		return
