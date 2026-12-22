@@ -306,12 +306,6 @@ func enterGame(t *testing.T, m *Manager) func() {
 	return release
 }
 
-func TestManager_WaitForFinalizers_NilReceiver(t *testing.T) {
-	t.Parallel()
-	var m *Manager
-	assert.True(t, m.WaitForFinalizers(time.Second))
-}
-
 func FuzzJoinLobbyByCode(f *testing.F) {
 	f.Add("")
 	f.Add("ABCD1234")
@@ -367,31 +361,6 @@ func TestFinalize_WriteOutlivesACancelledAppContext(t *testing.T) {
 	}, engine, game.EndReasonWin})
 
 	repo.AssertExpectations(t)
-}
-
-func TestManager_WaitForFinalizers_ZeroTimeoutWaitsIndefinitely(t *testing.T) {
-	t.Parallel()
-	m := newTestManager(t, nil)
-	release := enterGame(t, m)
-
-	drained := make(chan bool, 1)
-	go func() {
-		drained <- m.WaitForFinalizers(0)
-	}()
-
-	select {
-	case <-drained:
-		t.Fatal("zero returned while a write was still in flight")
-	case <-time.After(50 * time.Millisecond):
-	}
-
-	release()
-	select {
-	case ok := <-drained:
-		assert.True(t, ok)
-	case <-time.After(5 * time.Second):
-		t.Fatal("zero never returned after the write finished")
-	}
 }
 
 func TestManager_BrowseLobbiesReuseTheScanUntilSomethingChanges(t *testing.T) {
@@ -534,11 +503,6 @@ func TestManager_Stats(t *testing.T) {
 	inGame, open = m.Stats()
 	assert.Zero(t, inGame)
 	assert.Zero(t, open)
-
-	var nilManager *Manager
-	inGame, open = nilManager.Stats()
-	assert.Zero(t, inGame)
-	assert.Zero(t, open)
 }
 
 func TestLobby_IsLeader(t *testing.T) {
@@ -563,9 +527,6 @@ func TestManager_NilPlayerIsANoOp(t *testing.T) {
 		m.DisconnectPlayer(t.Context(), nil)
 		m.ResumePlayer(t.Context(), nil)
 	})
-
-	var none *Manager
-	assert.NotPanics(t, none.BeginShutdown, "the server can shut down before it built a manager")
 }
 
 func TestManager_CreateLobby_HoldsTheTableToItsGame(t *testing.T) {

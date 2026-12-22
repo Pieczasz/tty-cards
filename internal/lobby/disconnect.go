@@ -114,8 +114,8 @@ const (
 )
 
 func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
-	held := m.holdLocks()
-	defer held.unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	delete(m.freshRatings, p.ID)
 	// Read under m.mu: BeginShutdown sets the flag, then takes m.mu to drain the holds.
 	if m.shuttingDown.Load() {
@@ -125,7 +125,8 @@ func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
 	if l == nil {
 		return notSeated
 	}
-	held.lockLobby(l)
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.state != inGame {
 		// The leave runs after the locks drop: a standing ready flag could start the game with this seat in it.
 		delete(l.ready, p.ID)
