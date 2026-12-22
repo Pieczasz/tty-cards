@@ -55,7 +55,7 @@ variables below. Full list with comments: [`.env.example`](../.env.example).
 | `SERVER_HOST` / `SERVER_PORT` | `0.0.0.0` / `6969` | never publish `6969`; an IPv6 literal host (`::`) binds |
 | `PROXY_PROTOCOL` | `true` | `false` for a bare local `ssh` client |
 | `PROXY_TRUSTED_CIDRS` | empty | comma-separated; when set, a PROXY header is honored only from these networks and every other connection is refused. Empty trusts any peer in development only; with `PROXY_PROTOCOL` or `API_TRUST_PROXY` on, any other `ENV` refuses to boot. Compose sets the `edge` subnets |
-| `MAX_CONNECTIONS` | `1000` | concurrent sessions, one per account; compose sets 1250, the most measured to hold on its 3 cores. The listener's backstop is twice this. Raise it only with `GOMEMLIMIT` and the backend's `mem_limit` |
+| `MAX_CONNECTIONS` | `1000` | concurrent sessions, one per account; compose sets 1250; 1750 still lost no session on its 3 cores, and at 2000 the heap ran into `GOMEMLIMIT`. The listener's backstop is twice this. Raise it only with `GOMEMLIMIT` and the backend's `mem_limit` |
 | `SSH_KEY_PATH` | `.tty-cards/host_key` | host key; compose uses `/data/ssh/server` in the `ssh-keys` volume |
 | `SERVICE_VERSION` | the build's module version | stamped on `service.version` so dashboards can tell deploys apart. Compose passes it through and reports `dev` without it; `scripts/deploy.sh` writes `git describe` into `.env`, so a later `docker compose up -d` keeps it |
 | `RATE_LIMIT_CONNECTIONS` / `RATE_LIMIT_WINDOW` | `5` / `1s` | SSH auth attempts per client network (IPv6 /64), and 16 times that per IPv6 /48. The window is a Go duration |
@@ -529,7 +529,9 @@ What players see:
   reconnect in a moment." Matches still unfinished are recorded without a rating
   change. The new backend accepts sessions as soon as it is healthy.
 - **A db restart** (`pg_hba.conf`, a Postgres image bump) makes the backend's
-  database calls fail for a few seconds; sessions stay up.
+  database calls fail for a few seconds; sessions stay up. Matches that end
+  meanwhile are written once it is back, if that takes under 15 seconds; after that
+  they are lost.
 - Sidecar restarts are invisible to players.
 
 **A failed migration.** `deploy.sh` stops there, and the old backend keeps running
