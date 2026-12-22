@@ -50,6 +50,8 @@ internal and holds only Alloy and the docker socket proxy.
 | nginx (http) | 16 concurrent / network, 64 /48; 2 r/s + burst 10 on `/api/` | `nginx.conf` |
 | PROXY header | only from `PROXY_TRUSTED_CIDRS` | `proxyListener` |
 | listener | `2 x MAX_CONNECTIONS` | `netutil.LimitListener` |
+| connection bytes | 32 KiB/s after a 256 KiB burst | `ssh.throttleReads` |
+| key exchanges | ML-KEM-768/X25519, X25519 and P-256 only | `ssh.cheapKeyExchanges` |
 | connection with no session running | closed 30s after accept, or 30s after its last session ends | `ssh.closeSessionless` |
 | session channel | 2 open and 16 opened per connection, past that the connection is closed; closed 30s after opening without a shell request | `ssh.limitSessionChannels` |
 | account slots | `MAX_CONNECTIONS`; a second connect displaces the first | `ssh.SessionTracker` |
@@ -57,7 +59,7 @@ internal and holds only Alloy and the docker socket proxy.
 | session starts | `RATE_LIMIT_CONNECTIONS` / `RATE_LIMIT_WINDOW` per network, before any database read | `ssh.sessionStarts` |
 | login | 5s for the account lookup or registration | `ssh.signIn` |
 | registration | per window: 5 /64, 20 /48, 600 global; refunded if no account is created | `ssh.allowRegistration` |
-| session input | 1 KiB/s after a 16 KiB burst; 32 KiB without a pause; bytes >= 0x80 dropped | `ssh.inputGuard` |
+| session input | 1 KiB/s after a 16 KiB burst; 32 KiB without a pause; bytes >= 0x80 dropped; read at most every 16ms; signals refused | `ssh.inputGuard`, `ssh.pacedReader` |
 | terminal messages | 60/s after a burst of 120 (keys, mouse, paste, reports); the excess is dropped | `ssh.sessionState.filter` |
 | window changes | at most one per 100ms, latest wins | `ssh.resizeThrottle` |
 | terminal size | tiers 250x80 down to a 120x40 floor inside a 5M-cell budget | `internal/ssh/termsize.go` |

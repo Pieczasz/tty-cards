@@ -31,7 +31,7 @@ will be provided.
 | Match history: game, ranked or casual, your placement, your Elo change, timestamps | Database | Your profile, and recomputing ratings if something goes wrong | Kept after deletion, anonymised (section 10) |
 | Your IP address | In memory only | Rate limiting, so one network cannot flood the server | One window: 1 second for SSH logins and sessions, 1 hour for new-account registration, 60 seconds for the API |
 | Which accounts have a live session right now | In memory only | The connection cap, and letting you reconnect to your seat | Until you disconnect |
-| Server logs and traces (your network on every connect and disconnect - an IPv4 address in full, an IPv6 address reduced to its /64 prefix, and the full address in either case when a connection is refused - SSH client version, player id (a random UUID), lobby codes; traces carry the username on the session span, not the address) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours; the newest 30 MB of each service's raw output stays on the server until newer output replaces it (section 4.4) |
+| Server logs and traces (your network on every connect and disconnect - an IPv4 address in full, an IPv6 address reduced to its /64 prefix, and the full address in either case when a connection is refused - SSH client version, player id (a random UUID), lobby codes; traces carry the player id, not the address or the username) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours; the newest 30 MB of each service's raw output stays on the server until newer output replaces it (section 4.4) |
 | Backups of the database (everything above stored in it) | Archive files on the server, and an encrypted copy with a storage provider in the EU | Restoring the service after a disk failure or a mistake | 14 days |
 
 We do not store your email address, your real name, your SSH private key, your
@@ -111,12 +111,11 @@ abuse, and they are not published.
   random UUID that identifies the account, not you), lobby codes, and what your
   session did. They do not contain your username or
   SSH fingerprint.
-- **Traces** carry the SSH client version, terminal size, and the username on the
-  session span. They do not carry your IP address.
-- **The two can be connected.** A session's log lines and its trace share an id, so for
-  as long as both are kept (48 hours) we can see which network a username connected
-  from. For the full 14 days the logs alone can connect a network to a player id, and
-  the database connects a player id to an account.
+- **Traces** carry the SSH client version, terminal size, and your player id on
+  database calls. They do not carry your username or your IP address.
+- **A network can still be connected to an account.** For the 14 days they are kept, the
+  logs can connect a network to a player id, and the database connects a player id to an
+  account.
 - **Metrics** are aggregate counters only (games started, sessions active, errors per
   endpoint). They carry no username and no address.
 
