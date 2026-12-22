@@ -6,11 +6,17 @@ import (
 	"os"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
+	"go.opentelemetry.io/otel"
 )
 
 func installLogging(level slog.Level) {
+	stderr := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})
+	// Stderr only: sent over OTLP too, an export failure would be the next failing export's payload.
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
+		slog.New(stderr).Error("telemetry export failed", "error", err)
+	}))
 	slog.SetDefault(slog.New(slog.NewMultiHandler(
-		slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}),
+		stderr,
 		levelGate{Handler: otelslog.NewHandler("tty-cards"), level: level},
 	)))
 }
