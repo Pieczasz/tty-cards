@@ -9,75 +9,78 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// screen is the smallest terminal a bot can read the game off. The server's renderer
-// sends only what changed since the last frame - cursor moves, erases, inserts and
-// scrolls - so stripping the escapes from the stream gives fragments, not a frame.
-// It replays the subset of VT100/ECMA-48 the Bubble Tea renderer emits for an
-// xterm-256color PTY and ignores colour, modes and strings.
+const (
+	blankCell    = " "
+	wideCellTail = ""
+	tabWidth     = 8
+
+	modeInsert          = 4
+	privateModeAutoWrap = 7
+)
+
+var privateModesSwitchingScreen = []int{47, 1047, 1049}
+
 type screen struct {
-	mu      sync.Mutex
-	w, h    int
-	cells   [][]string // "" is the right half of a wide cell
-	x, y    int
-	wrap    bool // a glyph landed in the last column; the next one wraps first
-	autoWrp bool
-	insert  bool
-	top     int
-	bot     int
-	saveX   int
-	saveY   int
-	last    string // the last glyph printed, for REP
-	pending []byte // an escape or UTF-8 rune split across two writes
-	parser  *ansi.Parser
+	mu             sync.Mutex
+	w, h           int
+	cells          [][]string
+	x, y           int
+	wrapBeforeNext bool
+	autoWrap       bool
+	insert         bool
+	scrollTop      int
+	scrollBottom   int
+	savedX, savedY int
+	lastGlyph      string
+	splitSequence  []byte
+	parser         *ansi.Parser
 
 	version uint64
-	changed chan struct{} // closed and replaced on every write
+	changed chan struct{}
 }
 
 func newScreen(w, h int) *screen {
-	s := &screen{w: w, h: h, autoWrp: true, bot: h - 1, parser: ansi.NewParser(), changed: make(chan struct{})}
+	s := &screen{w: w, h: h, autoWrap: true, scrollBottom: h - 1, parser: ansi.NewParser(), changed: make(chan struct{})}
 	s.parser.SetParamsSize(32)
 	s.cells = make([][]string, h)
 	for i := range s.cells {
-		s.cells[i] = blankRow(w)
+		s.cells[i] = make([]string, w)
+		fill(s.cells[i])
 	}
 	return s
 }
 
-func blankRow(w int) []string {
-	row := make([]string, w)
-	for i := range row {
-		row[i] = " "
-	}
-	return row
-}
-
-// Write never fails: a sequence it does not know is skipped, like a terminal does.
 func (s *screen) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b := slices.Concat(s.pending, p)
-	var state byte
-	for len(b) > 0 {
-		if b[0] >= 0xC0 && !utf8.FullRune(b) {
-			break
-		}
-		seq, width, n, next := ansi.DecodeSequence(b, state, s.parser)
-		if n == len(b) && next != ansi.NormalState {
-			break // the rest of this sequence is in the next write
-		}
-		s.apply(seq, width)
-		b = b[n:]
-	}
-	s.pending = slices.Clone(b)
+	unfinished := s.applyWholeSequences(slices.Concat(s.splitSequence, p))
+	s.splitSequence = slices.Clone(unfinished)
 	s.version++
 	close(s.changed)
 	s.changed = make(chan struct{})
 	return len(p), nil
 }
 
-// snapshot is the screen as lines of text, its version, and a channel closed on the
-// next write.
+func (s *screen) applyWholeSequences(b []byte) (unfinished []byte) {
+	for len(b) > 0 {
+		if startsSplitRune(b) {
+			break
+		}
+		seq, width, n, next := ansi.DecodeSequence(b, ansi.NormalState, s.parser)
+		isSplitEscape := n == len(b) && next != ansi.NormalState
+		if isSplitEscape {
+			break
+		}
+		s.apply(seq, width)
+		b = b[n:]
+	}
+	return b
+}
+
+func startsSplitRune(b []byte) bool {
+	return b[0] >= 0xC0 && !utf8.FullRune(b)
+}
+
 func (s *screen) snapshot() (lines []string, version uint64, changed <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -99,31 +102,34 @@ func (s *screen) apply(seq []byte, width int) {
 	case len(seq) > 1 && seq[0] == ansi.ESC:
 		s.esc(ansi.Cmd(s.parser.Command()).Final())
 	}
-	// Anything else - OSC, DCS, APC, a lone variation selector - draws nothing.
 }
 
-func (s *screen) print(g string, width int) {
-	if s.wrap && s.autoWrp {
+func (s *screen) print(glyph string, width int) {
+	if s.wrapBeforeNext && s.autoWrap {
 		s.x = 0
 		s.lineFeed()
 	}
-	s.wrap = false
+	s.wrapBeforeNext = false
 	if s.x+width > s.w {
 		return
 	}
+	s.putGlyph(glyph, width)
+	s.lastGlyph = glyph
+	s.x += width
+	if s.x >= s.w {
+		s.x = s.w - 1
+		s.wrapBeforeNext = true
+	}
+}
+
+func (s *screen) putGlyph(glyph string, width int) {
 	row := s.cells[s.y]
 	if s.insert {
 		copy(row[s.x+width:], row[s.x:])
 	}
-	row[s.x] = g
+	row[s.x] = glyph
 	for i := 1; i < width; i++ {
-		row[s.x+i] = ""
-	}
-	s.last = g
-	s.x += width
-	if s.x >= s.w {
-		s.x = s.w - 1
-		s.wrap = true
+		row[s.x+i] = wideCellTail
 	}
 }
 
@@ -132,48 +138,62 @@ func (s *screen) control(c byte) {
 	case '\r':
 		s.moveTo(0, s.y)
 	case '\n', '\v', '\f':
-		s.wrap = false
+		s.wrapBeforeNext = false
 		s.lineFeed()
 	case '\b':
 		s.moveTo(s.x-1, s.y)
 	case '\t':
-		s.moveTo((s.x/8+1)*8, s.y)
+		s.moveTo(tabStopsAhead(s.x, 1), s.y)
 	}
+}
+
+func tabStopsAhead(x, stops int) int {
+	return (x/tabWidth + stops) * tabWidth
+}
+
+func tabStopsBack(x, stops int) int {
+	return max((x-1)/tabWidth-stops+1, 0) * tabWidth
 }
 
 func (s *screen) esc(final byte) {
 	switch final {
-	case 'M': // reverse index
-		if s.y == s.top {
-			s.scroll(s.top, s.bot, -1)
-		} else {
-			s.moveTo(s.x, s.y-1)
-		}
+	case 'M':
+		s.reverseIndex()
 	case 'D':
 		s.lineFeed()
 	case 'E':
 		s.moveTo(0, s.y)
 		s.lineFeed()
 	case '7':
-		s.saveX, s.saveY = s.x, s.y
+		s.saveCursor()
 	case '8':
-		s.moveTo(s.saveX, s.saveY)
+		s.restoreCursor()
 	}
 }
 
+func (s *screen) saveCursor()    { s.savedX, s.savedY = s.x, s.y }
+func (s *screen) restoreCursor() { s.moveTo(s.savedX, s.savedY) }
+
+func (s *screen) reverseIndex() {
+	if s.y == s.scrollTop {
+		s.scroll(s.scrollTop, s.scrollBottom, -1)
+		return
+	}
+	s.moveTo(s.x, s.y-1)
+}
+
 func (s *screen) lineFeed() {
-	if s.y == s.bot {
-		s.scroll(s.top, s.bot, 1)
+	if s.y == s.scrollBottom {
+		s.scroll(s.scrollTop, s.scrollBottom, 1)
 		return
 	}
 	s.y = min(s.y+1, s.h-1)
 }
 
-// param is the i-th CSI parameter; def stands in for a missing one and for zero where
-// the sequence treats zero as one.
-func (s *screen) param(i, def int) int {
-	v, _ := s.parser.Param(i, def)
-	if v == 0 && def == 1 {
+func (s *screen) param(i, fallback int) int {
+	v, _ := s.parser.Param(i, fallback)
+	zeroMeansOne := fallback == 1
+	if v == 0 && zeroMeansOne {
 		return 1
 	}
 	return v
@@ -196,18 +216,22 @@ func (s *screen) privateMode(final byte) {
 		return
 	}
 	for _, p := range s.parser.Params() {
-		switch p.Param(0) {
-		case 7:
-			s.autoWrp = on
-		case 1049, 1047, 47:
+		mode := p.Param(0)
+		switch {
+		case mode == privateModeAutoWrap:
+			s.autoWrap = on
+		case slices.Contains(privateModesSwitchingScreen, mode):
 			s.eraseRows(0, s.h)
 		}
 	}
 }
 
-// cursorCSI handles the sequences that only move the cursor.
 func (s *screen) cursorCSI(final byte) bool {
 	n := s.param(0, 1)
+	return s.moveCursorBy(final, n) || s.placeCursor(final, n)
+}
+
+func (s *screen) moveCursorBy(final byte, n int) bool {
 	switch final {
 	case 'A':
 		s.moveTo(s.x, s.y-n)
@@ -221,27 +245,34 @@ func (s *screen) cursorCSI(final byte) bool {
 		s.moveTo(0, s.y+n)
 	case 'F':
 		s.moveTo(0, s.y-n)
-	case 'G', '`':
-		s.moveTo(n-1, s.y)
-	case 'd':
-		s.moveTo(s.x, n-1)
-	case 'H', 'f':
-		s.moveTo(s.param(1, 1)-1, n-1)
 	case 'I':
-		s.moveTo((s.x/8+n)*8, s.y)
+		s.moveTo(tabStopsAhead(s.x, n), s.y)
 	case 'Z':
-		s.moveTo(max((s.x-1)/8-n+1, 0)*8, s.y)
-	case 's':
-		s.saveX, s.saveY = s.x, s.y
-	case 'u':
-		s.moveTo(s.saveX, s.saveY)
+		s.moveTo(tabStopsBack(s.x, n), s.y)
 	default:
 		return false
 	}
 	return true
 }
 
-// editCSI handles the sequences that change cells.
+func (s *screen) placeCursor(final byte, n int) bool {
+	switch final {
+	case 'G', '`':
+		s.moveTo(n-1, s.y)
+	case 'd':
+		s.moveTo(s.x, n-1)
+	case 'H', 'f':
+		s.moveTo(s.param(1, 1)-1, n-1)
+	case 's':
+		s.saveCursor()
+	case 'u':
+		s.restoreCursor()
+	default:
+		return false
+	}
+	return true
+}
+
 func (s *screen) editCSI(final byte) {
 	n := s.param(0, 1)
 	switch final {
@@ -254,16 +285,15 @@ func (s *screen) editCSI(final byte) {
 	case 'L', 'M', 'S', 'T':
 		s.lineCSI(final, n)
 	case 'r':
-		s.top, s.bot = s.param(0, 1)-1, min(s.param(1, s.h), s.h)-1
+		s.scrollTop, s.scrollBottom = s.param(0, 1)-1, min(s.param(1, s.h), s.h)-1
 		s.moveTo(0, 0)
 	case 'h', 'l':
-		if s.param(0, 0) == 4 {
+		if s.param(0, 0) == modeInsert {
 			s.insert = final == 'h'
 		}
 	}
 }
 
-// charCSI erases, inserts, deletes or repeats n cells on the cursor's row.
 func (s *screen) charCSI(final byte, n int) {
 	row := s.cells[s.y]
 	n = min(n, s.w-s.x)
@@ -278,28 +308,27 @@ func (s *screen) charCSI(final byte, n int) {
 		fill(row[s.w-n:])
 	case 'b':
 		for range n {
-			s.print(s.last, max(ansi.StringWidth(s.last), 1))
+			s.print(s.lastGlyph, max(ansi.StringWidth(s.lastGlyph), 1))
 		}
 	}
 }
 
-// lineCSI inserts or deletes n lines at the cursor, or scrolls the region by n.
 func (s *screen) lineCSI(final byte, n int) {
-	inRegion := s.y >= s.top && s.y <= s.bot
+	inRegion := s.y >= s.scrollTop && s.y <= s.scrollBottom
 	switch {
 	case final == 'L' && inRegion:
-		s.scroll(s.y, s.bot, -n)
+		s.scroll(s.y, s.scrollBottom, -n)
 	case final == 'M' && inRegion:
-		s.scroll(s.y, s.bot, n)
+		s.scroll(s.y, s.scrollBottom, n)
 	case final == 'S':
-		s.scroll(s.top, s.bot, n)
+		s.scroll(s.scrollTop, s.scrollBottom, n)
 	case final == 'T':
-		s.scroll(s.top, s.bot, -n)
+		s.scroll(s.scrollTop, s.scrollBottom, -n)
 	}
 }
 
 func (s *screen) moveTo(x, y int) {
-	s.wrap = false
+	s.wrapBeforeNext = false
 	s.x = max(min(x, s.w-1), 0)
 	s.y = max(min(y, s.h-1), 0)
 }
@@ -335,30 +364,36 @@ func (s *screen) eraseRows(from, to int) {
 	}
 }
 
-// scroll moves rows top..bot up by n (down when n is negative), blanking what is
-// uncovered.
-func (s *screen) scroll(top, bot, n int) {
-	if top < 0 || bot >= s.h || top > bot || n == 0 {
+func (s *screen) scroll(top, bottom, linesUp int) {
+	if top < 0 || bottom >= s.h || top > bottom {
 		return
 	}
-	span := bot - top + 1
-	for range min(max(n, -n), span) {
-		if n > 0 {
-			first := s.cells[top]
-			copy(s.cells[top:bot], s.cells[top+1:bot+1])
-			fill(first)
-			s.cells[bot] = first
+	span := bottom - top + 1
+	for range min(max(linesUp, -linesUp), span) {
+		if linesUp > 0 {
+			s.scrollUpOneLine(top, bottom)
 		} else {
-			last := s.cells[bot]
-			copy(s.cells[top+1:bot+1], s.cells[top:bot])
-			fill(last)
-			s.cells[top] = last
+			s.scrollDownOneLine(top, bottom)
 		}
 	}
 }
 
+func (s *screen) scrollUpOneLine(top, bottom int) {
+	recycled := s.cells[top]
+	copy(s.cells[top:bottom], s.cells[top+1:bottom+1])
+	fill(recycled)
+	s.cells[bottom] = recycled
+}
+
+func (s *screen) scrollDownOneLine(top, bottom int) {
+	recycled := s.cells[bottom]
+	copy(s.cells[top+1:bottom+1], s.cells[top:bottom])
+	fill(recycled)
+	s.cells[top] = recycled
+}
+
 func fill(cells []string) {
 	for i := range cells {
-		cells[i] = " "
+		cells[i] = blankCell
 	}
 }

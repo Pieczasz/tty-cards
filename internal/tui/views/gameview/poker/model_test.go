@@ -22,7 +22,6 @@ func testUser(name string) *db.User {
 	return &db.User{ID: testutil.UID(1), Username: name}
 }
 
-// startedTable returns a two-handed table mid-hand plus the view bound to seat 1.
 func startedTable(t *testing.T) (*game.Engine, *model) {
 	t.Helper()
 	engine := game.NewEngine(&logic.Rules{}, testutil.NamedPlayers("alice", "bob"))
@@ -32,13 +31,11 @@ func startedTable(t *testing.T) (*game.Engine, *model) {
 	global := router.GlobalContext{Player: lobby.NewPlayer(testUser("alice"))}
 	m, ok := New(global, game.Bind(engine, views.SessionPlayerID(global)), "poker").(*model)
 	require.True(t, ok)
-	// The view first: closing it unsubscribes, which a closed engine no longer needs.
 	t.Cleanup(engine.Close)
 	t.Cleanup(m.Close)
 	return engine, m
 }
 
-// extra is the poker state behind a table, failing the test on anything else.
 func extra(t *testing.T, s *game.State) *logic.State {
 	t.Helper()
 	e, ok := s.Extra.(*logic.State)
@@ -71,9 +68,6 @@ func TestSyncState_BuildsSeatsFromEngine(t *testing.T) {
 	}
 }
 
-// Seat flags drive the whole table render. Assert what a player can observe - who
-// paid which blind, and that the markers are unique - rather than re-stating the
-// assignment in syncState, which no change to the code could ever contradict.
 func TestSyncState_SeatFlagsMatchBlinds(t *testing.T) {
 	t.Parallel()
 	_, m := startedTable(t)
@@ -101,7 +95,6 @@ func TestSyncState_SeatFlagsMatchBlinds(t *testing.T) {
 	assert.Equal(t, 1, dealer, "exactly one dealer button")
 	assert.Equal(t, 1, turns, "exactly one seat is on turn mid-hand")
 
-	// Heads-up, the button posts the small blind.
 	for _, s := range m.seats {
 		if s.IsDealer {
 			assert.True(t, s.IsSB, "heads-up: the dealer is the small blind")
@@ -124,10 +117,6 @@ func TestClampRaise_BoundsToLegalRange(t *testing.T) {
 	t.Parallel()
 	_, m := startedTable(t)
 
-	// Hardcoded rather than recomputed from m: deriving the expectation from
-	// currentBet+minRaise and streetBetMax would restate clampRaise's own body, and
-	// swapping its min and max would still pass. Heads-up with DefaultStack=1000,
-	// SB=25 and BB=50 the legal band is exactly [100, 1000].
 	const wantMin, wantMax = uint(100), uint(1000)
 
 	assert.Equal(t, wantMin, m.clampRaise(0), "below the minimum raises up to it")
@@ -135,8 +124,6 @@ func TestClampRaise_BoundsToLegalRange(t *testing.T) {
 	assert.Equal(t, uint(500), m.clampRaise(500), "an in-range amount passes through")
 }
 
-// tableOnTurn seats the view as whichever player the engine put on turn, so the
-// test does not depend on where the button landed.
 func tableOnTurn(t *testing.T, seats int) (*game.Engine, *model) {
 	t.Helper()
 	engine := game.NewEngine(&logic.Rules{}, testutil.Players(seats))
@@ -152,9 +139,6 @@ func tableOnTurn(t *testing.T, seats int) (*game.Engine, *model) {
 	return engine, m
 }
 
-// A raise being built belongs to the turn it is being built on. It used to survive
-// the action moving on, so the prompt stayed up over a table the player could no
-// longer bet into, and enter submitted into somebody else's turn.
 func TestSyncState_ClosesTheRaisePromptWhenTheTurnIsLost(t *testing.T) {
 	t.Parallel()
 	engine, m := tableOnTurn(t, 3)
@@ -192,8 +176,6 @@ func TestSyncState_NilBoundIsInert(t *testing.T) {
 	assert.False(t, m.canAllIn())
 }
 
-// On the flop against a 30-chip stack a full raise is out of reach, but putting that
-// stack all-in is not: the prompt has to offer exactly 30 and the engine accept it.
 func TestRaise_AgainstAShortStackOffersExactlyTheirStack(t *testing.T) {
 	t.Parallel()
 	engine, m := startedTable(t)
@@ -223,7 +205,6 @@ func TestRaise_AgainstAShortStackOffersExactlyTheirStack(t *testing.T) {
 	require.NoError(t, m.ActionErr, "the engine accepts the amount the view offered")
 }
 
-// otherSeat is the one opponent at a heads-up table.
 func otherSeat(t *testing.T, state *game.State, heroID string) *game.Player {
 	t.Helper()
 	for _, p := range state.Players {
@@ -235,9 +216,6 @@ func otherSeat(t *testing.T, state *game.State, heroID string) *game.Player {
 	return nil
 }
 
-// PT-01: the hero raises to 600 and the big blind shoves 925, a raise of 325 under
-// the 550 minimum. The betting is not reopened, so the hero may only call or fold; a
-// bar that still offered a: all-in offered a move the engine refuses.
 func TestActionBar_HidesAllInWhenTheBettingIsNotReopened(t *testing.T) {
 	t.Parallel()
 	engine, m := tableOnTurn(t, 2)
@@ -247,7 +225,6 @@ func TestActionBar_HidesAllInWhenTheBettingIsNotReopened(t *testing.T) {
 	engine.WithState(func(state *game.State) {
 		villain := otherSeat(t, state, heroID)
 		villainID = villain.ID
-		// The big blind has 50 posted, so 875 behind is a 925 shove.
 		extra(t, state).Seats[villainID].Chips = 875
 	})
 	require.NoError(t, engine.SubmitAction(heroID, logic.ActionRaiseTo{Amount: 600}))
@@ -259,12 +236,10 @@ func TestActionBar_HidesAllInWhenTheBettingIsNotReopened(t *testing.T) {
 		require.Error(t, state.Rules.ValidateAction(state, logic.ActionAllIn{}), "the rules refuse the shove")
 	})
 	bar := tuitest.StripANSI(m.renderActionBar())
-	assert.Contains(t, bar, "c: call 325")
-	assert.NotContains(t, bar, "a: all-in", "the bar offers only what the engine accepts")
+	assert.Contains(t, bar, "c call 325")
+	assert.NotContains(t, bar, "a all-in", "the bar offers only what the engine accepts")
 }
 
-// PT-02: a 15-chip stack facing the 50 big blind can only put in its 15. The bar and
-// the bet line used to quote the whole 50, which is not what pressing c commits.
 func TestToCall_IsCappedAtTheHeroStack(t *testing.T) {
 	t.Parallel()
 	engine, m := tableOnTurn(t, 3)
@@ -273,12 +248,10 @@ func TestToCall_IsCappedAtTheHeroStack(t *testing.T) {
 	m.syncState()
 
 	bar := tuitest.StripANSI(m.renderActionBar())
-	assert.Contains(t, bar, "c: call 15 (all-in)")
+	assert.Contains(t, bar, "c call 15 (all-in)")
 	assert.Contains(t, tuitest.StripANSI(m.renderCenter(true)), "to call 15")
 }
 
-// PT-07: a match that ends with two stacks level shares first place, which syncState
-// reads from the same standings the engine and the database rank on.
 func TestSyncState_ReadsASharedFirstPlace(t *testing.T) {
 	t.Parallel()
 	engine, m := startedTable(t)

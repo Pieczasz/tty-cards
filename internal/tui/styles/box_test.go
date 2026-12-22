@@ -11,17 +11,11 @@ import (
 	"pgregory.net/rapid"
 )
 
-// Line pieces renderBox must either reproduce or hand to lipgloss. The first seven
-// are what a view renders (text, wide glyphs, closed styles) and take the fast path;
-// the rest - open styles, a bare reset, a non-SGR sequence, a hyperlink, controls -
-// must reach lipgloss.
 var boxPieces = []string{
 	"a", "bc", " ", "漢", "♥︎", "\x1b[31mx\x1b[m", "\x1b[1;38;2;250;250;250mK\x1b[0m",
 	"\x1b[31m", "\x1b[m", "\x1b[39m", "\x1b[2K", "\x1b]8;;http://x\x1b\\l\x1b]8;;\x1b\\", "\t", "\r", "\a", "\b", "\x7f",
 }
 
-// boxFrameGen draws half its frames from the view pieces alone, or almost none would
-// take the fast path.
 func boxFrameGen() *rapid.Generator[string] {
 	return rapid.Custom(func(t *rapid.T) string {
 		pieces := boxPieces
@@ -42,9 +36,6 @@ func boxFrameGen() *rapid.Generator[string] {
 	})
 }
 
-// renderBox replaces lipgloss's render of the frame's box, so the proof is equality
-// with lipgloss on any frame and size, in both themes, down to boxes too small to
-// hold their own padding.
 func TestRenderBox_MatchesLipgloss(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -73,9 +64,6 @@ func TestCentreWrapped_MatchesLipgloss(t *testing.T) {
 	})
 }
 
-// Each frame lipgloss would rewrite, pinned rather than left to rapid's draw: a colour
-// left open over a newline is closed and reopened by lipgloss's wrap, a trailing
-// carriage return is dropped, and the rest wrap, expand or cannot fit.
 func TestRenderBox_HandsLipglossWhatItRewrites(t *testing.T) {
 	t.Parallel()
 	box := styles.NewTheme(true).Box
@@ -99,10 +87,6 @@ func TestRenderBox_HandsLipglossWhatItRewrites(t *testing.T) {
 	}
 }
 
-// The fast path is the point: a frame sized to fit must not reach lipgloss's wrap.
-// The fast path allocates a fixed ~40 times whatever the frame; lipgloss's path
-// allocates per rune, thousands of times even for this small one.
-//
 //nolint:paralleltest // AllocsPerRun refuses to run beside other tests
 func TestRenderBox_FitsWithoutWrapping(t *testing.T) {
 	box := styles.NewTheme(true).Box

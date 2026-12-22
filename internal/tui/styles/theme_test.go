@@ -4,16 +4,15 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"reflect"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 
+	lg "charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
 )
 
-// Terminals do not report a single canonical background, so a token is held to
-// its contrast ratio against every background a real user is plausibly running.
-// Anything that passes against all of these passes everywhere in practice.
 var (
 	darkBackgrounds = map[string]string{
 		"black":          "#000000",
@@ -132,6 +131,20 @@ func TestTheme_TurnBadgeContrastsWithItsOwnBackground(t *testing.T) {
 	}
 }
 
+func TestTheme_UnoInkReadsOnEveryUnoColour(t *testing.T) {
+	t.Parallel()
+
+	for _, isDark := range []bool{true, false} {
+		theme := styles.NewTheme(isDark)
+		for name, bg := range map[string]color.Color{
+			"red": theme.UnoRed, "yellow": theme.UnoYellow, "green": theme.UnoGreen, "blue": theme.UnoBlue,
+		} {
+			got := contrastRatio(theme.UnoInk, bg)
+			assert.GreaterOrEqual(t, got, wcagMinBodyContrast, "ink on a %s card (dark=%v) is %.2f:1", name, isDark, got)
+		}
+	}
+}
+
 func TestNewTheme_PicksOppositeEndsOfThePalette(t *testing.T) {
 	t.Parallel()
 
@@ -169,4 +182,44 @@ func contrastRatio(a, b color.Color) float64 {
 	la, lb := relativeLuminance(a), relativeLuminance(b)
 	lighter, darker := max(la, lb), min(la, lb)
 	return (lighter + 0.05) / (darker + 0.05)
+}
+
+func TestTheme_EveryTextStyleReadsOnItsBackground(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		mode        string
+		isDark      bool
+		backgrounds map[string]string
+	}{
+		{mode: "dark", isDark: true, backgrounds: darkBackgrounds},
+		{mode: "light", isDark: false, backgrounds: lightBackgrounds},
+	} {
+		theme := styles.NewTheme(tc.isDark)
+		v := reflect.ValueOf(theme).Elem()
+		for i := range v.NumField() {
+			style, ok := reflect.TypeAssert[lg.Style](v.Field(i))
+			if !ok {
+				continue
+			}
+			name := tc.mode + " " + v.Type().Field(i).Name
+			assert.False(t, style.GetFaint(), "%s is faint: terminals draw it at whatever grey they like", name)
+			fg := style.GetForeground()
+			if _, unset := fg.(lg.NoColor); unset {
+				continue
+			}
+			for bgName, bg := range styleBackgrounds(style, tc.backgrounds) {
+				got := contrastRatio(fg, hex(bg))
+				assert.GreaterOrEqual(t, got, wcagMinBodyContrast, "%s on %s is %.2f:1", name, bgName, got)
+			}
+		}
+	}
+}
+
+func styleBackgrounds(style lg.Style, terminal map[string]string) map[string]string {
+	if _, unset := style.GetBackground().(lg.NoColor); unset {
+		return terminal
+	}
+	r, g, b, _ := style.GetBackground().RGBA()
+	return map[string]string{"its own background": fmt.Sprintf("#%02X%02X%02X", r>>8, g>>8, b>>8)}
 }

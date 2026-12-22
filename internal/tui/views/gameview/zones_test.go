@@ -15,8 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Uno seats ten and poker nine, so a layout that runs out of slots leaves players
-// off the table. Every opponent has to land in exactly one zone at every table size.
 func TestSplitZones_PlacesEveryOpponentExactlyOnce(t *testing.T) {
 	t.Parallel()
 
@@ -32,15 +30,12 @@ func TestSplitZones_PlacesEveryOpponentExactlyOnce(t *testing.T) {
 			z := SplitZones(opponents)
 			placed := slices.Concat(z.Left, z.Top, z.Right)
 
-			// ElementsMatch, not Len: a seat drawn twice would keep the count right
-			// while losing a different player off the table.
 			assert.ElementsMatch(t, opponents, placed)
 			assert.LessOrEqual(t, len(z.Top), topCapacity, "the top row has to fit across a terminal")
 		})
 	}
 }
 
-// The sides carry the overflow, so neither of them may run away with the table.
 func TestSplitZones_BalancesTheSides(t *testing.T) {
 	t.Parallel()
 
@@ -60,8 +55,6 @@ func TestSplitZones_EmptyTable(t *testing.T) {
 	assert.Empty(t, z.Right)
 }
 
-// The name and the hand count are what a player reads off somebody else's seat, so
-// both have to be on screen for every opponent however many are seated.
 func TestRenderOpponentEdges_ShowsEverySeat(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -85,15 +78,13 @@ func TestRenderOpponentEdges_ShowsEverySeat(t *testing.T) {
 
 			for _, o := range base.Opponents {
 				assert.Containsf(t, rendered, o.Name, "%s is not on the table", o.Name)
-				assert.Containsf(t, rendered, fmt.Sprintf("[%d cards]", o.HandSize),
+				assert.Containsf(t, rendered, "["+CardCount(o.HandSize)+"]",
 					"%s's hand count is missing", o.Name)
 			}
 		})
 	}
 }
 
-// The seat on turn is the one a player is waiting on, and it is named by ID:
-// two players may share a display name.
 func TestRenderOpponentEdges_MarksTheSeatOnTurn(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -114,10 +105,6 @@ func TestRenderOpponentEdges_MarksTheSeatOnTurn(t *testing.T) {
 		"the highlight has to follow the player ID, not the name they share")
 }
 
-// The side stacks used to emit one row per card with no bound, so an Uno hand of
-// twenty-odd cards drew a seat taller than the terminal and pushed the hero's own hand
-// off the bottom. The hand count beside the art is what carries the truth once the
-// stack is cut short.
 func TestRenderOpponentSides_FitTheHeightTheyAreGiven(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
@@ -150,8 +137,6 @@ func TestRenderOpponentSides_FitTheHeightTheyAreGiven(t *testing.T) {
 	}
 }
 
-// A budget too small for even one card is drawn as a name and a count, not as art cut
-// down to nothing.
 func TestRenderOpponentSeat_FallsBackToNamesWhenTheArtCannotFit(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)

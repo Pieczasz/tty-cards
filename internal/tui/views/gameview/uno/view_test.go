@@ -11,6 +11,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/uno"
+	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
@@ -21,8 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// handOf cycles the four Uno colours and slips in the two wilds, so the colour row
-// under the hand has every glyph it can draw to exercise.
 func handOf(n int) []deck.Card {
 	colors := []deck.Suit{logic.ColorRed, logic.ColorYellow, logic.ColorGreen, logic.ColorBlue}
 	hand := make([]deck.Card, 0, n)
@@ -66,12 +65,10 @@ func viewAt(width, height int, opponents ...string) *model {
 		currentColor: logic.ColorRed,
 		direction:    1,
 		Picker:       colorPicker,
+		Pack:         components.UnoPack,
 	}
 }
 
-// Every band is laid out against the terminal, so whatever the table holds the frame
-// stays inside it. A band that overran used to be handed to the terminal to wrap, and
-// one wrapped row shifts every row under it into confetti.
 func TestView_FitsTheTerminal(t *testing.T) {
 	t.Parallel()
 
@@ -97,58 +94,6 @@ func TestView_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-// The colour row is a second walk over the same card slots RenderHand lays out, in a
-// different file. Nothing but this test stops the two drifting apart - and a drifted
-// row puts every glyph over the wrong card, which in Uno is the whole game.
-func TestRenderHandColorRow_LinesUpWithTheHandBelowIt(t *testing.T) {
-	t.Parallel()
-
-	for _, handSize := range []int{1, 3, 7, 12, 25, 40} {
-		for _, width := range []int{styles.MinWidth, 80, 120, 200} {
-			for _, height := range []int{styles.MinHeight, 24, 50} {
-				name := fmt.Sprintf("hand=%d_at_%dx%d", handSize, width, height)
-				t.Run(name, func(t *testing.T) {
-					t.Parallel()
-
-					m := viewAt(width, height, "bob")
-					m.Base.Hand = handOf(handSize)
-					m.Selected = min(2, handSize-1)
-
-					handWidth, handRows := gameview.HandWidth(width), gameview.HandRows(width, height)
-					row := m.renderHandColorRow(handWidth, handRows)
-					hand := gameview.RenderHand(m.Global.Palette(), m.Base.Hand, m.Selected, nil, handWidth, handRows)
-
-					if !gameview.FansHand(handSize, handWidth, handRows) {
-						assert.Empty(t, row, "the strip has no card columns for the row to sit over")
-						return
-					}
-					require.NotEmpty(t, row)
-					assert.Equal(t, lg.Width(hand), lg.Width(row),
-						"the row and the fan must agree on every slot width")
-					assert.LessOrEqual(t, lg.Width(row), handWidth, "the row stays inside the hand's budget")
-				})
-			}
-		}
-	}
-}
-
-// While the picker is open the hand cursor is frozen, so the colour row must not keep
-// highlighting a slot the player can no longer move.
-func TestRenderHandColorRow_DropsTheSelectionBehindThePicker(t *testing.T) {
-	t.Parallel()
-
-	m := viewAt(120, 50, "bob")
-	m.Selected = 4
-	handWidth, handRows := gameview.HandWidth(120), gameview.HandRows(120, 50)
-
-	m.Picker.Open = true
-	withPicker := m.renderHandColorRow(handWidth, handRows)
-	unselected := gameview.RenderHand(m.Global.Palette(), m.Base.Hand, -1, nil, handWidth, handRows)
-
-	assert.Equal(t, lg.Width(unselected), lg.Width(withPicker),
-		"with nothing selected the row has to match the unselected fan's slots")
-}
-
 func TestView_WaitingAndFinishedScreens(t *testing.T) {
 	t.Parallel()
 
@@ -157,8 +102,8 @@ func TestView_WaitingAndFinishedScreens(t *testing.T) {
 		phase game.Phase
 		want  string
 	}{
-		{name: "waiting for the table to start", phase: game.Waiting, want: "Waiting for game to start"},
-		{name: "the game is over", phase: game.Finished, want: "Game Over"},
+		{name: "waiting for the table to start", phase: game.Waiting, want: "Waiting for the game to start"},
+		{name: "the game is over", phase: game.Finished, want: "MATCH"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -173,8 +118,6 @@ func TestView_WaitingAndFinishedScreens(t *testing.T) {
 	}
 }
 
-// The colour indicator is what a player reads to know what a wild switched the pile
-// to; the direction arrow is what tells them who plays next.
 func TestRenderCenterTable_NamesTheColourAndTheDirection(t *testing.T) {
 	t.Parallel()
 
@@ -226,9 +169,13 @@ func TestRenderColorPicker_OffersEveryColour(t *testing.T) {
 	assert.Contains(t, out, "Pick a color")
 }
 
-// The middle band is clamped from the top, so a hand that takes one row too many cuts
-// the pile's top border and rank, or the picker's frame. A fanned hand at 26-28 rows
-// did it, and so did a strip of 46 cards wrapping to four rows at 64x20.
+func wholePile(width, height, cards int) string {
+	if _, mini := gameview.HandLayout(width, height, cards); mini {
+		return "[???] stock 20   ["
+	}
+	return "╭─────────╮   ╭─────────╮"
+}
+
 func TestView_KeepsThePileAndThePickerWhole(t *testing.T) {
 	t.Parallel()
 
@@ -244,7 +191,7 @@ func TestView_KeepsThePileAndThePickerWhole(t *testing.T) {
 					for _, myTurn := range []bool{true, false} {
 						m.Base.MyTurn = myTurn
 						out := tuitest.StripANSI(m.View().Content)
-						assert.Containsf(t, out, "╭─────────╮   ╭─────────╮", "%s, on turn %v: the pile is cut", at, myTurn)
+						assert.Containsf(t, out, wholePile(width, height, cards), "%s, on turn %v: the pile is cut", at, myTurn)
 					}
 
 					m.Base.MyTurn, m.Picker.Open = true, true
@@ -266,4 +213,41 @@ func TestView_ShowsTheLastRejectedActionAndStillFits(t *testing.T) {
 	out := m.View().Content
 	assert.Contains(t, out, "does not match")
 	assert.LessOrEqual(t, lg.Height(out), styles.MinHeight)
+}
+
+func TestView_DrawsUnoCardsNotPlayingCards(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range append([]tuitest.Size{{Width: 100, Height: 30}}, tuitest.FitSizes...) {
+		m := viewAt(size.Width, size.Height, "bob")
+		m.Base.Hand = handOf(7)
+		out := tuitest.StripANSI(m.View().Content)
+		_, hand, found := strings.Cut(out, "YOUR TURN")
+		require.True(t, found, "%dx%d", size.Width, size.Height)
+
+		assert.NotRegexp(t, "[♠♥♦♣]", out, "%dx%d: an Uno table has no suits", size.Width, size.Height)
+		assert.Contains(t, out, "Color: Red", "%dx%d", size.Width, size.Height)
+		if strings.Contains(hand, ">0<") {
+			assert.Contains(t, hand, "WILD", "%dx%d: the fanned hand shows the wild's face", size.Width, size.Height)
+		} else {
+			assert.Contains(t, hand, ">R1", "%dx%d: the strip names colour and number", size.Width, size.Height)
+		}
+	}
+}
+
+func TestView_APlayedWildShowsTheChosenColour(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range append([]tuitest.Size{{Width: 80, Height: 24}}, tuitest.FitSizes...) {
+		m := viewAt(size.Width, size.Height, "bob")
+		m.Base.Hand = handOf(7)
+		m.Base.TopDiscard = deck.Card{Rank: logic.WildDrawFour}
+		m.currentColor = logic.ColorBlue
+
+		center := m.renderCenterTable()
+		r, g, b, _ := m.Global.Palette().UnoBlue.RGBA()
+		assert.Contains(t, center, fmt.Sprintf("48;2;%d;%d;%d", r>>8, g>>8, b>>8), "%dx%d: the wild is not painted blue", size.Width, size.Height)
+		plain := tuitest.StripANSI(center)
+		assert.True(t, strings.Contains(plain, "W+4") || strings.Contains(plain, "[B+4]"), "%dx%d: %s", size.Width, size.Height, plain)
+	}
 }

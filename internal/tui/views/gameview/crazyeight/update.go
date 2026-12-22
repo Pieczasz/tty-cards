@@ -11,6 +11,4 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// Close comes from the embedded Session: the router replaces this view on navigation
-// and the ssh layer closes it on disconnect, so the esc/enter paths are not enough.
 var _ router.Closer = (*model)(nil)

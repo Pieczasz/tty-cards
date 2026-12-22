@@ -1,0 +1,83 @@
+package poker
+
+import (
+	"github.com/Pieczasz/tty-cards/internal/tui/components"
+	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
+
+	lg "charm.land/lipgloss/v2"
+)
+
+type layout struct {
+	artOpponents bool
+	artTable     bool
+}
+
+var (
+	allArt          = layout{artOpponents: true, artTable: true}
+	artBoardAndHero = layout{artTable: true}
+	allCompact      = layout{}
+)
+
+const seatTextRows = 3
+
+type tableParts struct {
+	top, left, center, right, hero string
+}
+
+func (m *model) renderTable() string {
+	p := m.fittingParts()
+	midH := max(m.Global.Height-lg.Height(p.top)-lg.Height(p.hero), 0)
+	mid := gameview.RenderTableRow(m.Global.Width, midH, p.left, p.center, p.right)
+
+	return styles.Clamp(m.Global.Width, m.Global.Height, styles.JoinVertical(lg.Left,
+		styles.PadCenter(m.Global.Width, p.top),
+		styles.Clamp(m.Global.Width, midH, mid),
+		styles.PadCenter(m.Global.Width, p.hero),
+	))
+}
+
+func (m *model) fittingParts() tableParts {
+	zones := m.seatZones()
+	if !gameview.IsCompact(m.Global.Width, m.Global.Height) {
+		table := m.renderBoardAndHero(artBoardAndHero)
+		for _, l := range []layout{allArt, artBoardAndHero} {
+			if l.artOpponents && !m.hasRowsForArtSeats(zones, table) {
+				continue
+			}
+			if p := m.withOpponents(table, zones, l); m.fits(p) {
+				return p
+			}
+		}
+	}
+	return m.withOpponents(m.renderBoardAndHero(allCompact), zones, allCompact)
+}
+
+func (m *model) renderBoardAndHero(l layout) tableParts {
+	return tableParts{center: m.renderCenter(!l.artTable), hero: m.renderHero(!l.artTable)}
+}
+
+func (m *model) withOpponents(p tableParts, zones gameview.TableZones[seat], l layout) tableParts {
+	p.top = m.renderTopRow(zones.Top, !l.artOpponents, l.artTable)
+	p.left = m.renderSideStack(zones.Left, !l.artOpponents, gameview.OrientationLeft)
+	p.right = m.renderSideStack(zones.Right, !l.artOpponents, gameview.OrientationRight)
+	return p
+}
+
+// Drawing card art only to find it does not fit is most of the cost of a frame.
+func (m *model) hasRowsForArtSeats(zones gameview.TableZones[seat], table tableParts) bool {
+	artSeatRows := lg.Height(components.FaceDownCard(m.Global.Palette())) + seatTextRows
+	sides := max(len(zones.Left), len(zones.Right)) * artSeatRows
+	rows := max(lg.Height(table.center), sides) + lg.Height(table.hero)
+	if len(zones.Top) > 0 {
+		rows += artSeatRows + 1
+	}
+	return rows <= m.Global.Height
+}
+
+func (m *model) fits(p tableParts) bool {
+	mid := max(lg.Height(p.left), lg.Height(p.center), lg.Height(p.right))
+	middleWidth := 2*max(lg.Width(p.left), lg.Width(p.right)) + lg.Width(p.center)
+	return lg.Height(p.top)+mid+lg.Height(p.hero) <= m.Global.Height &&
+		max(lg.Width(p.top), middleWidth, lg.Width(p.hero)) <= m.Global.Width
+}

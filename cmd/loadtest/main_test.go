@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The percentiles are the tool's output, so an off-by-one here misreports every run.
 func TestPct(t *testing.T) {
 	t.Parallel()
 	ten := []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
@@ -78,10 +77,7 @@ func TestDrain(t *testing.T) {
 	})
 }
 
-// Players are seated in connect order, spread through the ramp, in whole tables with
-// the host connecting first - a guest ahead of its host would wait on a code no one
-// has published.
-func TestPlanRoles(t *testing.T) {
+func TestPlanRoles_SeatsWholeTablesHostFirst(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name     string
@@ -129,7 +125,6 @@ func TestPlanRoles(t *testing.T) {
 	}
 }
 
-// The refusals the owner has to act on are told apart, each naming the setting.
 func TestRefusalsAreNamed(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -141,7 +136,7 @@ func TestRefusalsAreNamed(t *testing.T) {
 		{name: "dial timeout", err: dialError(&net.OpError{Op: "dial", Err: timeoutError{}}), want: "MAX_CONNECTIONS"},
 		{name: "other dial error", err: dialError(errors.New("connection refused")), want: "dial/auth: connection refused"},
 		{name: "registration budget", err: endedError("too many new accounts from your network; please try again later\n"), want: "REGISTRATION_LIMIT"},
-		{name: "name taken", err: endedError("could not register that name; try another with ssh -l <name>\n"), want: "-prefix"},
+		{name: "name taken", err: endedError("that name is taken; try another with ssh -l <name>\n"), want: "-prefix"},
 		{name: "server full", err: endedError("The server is full right now - please try again in a few minutes.\n"), want: "MAX_CONNECTIONS"},
 		{name: "silent hang-up", err: endedError(""), want: "no message"},
 		{name: "anything else is quoted", err: endedError("\nboom\nmore"), want: "server: boom"},
@@ -160,9 +155,6 @@ func (timeoutError) Error() string   { return "i/o timeout" }
 func (timeoutError) Timeout() bool   { return true }
 func (timeoutError) Temporary() bool { return true }
 
-// refusingServer is an ssh server that accepts any key and refuses every session the
-// way the real one does - a line on stderr and a non-zero exit, the shape wish.Fatalf
-// gives it - with message.
 func refusingServer(t *testing.T, message string) string {
 	t.Helper()
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -179,8 +171,6 @@ func refusingServer(t *testing.T, message string) string {
 	return ln.Addr().String()
 }
 
-// A server that hangs up at once is a refusal with a reason on stderr, and the report
-// has to carry that reason - the budget to raise - not "ended with no message".
 func TestClient_NamesTheServersRefusal(t *testing.T) {
 	t.Parallel()
 	for range 20 {

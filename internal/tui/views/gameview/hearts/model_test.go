@@ -2,6 +2,7 @@ package hearts
 
 import (
 	"slices"
+	"strings"
 	"uuid"
 
 	"testing"
@@ -32,8 +33,6 @@ func startedTable(t *testing.T) (*game.Engine, *model) {
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
 
-	// A real manager, because leaving the table goes through it: the view is
-	// constructed exactly as app.go builds it.
 	global := router.GlobalContext{
 		Player:       lobby.NewPlayer(testUser()),
 		LobbyManager: lobby.NewManager(t.Context(), nil, game.NewRegistry()),
@@ -56,9 +55,6 @@ func TestSyncState_LoadsHeartsExtra(t *testing.T) {
 	assert.False(t, m.heartsBroken)
 }
 
-// The pass staging used to be keyed by hand position, which survives a re-sort or a
-// re-deal underneath it and then passes cards the player never picked. Keyed by card,
-// a hand that moves around keeps the same three cards staged.
 func TestPassSelection_FollowsTheCardsNotThePositions(t *testing.T) {
 	t.Parallel()
 
@@ -75,30 +71,24 @@ func TestPassSelection_FollowsTheCardsNotThePositions(t *testing.T) {
 	}
 
 	m.Selected = 1
-	m.handleSpace()
+	m.togglePassSelection()
 	m.Selected = 2
-	m.handleSpace()
+	m.togglePassSelection()
 	require.Len(t, m.passSelected, 2)
 
-	// The same cards, dealt back in a different order.
 	m.Base.Hand = []deck.Card{hand[2], hand[3], hand[0], hand[1]}
-	assert.Equal(t, map[int]struct{}{0: {}, 3: {}}, m.passIndices(),
+	assert.Equal(t, map[int]struct{}{0: {}, 3: {}}, m.passSelectedIndexes(),
 		"the markers move with the cards")
 
-	// A card that left the hand stops being staged.
 	m.Base.Hand = []deck.Card{hand[0], hand[2]}
 	m.prunePassSelection()
 	assert.Equal(t, map[deck.Card]struct{}{hand[2]: {}}, m.passSelected)
 
-	// And the staging goes entirely once the pass is over.
 	m.phase = logic.PhaseTrickPlay
 	m.prunePassSelection()
 	assert.Empty(t, m.passSelected)
 }
 
-// The three maps the Sync callback lifts out of the engine state are shared with the
-// engine until they are cloned. An aliased one is a data race under -race and, worse,
-// lets the next trick rewrite the numbers a player is reading.
 func TestSyncState_CopiesTheMapsItKeepsFromTheEngine(t *testing.T) {
 	t.Parallel()
 	engine, m := startedTable(t)
@@ -111,7 +101,7 @@ func TestSyncState_CopiesTheMapsItKeepsFromTheEngine(t *testing.T) {
 		s.CumulativeScores = map[string]int{"1": 40}
 	})
 	m.syncState()
-	require.Equal(t, 4, m.handPoints["1"])
+	require.Equal(t, 4, m.chargedPoints["1"])
 
 	engine.WithState(func(state *game.State) {
 		s, ok := state.Extra.(*logic.State)
@@ -122,13 +112,11 @@ func TestSyncState_CopiesTheMapsItKeepsFromTheEngine(t *testing.T) {
 	})
 
 	assert.Equal(t, deck.Ace, m.trickCards["2"].Rank, "the trick is cloned, not aliased")
-	assert.Equal(t, 4, m.handPoints["1"])
+	assert.Equal(t, 4, m.chargedPoints["1"])
 	assert.Equal(t, 40, m.cumulativeScores["1"])
 }
 
-// Space stages a card for the pass. Three is the whole rule: a fourth must be refused
-// rather than silently replacing one, and toggling the same card takes it back.
-func TestHandleSpace_StagesAtMostThreeCards(t *testing.T) {
+func TestTogglePassSelection_StagesAtMostThreeCards(t *testing.T) {
 	t.Parallel()
 	_, m := startedTable(t)
 	m.phase = logic.PhasePassing
@@ -146,7 +134,7 @@ func TestHandleSpace_StagesAtMostThreeCards(t *testing.T) {
 	assert.Len(t, m.passSelected, 2, "space on a staged card takes it back")
 }
 
-func TestHandleSpace_IsInertOutsideThePassPhase(t *testing.T) {
+func TestTogglePassSelection_IsInertOutsideThePassPhase(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -168,8 +156,6 @@ func TestHandleSpace_IsInertOutsideThePassPhase(t *testing.T) {
 	}
 }
 
-// Passing fewer than three is the commonest mistake at the table, so it has to come
-// back as a message rather than an engine rejection the player cannot act on.
 func TestSubmitPass_RefusesAnythingButThreeCards(t *testing.T) {
 	t.Parallel()
 	_, m := startedTable(t)
@@ -241,8 +227,6 @@ func TestInit_ArmsBothTheFeedAndTheClock(t *testing.T) {
 	assert.NotNil(t, m.Init())
 }
 
-// tableOnTurn seats the view as whichever player the engine put on turn, so the test
-// does not depend on where the deal landed.
 func tableOnTurn(t *testing.T) (*game.Engine, *model) {
 	t.Helper()
 	engine, _ := startedTable(t)
@@ -261,9 +245,6 @@ func tableOnTurn(t *testing.T) (*game.Engine, *model) {
 	return engine, m
 }
 
-// The refusal belongs to the pass it refused: once the pass is made without the
-// player - the auto-pass - it has nothing left to say and must not sit through the
-// trick play that follows.
 func TestSubmitPass_RefusalClearsOnceThePassIsMade(t *testing.T) {
 	t.Parallel()
 	engine, m := tableOnTurn(t)
@@ -281,8 +262,6 @@ func TestSubmitPass_RefusalClearsOnceThePassIsMade(t *testing.T) {
 	assert.NoError(t, m.ActionErr)
 }
 
-// Three staged cards and enter is the pass. An accepted one clears the staging, or the
-// markers would sit over the cards the next hand deals into those positions.
 func TestSubmitPass_SendsTheThreeStagedCards(t *testing.T) {
 	t.Parallel()
 	engine, m := tableOnTurn(t)
@@ -314,8 +293,7 @@ func TestHandleEnter_PlaysTheCardUnderTheCursor(t *testing.T) {
 
 	_, _ = m.Update(tuitest.Key("enter"))
 
-	// The engine is still passing, so it refuses the play: the refusal is the proof the
-	// card reached it, and it has to come back as a message rather than vanish.
+	// The engine is still passing: its refusal is the proof the card reached it.
 	require.Error(t, m.ActionErr)
 	assert.Contains(t, m.Base.Hand, card, "a refused card stays in the hand")
 }
@@ -327,7 +305,6 @@ func TestHandleEnter_TheSeatOnTurnDealsTheNextHand(t *testing.T) {
 
 	_, _ = m.Update(tuitest.Key("enter"))
 
-	// The engine's hand is not over, so the deal is refused - but it was asked for.
 	assert.Error(t, m.ActionErr)
 }
 
@@ -339,4 +316,72 @@ func TestUpdate_IgnoresWhatIsNotAKey(t *testing.T) {
 	_, cmd := m.Update(struct{}{})
 	assert.Nil(t, cmd)
 	assert.Equal(t, before, m.Selected)
+}
+
+func playTheLastTrickOfAMoonShot(t *testing.T, engine *game.Engine) {
+	t.Helper()
+	seats := []string{testutil.SeatID(1), testutil.SeatID(2), testutil.SeatID(3), testutil.SeatID(4)}
+	lastCards := []deck.Card{
+		{Rank: deck.Ace, Suit: deck.Hearts}, {Rank: deck.Two, Suit: deck.Diamonds},
+		{Rank: deck.Three, Suit: deck.Diamonds}, {Rank: deck.Four, Suit: deck.Diamonds},
+	}
+	engine.WithState(func(state *game.State) {
+		s, ok := state.Extra.(*logic.State)
+		require.True(t, ok)
+		s.Phase = logic.PhaseTrickPlay
+		s.PendingPasses = nil
+		s.TricksPlayed = 12
+		s.HeartsBroken = true
+		s.HandPoints = map[string]int{seats[0]: 25}
+		for i, p := range state.Players {
+			p.Cards = []deck.Card{lastCards[i]}
+		}
+		state.CurrentTurn = 0
+	})
+	for i, id := range seats {
+		require.NoError(t, engine.SubmitAction(id, logic.ActionPlayCard{Card: lastCards[i]}))
+	}
+}
+
+func scoreboardRow(t *testing.T, screen, name string) string {
+	t.Helper()
+	for line := range strings.SplitSeq(screen, "\n") {
+		row := strings.Join(strings.Fields(strings.Trim(line, "│ ")), " ")
+		if strings.HasPrefix(row, name+" ") && !strings.Contains(row, "shot the moon") {
+			return row
+		}
+	}
+	require.Fail(t, "no scoreboard row for "+name)
+	return ""
+}
+
+func TestView_HandOverAfterAMoonShotShowsWhatEachSeatWasCharged(t *testing.T) {
+	t.Parallel()
+	engine, m := startedTable(t)
+	playTheLastTrickOfAMoonShot(t, engine)
+	m.syncState()
+
+	out := tuitest.StripANSI(m.View().Content)
+
+	assert.Contains(t, out, "alice shot the moon: +26 to everyone else")
+	assert.Regexp(t, `^alice .* 0 0$`, scoreboardRow(t, out, "alice"))
+	for _, charged := range []string{"bob", "carol", "dave"} {
+		assert.Regexp(t, `^`+charged+` .* 26 26$`, scoreboardRow(t, out, charged))
+	}
+}
+
+func TestView_HandOverShowsTheLastTrickAndWhoTookIt(t *testing.T) {
+	t.Parallel()
+	engine, m := startedTable(t)
+	playTheLastTrickOfAMoonShot(t, engine)
+	m.syncState()
+
+	out := tuitest.StripANSI(m.View().Content)
+
+	assert.Contains(t, out, "last trick")
+	assert.Contains(t, scoreboardRow(t, out, "alice"), "[ A♥] took it")
+	assert.Contains(t, scoreboardRow(t, out, "bob"), "[ 2♦]")
+	assert.Contains(t, scoreboardRow(t, out, "carol"), "[ 3♦]")
+	assert.Contains(t, scoreboardRow(t, out, "dave"), "[ 4♦]")
+	assert.NotContains(t, scoreboardRow(t, out, "bob"), "took it")
 }

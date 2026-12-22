@@ -11,8 +11,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 )
 
-// BenchmarkLeaderboardView_Render is the cost of one frame. The board renders on
-// navigation rather than on a tick, so this is per visit, not per second.
 func BenchmarkLeaderboardView_Render(b *testing.B) {
 	rankings := make([]db.Ranking, 0, 25)
 	for i := range 25 {
@@ -23,8 +21,6 @@ func BenchmarkLeaderboardView_Render(b *testing.B) {
 			Game:   db.Game{Name: "Poker"},
 		})
 	}
-	// filters is not optional: View reads the current one for its footer, so a
-	// literal without it panics where the real view, built by New, never can.
 	m := &model{
 		global:   router.GlobalContext{Width: 120, Height: 40, Theme: styles.NewTheme(true)},
 		rankings: rankings,

@@ -16,9 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// benchTable seats n players and returns the view belonging to the first. Rendering
-// is the per-frame cost every client pays, so it is measured at the table sizes the
-// games actually support.
 func benchTable(b *testing.B, n int) *model {
 	b.Helper()
 	engine := game.NewEngine(&logic.Rules{}, testutil.Players(n))
@@ -32,7 +29,6 @@ func benchTable(b *testing.B, n int) *model {
 	return m
 }
 
-// BenchmarkPokerView_Render is the cost of one frame for one client.
 func BenchmarkPokerView_Render(b *testing.B) {
 	for _, seats := range []int{2, 6, 9} {
 		b.Run(fmt.Sprintf("seats=%d", seats), func(b *testing.B) {
@@ -45,8 +41,6 @@ func BenchmarkPokerView_Render(b *testing.B) {
 	}
 }
 
-// BenchmarkPokerView_SyncState is the read half: what a client does when an event says the
-// table moved, before it renders.
 func BenchmarkPokerView_SyncState(b *testing.B) {
 	for _, seats := range []int{2, 9} {
 		b.Run(fmt.Sprintf("seats=%d", seats), func(b *testing.B) {
@@ -59,8 +53,6 @@ func BenchmarkPokerView_SyncState(b *testing.B) {
 	}
 }
 
-// BenchmarkPokerView_Frame is sync plus render: one complete reaction to one event, which
-// is what a tick or a broadcast actually costs a session.
 func BenchmarkPokerView_Frame(b *testing.B) {
 	m := benchTable(b, 6)
 	b.ReportAllocs()
@@ -70,9 +62,6 @@ func BenchmarkPokerView_Frame(b *testing.B) {
 	}
 }
 
-// TestCapacity_FrameBytesAndSessionMemory reports what one client costs in bytes on
-// the wire and in retained heap. Bandwidth and RAM budgets both come off these.
-//
 //nolint:paralleltest // measures process-wide heap, so it cannot share the process
 func TestCapacity_FrameBytesAndSessionMemory(t *testing.T) {
 	engine := game.NewEngine(&logic.Rules{}, testutil.Players(6))
@@ -87,8 +76,6 @@ func TestCapacity_FrameBytesAndSessionMemory(t *testing.T) {
 	frame := first.View().Content
 	t.Logf("MEASUREMENT one 6-seat poker frame at 120x40: %d bytes of ANSI", len(frame))
 
-	// Each extra session subscribes to the engine, which is a 256-slot event channel
-	// plus the view model itself.
 	for range 3 {
 		runtime.GC()
 	}
@@ -116,10 +103,7 @@ func TestCapacity_FrameBytesAndSessionMemory(t *testing.T) {
 	}
 }
 
-// BenchmarkPokerView_RenderParallel measures whether rendering scales across cores.
 func BenchmarkPokerView_RenderParallel(b *testing.B) {
-	// Each worker opens its own table; they are closed here, on the benchmark's own
-	// goroutine, once every worker is done.
 	var mu sync.Mutex
 	var engines []*game.Engine
 	var models []*model
@@ -144,8 +128,7 @@ func BenchmarkPokerView_RenderParallel(b *testing.B) {
 	})
 }
 
-// benchParallelTable is benchTable without b.Cleanup, which is not safe to call from
-// a parallel worker goroutine; the caller closes what it returns.
+// No b.Cleanup: it is unsafe on a parallel worker, so the caller closes what this returns.
 //
 //nolint:thelper // runs on a parallel worker, so it must not register as a helper
 func benchParallelTable(b *testing.B, n int) (*game.Engine, *model) {
@@ -161,16 +144,11 @@ func benchParallelTable(b *testing.B, n int) (*game.Engine, *model) {
 	return engine, m
 }
 
-// TestCapacity_TableRenderRate reports the frames a whole table generates per second
-// while one player's clock runs out - the most expensive thing a table does, and the
-// number that sets the server's worst case.
-//
 //nolint:paralleltest // reports a measurement, kept off shared timing
 func TestCapacity_TableRenderRate(t *testing.T) {
 	const seats = 6
-	const window = 6.0 // seconds spent below the tenths threshold
+	const window = 6.0
 
-	// The seat on turn ticks ten times a second; everyone watching stays at one.
 	onTurn := 1000.0 / 100.0
 	watching := 1.0
 	gated := onTurn + float64(seats-1)*watching

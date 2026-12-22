@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 
 	lg "charm.land/lipgloss/v2"
@@ -17,8 +19,6 @@ func TestMatchOverTitle(t *testing.T) {
 	assert.Equal(t, "MATCH COMPLETE", MatchOverTitle(""), "a match with no winner names nobody")
 }
 
-// Hearts, gin and poker all end a hand through this screen, so its order is the order
-// every one of them reads in: headlines, the game's own block, the standings, the hint.
 func TestRenderHandOver_DrawsEveryPartInOrder(t *testing.T) {
 	t.Parallel()
 	h := HandOver{
@@ -26,13 +26,13 @@ func TestRenderHandOver_DrawsEveryPartInOrder(t *testing.T) {
 		Subtitle: "bob took it",
 		Body:     "moon shot",
 		Rows:     []string{"alice  12", "bob     4"},
-		Hint:     "enter -> next hand",
+		Hints:    []styles.Hint{{Key: "enter", Label: "next hand"}},
 	}
 
 	out := tuitest.StripANSI(RenderHandOver(testContext(80, 24), h))
 
 	at := -1
-	for _, part := range []string{h.Title, h.Subtitle, h.Body, h.Rows[0], h.Rows[1], h.Hint} {
+	for _, part := range []string{h.Title, h.Subtitle, h.Body, h.Rows[0], h.Rows[1], "enter next hand"} {
 		i := strings.Index(out, part)
 		require.GreaterOrEqualf(t, i, 0, "%q is missing from the hand-over screen", part)
 		assert.Greaterf(t, i, at, "%q is out of order", part)
@@ -40,8 +40,6 @@ func TestRenderHandOver_DrawsEveryPartInOrder(t *testing.T) {
 	}
 }
 
-// The standings are a column: a shorter row centred on its own would no longer line up
-// its score with the one above it.
 func TestRenderHandOver_RowsShareALeftEdge(t *testing.T) {
 	t.Parallel()
 	rows := []string{"alice      112", "bo 4"}
@@ -60,32 +58,39 @@ func TestRenderHandOver_RowsShareALeftEdge(t *testing.T) {
 	assert.Equal(t, starts[0], starts[1], "every standings row starts in the same column")
 }
 
-// Optional parts leave no gap: a missing subtitle or body is not a blank line between
-// the title and the rows.
 func TestRenderHandOver_OmitsEmptyOptionalParts(t *testing.T) {
 	t.Parallel()
 	g := testContext(80, 24)
-	bare := HandOver{Title: "T", Rows: []string{"row"}, Hint: "hint"}
+	bare := HandOver{Title: "T", Rows: []string{"row"}, Hints: []styles.Hint{{Label: "hint"}}}
 	withBody := bare
 	withBody.Subtitle, withBody.Body = "sub", "body"
 
-	assert.Equal(t, lg.Height(strings.TrimSpace(RenderHandOver(g, bare)))+3,
-		lg.Height(strings.TrimSpace(RenderHandOver(g, withBody))),
-		"a subtitle is one line and a body is itself plus a spacer")
+	assert.Equal(t, writtenRows(RenderHandOver(g, bare))+2, writtenRows(RenderHandOver(g, withBody)),
+		"an empty part leaves no trace")
+	assert.Equal(t, lg.Height(strings.TrimSpace(RenderHandOver(g, bare))),
+		lg.Height(strings.TrimSpace(RenderHandOver(g, withBody))), "the box is the same whatever it holds")
 }
 
-// Clamp cuts from the top, which here is the headline, so a body too tall for the
-// terminal is dropped instead: the title, standings and hint are the screen.
+func writtenRows(frame string) int {
+	written := 0
+	for line := range strings.SplitSeq(tuitest.StripANSI(frame), "\n") {
+		if strings.Trim(line, " │") != "" {
+			written++
+		}
+	}
+	return written
+}
+
 func TestRenderHandOver_ShedsATallBodyBeforeTheHeadline(t *testing.T) {
 	t.Parallel()
 	h := HandOver{
 		Title: "HAND 3 COMPLETE", Subtitle: "KNOCK",
-		Body: "card art" + strings.Repeat("\n|", 30),
-		Rows: []string{"alice 40", "bob 22"}, Hint: "enter: deal next hand",
+		Body: "card art" + strings.Repeat("\n|", 25),
+		Rows: []string{"alice 40", "bob 22"}, Hints: []styles.Hint{{Key: "enter", Label: "deal next hand"}},
 	}
 
 	out := tuitest.StripANSI(RenderHandOver(testContext(80, 24), h))
-	for _, part := range []string{h.Title, h.Subtitle, h.Rows[0], h.Hint} {
+	for _, part := range []string{h.Title, h.Subtitle, h.Rows[0], "enter deal next hand"} {
 		assert.Contains(t, out, part)
 	}
 	assert.NotContains(t, out, "card art")
@@ -93,13 +98,11 @@ func TestRenderHandOver_ShedsATallBodyBeforeTheHeadline(t *testing.T) {
 		"a body that fits is kept")
 }
 
-// The screen is the whole terminal, so however small it gets the frame cannot grow
-// past it and push the renderer into scrolling.
 func TestRenderHandOver_FitsTheTerminal(t *testing.T) {
 	t.Parallel()
 	h := HandOver{
 		Title: "MATCH COMPLETE - somebody wins", Subtitle: "sub", Body: "a body line",
-		Rows: []string{"alice 1", "bob 2", "carol 3", "dave 4"}, Hint: LobbyHint,
+		Rows: []string{"alice 1", "bob 2", "carol 3", "dave 4"}, Hints: LobbyHints,
 	}
 	for _, size := range []struct{ w, h int }{{20, 6}, {40, 12}, {80, 24}, {120, 50}} {
 		out := RenderHandOver(testContext(size.w, size.h), h)

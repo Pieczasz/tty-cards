@@ -1,6 +1,7 @@
 package gameview
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -30,23 +31,26 @@ func shedTableAt(width, height int) *ShedTable {
 	}
 }
 
-// Selection is suppressed, not just unhighlighted: while the picker is open the hand
-// cursor is frozen, and a highlight on a card the player cannot move reads as live.
-func TestShedTable_ThePickerDropsTheHandHighlight(t *testing.T) {
+func TestShedTable_ThePickerKeepsTheCardBeingPlayedMarked(t *testing.T) {
 	t.Parallel()
 
 	tbl := shedTableAt(120, 50)
 	tbl.Selected = 3
 	tbl.Picker.Open = true
-	picking := tbl.renderHero("")
+	picking := tbl.renderHero()
 
 	tbl.Picker.Open = false
-	tbl.Selected = -1
-	assert.Equal(t, tbl.renderHero(""), picking)
+	assert.Equal(t, tbl.renderHero(), picking, "the fan still picks out the card the suit is chosen for")
+
+	for _, size := range []tuitest.Size{{Width: 64, Height: 20}, {Width: 80, Height: 24}} {
+		tbl := shedTableAt(size.Width, size.Height)
+		tbl.Selected = 3
+		tbl.Picker.Open = true
+		hero := tuitest.StripANSI(tbl.renderHero())
+		assert.Contains(t, hero, ">5♦", "%dx%d: the strip marks the card under the picker", size.Width, size.Height)
+	}
 }
 
-// Anything that is neither the frame's nor a key - a mouse event, a paste - is not a
-// move, and must not reach the rules.
 func TestShedTable_HandleIgnoresWhatIsNotAKey(t *testing.T) {
 	t.Parallel()
 
@@ -76,8 +80,6 @@ type playedMove struct {
 	choice deck.Suit
 }
 
-// recordingMoves treats a Five as the wild, and records every play it is asked for. The
-// table is unseated, so the engine never sees the move: what reached Play is the test.
 func recordingMoves(played *[]playedMove) ShedMoves {
 	return ShedMoves{
 		Wild: func(c deck.Card) bool { return c.Rank == deck.Five },
@@ -117,8 +119,6 @@ func TestShedTable_EnterPlaysTheCardUnderTheCursor(t *testing.T) {
 		require.True(t, tbl.Picker.Open, "the wild opens the picker instead of playing")
 		require.Empty(t, played)
 
-		// right then down on the two-by-two grid is the fourth choice; the digit and the
-		// arrows leave the hand cursor where it was.
 		pressKeys(tbl, moves, "l", "j", "0", "enter")
 		assert.Equal(t, 3, tbl.Selected, "the hand cursor is frozen behind the picker")
 		assert.Equal(t, []playedMove{{tbl.Base.Hand[3], deck.Clubs}}, played)
@@ -155,14 +155,11 @@ func TestShedTable_DrawOnlyOnYourTurnAndNotBehindThePicker(t *testing.T) {
 			tbl.Base.MyTurn, tbl.Picker.Open = tc.myTurn, tc.picking
 			pressKeys(tbl, ShedMoves{}, "d")
 
-			// Unseated, a submitted draw comes back refused; one never sent leaves no error.
 			assert.Equal(t, tc.wantSubmit, tbl.ActionErr != nil)
 		})
 	}
 }
 
-// Esc is overloaded: it cancels the picker while one is open and asks to leave the
-// table otherwise. Collapsing the two would forfeit a seat on a mistyped cancel.
 func TestShedTable_EscClosesThePickerBeforeItMeansLeaving(t *testing.T) {
 	t.Parallel()
 	tbl := shedTableAt(80, 40)
@@ -178,13 +175,11 @@ func TestShedTable_EscClosesThePickerBeforeItMeansLeaving(t *testing.T) {
 	assert.True(t, confirming, "the second asks before forfeiting")
 }
 
-// The picker belongs to the hero's turn: a turn lost to the clock takes it down.
 func TestShedTable_SyncClosesThePickerOffTurn(t *testing.T) {
 	t.Parallel()
 	tbl := shedTableAt(80, 40)
 	tbl.Picker.Show()
 
-	// Unbound, a sync reads an empty table, which is nobody's turn.
 	tbl.Sync(nil)
 	assert.False(t, tbl.Picker.Open)
 }
@@ -193,52 +188,43 @@ func TestShedTable_RenderTableShowsThePickerInPlaceOfThePile(t *testing.T) {
 	t.Parallel()
 	tbl := shedTableAt(100, 40)
 
-	out := tbl.RenderTable("THE PILE", "").Content
+	out := tbl.RenderTable("THE PILE").Content
 	assert.Contains(t, out, "THE PILE")
 
 	tbl.Picker.Show()
-	out = tbl.RenderTable("THE PILE", "").Content
+	out = tbl.RenderTable("THE PILE").Content
 	assert.NotContains(t, out, "THE PILE")
 	assert.Contains(t, out, "Pick:")
 
 	tbl.Base.Phase = game.Finished
-	assert.Contains(t, tbl.RenderTable("THE PILE", "").Content, "Game Over")
+	assert.Contains(t, tbl.RenderTable("THE PILE").Content, "MATCH COMPLETE")
 }
 
-// enter and d do nothing off turn, so a waiting seat is not offered them: a hint for a
-// key that does nothing reads as a broken key. Hearts and gin already worked this way.
 func TestShedTable_OffTurnHintsOfferNoPlayKeys(t *testing.T) {
 	t.Parallel()
 	tbl := shedTableAt(120, 50)
 
-	assert.Contains(t, tuitest.StripANSI(tbl.RenderTable("", "").Content), HandKeyHints)
+	assert.Contains(t, tuitest.StripANSI(tbl.RenderTable("").Content), "d draw")
 
 	tbl.Base.MyTurn = false
-	out := tuitest.StripANSI(tbl.RenderTable("", "").Content)
-	assert.Contains(t, out, WaitingKeyHints)
-	assert.NotContains(t, out, "d: draw")
-	assert.NotContains(t, out, "enter:")
+	out := tuitest.StripANSI(tbl.RenderTable("").Content)
+	assert.Contains(t, out, "←/→ pick · 0-9 jump · esc leave")
+	assert.NotContains(t, out, "d draw")
+	assert.NotContains(t, out, "enter ")
 }
 
-// The open picker owns the keyboard: d does nothing under it and up/down move between
-// its rows, so the key line names the picker's keys and nothing the hand would take.
 func TestShedTable_OpenPickerHintsOfferOnlyThePickersKeys(t *testing.T) {
 	t.Parallel()
 	for _, size := range [][2]int{{64, 20}, {100, 30}} {
 		tbl := shedTableAt(size[0], size[1])
 		tbl.Picker.Show()
 
-		out := tuitest.StripANSI(tbl.RenderTable("", "").Content)
-		assert.NotContains(t, out, "d: draw", "%dx%d", size[0], size[1])
-		assert.Contains(t, out, "up/k: up", "%dx%d", size[0], size[1])
-		assert.Contains(t, out, "down/j: down", "%dx%d", size[0], size[1])
-		assert.Contains(t, out, "enter: pick", "%dx%d", size[0], size[1])
-		assert.Contains(t, out, "esc: back", "%dx%d", size[0], size[1])
+		out := tuitest.StripANSI(tbl.RenderTable("").Content)
+		assert.NotContains(t, out, "d draw", "%dx%d", size[0], size[1])
+		assert.Contains(t, out, "←/→/↑/↓ choose · enter pick · esc back", "%dx%d", size[0], size[1])
 	}
 }
 
-// A 45-card hand at 64x20 scrolls to two strip rows; the hero has to be told the
-// other cards exist, and the count must not cost the pile a row.
 func TestShedTable_ScrolledHandCountsItsHiddenCards(t *testing.T) {
 	t.Parallel()
 	tbl := shedTableAt(styles.MinWidth, styles.MinHeight)
@@ -247,25 +233,21 @@ func TestShedTable_ScrolledHandCountsItsHiddenCards(t *testing.T) {
 		tbl.Base.Hand = append(tbl.Base.Hand, deck.Card{Rank: deck.AllRanks[i%13], Suit: deck.Spades})
 	}
 
-	out := tuitest.StripANSI(tbl.RenderTable("PILE", "").Content)
-	assert.Contains(t, out, "↓17", "28 of 45 cards shown, and nothing said about the rest")
+	out := tuitest.StripANSI(tbl.RenderTable("PILE").Content)
+	assert.Contains(t, out, "↓12", "33 of 45 cards shown, and nothing said about the rest")
 	assert.Contains(t, out, "PILE")
 	assert.Equal(t, styles.MinHeight, lg.Height(out))
 	assert.Equal(t, styles.MinWidth, lg.Width(out))
 }
 
-// HandRows budgets the hand for HandKeyHints' wrapped height; a taller picker line
-// would take its extra row off the picker's frame.
 func TestPickerKeyHints_WrapNoTallerThanTheHandKeys(t *testing.T) {
 	t.Parallel()
 	for width := styles.MinWidth; width <= 120; width++ {
-		assert.LessOrEqual(t, lg.Height(styles.WrapActions(PickerKeyHints, width)),
-			lg.Height(styles.WrapActions(HandKeyHints, width)), "width %d", width)
+		assert.LessOrEqual(t, styles.KeyBarRows(width, pickerKeyHints...),
+			styles.KeyBarRows(width, handKeyHints...), "width %d", width)
 	}
 }
 
-// The frame's messages are the frame's: a resize reaches the table without touching
-// the hand or the picker.
 func TestShedTable_HandleLeavesTheFrameToSession(t *testing.T) {
 	t.Parallel()
 	tbl := shedTableAt(80, 40)
@@ -273,4 +255,62 @@ func TestShedTable_HandleLeavesTheFrameToSession(t *testing.T) {
 	_ = tbl.Handle(tea.WindowSizeMsg{Width: 120, Height: 50}, func() {}, ShedMoves{})
 	assert.Equal(t, 120, tbl.Global.Width)
 	assert.Equal(t, 0, tbl.Selected)
+}
+
+func TestShedTable_TheKeyLineMentionsTheDigitKeys(t *testing.T) {
+	t.Parallel()
+	for _, size := range tuitest.FitSizes {
+		tbl := shedTableAt(size.Width, size.Height)
+		for _, myTurn := range []bool{true, false} {
+			tbl.Base.MyTurn = myTurn
+			out := tuitest.StripANSI(tbl.RenderTable("").Content)
+			assert.Contains(t, out, "0-9 jump", "%dx%d, on turn %v", size.Width, size.Height, myTurn)
+		}
+	}
+}
+
+func TestShedTable_ThePilesAreNeverCutOffBetweenTheSideSeats(t *testing.T) {
+	t.Parallel()
+	for opponents := 1; opponents <= 9; opponents++ {
+		for width := styles.MinWidth; width <= 220; width += 4 {
+			for _, height := range []int{styles.MinHeight, 24, 40} {
+				tbl := shedTableAt(width, height)
+				for i := range opponents {
+					tbl.Base.Opponents = append(tbl.Base.Opponents,
+						game.PlayerSnapshot{ID: strconv.Itoa(i), Name: "carol_the_great" + strconv.Itoa(i), HandSize: 7})
+				}
+				out := tbl.RenderTable(tbl.RenderPiles(deck.Card{Rank: deck.Nine, Suit: deck.Hearts})).Content
+				assert.Equal(t, -1, tuitest.ClippedBoxRow(out), "%d opponents at %dx%d:\n%s",
+					opponents, width, height, tuitest.StripANSI(out))
+			}
+		}
+	}
+}
+
+func TestShedTable_ThePickerIsNeverCutOffBetweenTheSideSeats(t *testing.T) {
+	t.Parallel()
+	pickers := map[string][]string{
+		"crazy eights": {"♠ Spades", "♥ Hearts", "♦ Diamonds", "♣ Clubs"},
+		"uno":          {"Red", "Yellow", "Green", "Blue"},
+	}
+	for name, labels := range pickers {
+		for opponents := 1; opponents <= 9; opponents++ {
+			for width := styles.MinWidth; width <= 220; width += 4 {
+				for _, height := range []int{styles.MinHeight, 24, 40} {
+					tbl := shedTableAt(width, height)
+					tbl.Picker = ChoicePicker{Title: "Pick one:", Open: true}
+					for _, label := range labels {
+						tbl.Picker.Choices = append(tbl.Picker.Choices, Choice{Label: label})
+					}
+					for i := range opponents {
+						tbl.Base.Opponents = append(tbl.Base.Opponents,
+							game.PlayerSnapshot{ID: strconv.Itoa(i), Name: "WWWWWWWWWWWWWWWW", HandSize: 7})
+					}
+					out := tbl.RenderTable("").Content
+					require.Equal(t, -1, tuitest.ClippedBoxRow(out), "%s, %d opponents at %dx%d:\n%s",
+						name, opponents, width, height, tuitest.StripANSI(out))
+				}
+			}
+		}
+	}
 }

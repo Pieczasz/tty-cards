@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/db"
@@ -44,13 +46,11 @@ func testGames() []game.Module {
 	}}
 }
 
-// newManager is a manager offering every game in the catalog, the way the server's is.
 func newManager(tb testing.TB) *lobby.Manager {
 	tb.Helper()
 	return lobby.NewManager(tb.Context(), nil, catalog.NewRegistry())
 }
 
-// leaderView returns the lobby view as seen by the lobby's leader.
 func leaderView(t *testing.T) (*model, *lobby.Lobby) {
 	t.Helper()
 	manager := newManager(t)
@@ -76,14 +76,11 @@ func leaderView(t *testing.T) (*model, *lobby.Lobby) {
 	return m, l
 }
 
-// startGame seats a guest, readies the table and returns the start event the view's own
-// feed delivered: that event is the only thing that can carry a table to the view.
 func startGame(t *testing.T, m *model, l *lobby.Lobby) lobby.Event {
 	t.Helper()
 	guest := addGuest(t, m, l, 2, "bob")
 	require.NoError(t, m.global.LobbyManager.ToggleReady(l.Snapshot().Leader.Player))
 	require.NoError(t, m.global.LobbyManager.ToggleReady(guest))
-	// Closing the engine is what ends the lobby's result watcher.
 	t.Cleanup(l.ActiveGame().Close)
 	for ev := range m.lobbyChan {
 		if ev.Type == lobby.EventGameStarted {
@@ -98,7 +95,6 @@ func press(m *model, key string) (tea.Model, tea.Cmd) {
 	return m.Update(tuitest.Key(key))
 }
 
-// routeOf runs a returned command and reports the route it navigates to.
 func routeOf(t *testing.T, cmd tea.Cmd) router.Route {
 	t.Helper()
 	require.NotNil(t, cmd)
@@ -107,16 +103,13 @@ func routeOf(t *testing.T, cmd tea.Cmd) router.Route {
 	return change.ViewName
 }
 
-// A seated player cannot leave for a menu: tui.New routes every menu back to this lobby,
-// so a global shortcut would only tear the screen down and rebuild it. The lobby neither
-// advertises nor handles them, and quitting still works.
 func TestHandleKey_GlobalShortcutsAreNotOffered(t *testing.T) {
 	t.Parallel()
 	m, _ := leaderView(t)
 
 	out := tuitest.StripANSI(m.View().Content)
-	assert.Contains(t, out, "ctrl+c - Quit")
-	for _, action := range []string{"n - New Game", "f - Join Game", "p - Profile", "t - Leaderboard"} {
+	assert.Contains(t, out, "esc leave")
+	for _, action := range []string{"n new game", "f join game", "p profile", "t leaderboard"} {
 		assert.NotContains(t, out, action)
 	}
 
@@ -135,13 +128,11 @@ func TestHandleKey_LeaveConfirmFlow(t *testing.T) {
 	assert.True(t, m.showLeaveConfirm)
 	assert.Nil(t, cmd, "asking for confirmation does not navigate")
 
-	// Declining returns to the lobby and keeps the subscription.
 	_, cmd = press(m, "n")
 	assert.False(t, m.showLeaveConfirm)
 	assert.Nil(t, cmd)
 	assert.NotNil(t, m.lobbyChan)
 
-	// Confirming leaves and goes home.
 	press(m, "x")
 	_, cmd = press(m, "y")
 	assert.Equal(t, router.RouteHome, routeOf(t, cmd))
@@ -199,19 +190,19 @@ func TestAdjustSetting_TogglesVisibilityAndMode(t *testing.T) {
 	assert.True(t, l.Snapshot().Ranked)
 }
 
-// The game row is deliberately fixed once a lobby exists, and it reads straight off
-// the lobby rather than from a one-entry option list the cursor pretended to walk.
-func TestAdjustSetting_GameRowIsNoOp(t *testing.T) {
+func TestRenderSettings_TheGameIsShownButNotOfferedAsASetting(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
+	t.Cleanup(m.Close)
 
-	m.cursor = cursorGame
-	before := m.renderSettings(true)
-	press(m, "l")
-	press(m, "h")
+	for range 10 {
+		press(m, "k")
+	}
+	settings := tuitest.StripANSI(m.renderSettings(true))
 
-	assert.Equal(t, before, m.renderSettings(true))
-	assert.Contains(t, before, l.Snapshot().GameName, "the game row names the lobby's game")
+	assert.Contains(t, settings, "\n  Game: "+l.Snapshot().GameName+" ", "the game row names the lobby's game")
+	assert.NotContains(t, settings, "< "+l.Snapshot().GameName, "the game cannot change once the table exists")
+	assert.Contains(t, settings, "> Max Players: <", "the top of the cursor is the first setting that changes")
 }
 
 func TestHandleLobbyEvent_ClosedGoesHome(t *testing.T) {
@@ -219,7 +210,11 @@ func TestHandleLobbyEvent_ClosedGoesHome(t *testing.T) {
 	m, _ := leaderView(t)
 
 	_, cmd := m.Update(lobbyMsg{Type: lobby.EventLobbyClosed, src: m.lobbyChan})
-	assert.Equal(t, router.RouteHome, routeOf(t, cmd))
+	require.NotNil(t, cmd)
+	change, ok := cmd().(router.ChangeViewMsg)
+	require.True(t, ok)
+	assert.Equal(t, router.RouteHome, change.ViewName)
+	assert.Empty(t, change.Payload.Notice, "nobody was removed from a closed table")
 	assert.Nil(t, m.lobbyChan)
 }
 
@@ -227,17 +222,41 @@ func TestView_RendersLobbyAndConfirmPopup(t *testing.T) {
 	t.Parallel()
 	m, _ := leaderView(t)
 
-	out := m.View().Content
+	out := tuitest.StripANSI(m.View().Content)
 	assert.Contains(t, out, "alice")
 	assert.Contains(t, out, "Max Players")
-	assert.Contains(t, out, "Leave Lobby")
+	assert.Contains(t, out, "esc leave")
 
 	m.showLeaveConfirm = true
-	assert.Contains(t, m.View().Content, "Are you sure")
+	assert.Contains(t, m.View().Content, "Leave the lobby?")
 }
 
-// The leave confirmation answers only y, n and esc, so a footer still offering
-// "r - Ready" under it advertised a key that did nothing.
+func TestView_TheLeaderIsShownHowToChangeSettingsAndKick(t *testing.T) {
+	t.Parallel()
+	for _, size := range tuitest.FitSizes {
+		t.Run(size.Name, func(t *testing.T) {
+			t.Parallel()
+			m, l := leaderView(t)
+			t.Cleanup(m.Close)
+			m.global.Width, m.global.Height = size.Width, size.Height
+			alone := tuitest.StripANSI(m.View().Content)
+			assert.Contains(t, alone, "←/→ change")
+			assert.Contains(t, alone, "↑/↓ select")
+			assert.NotContains(t, alone, "kick", "there is nobody to kick")
+
+			bob := addGuest(t, m, l, 2, "bob")
+			m.cursor = cursorFirstGuest
+			withGuest := m.View().Content
+			assert.Contains(t, tuitest.StripANSI(withGuest), "enter kick")
+			assert.LessOrEqual(t, lg.Height(withGuest), size.Height, "taller than the terminal")
+
+			guestOut := tuitest.StripANSI(viewAs(t, m, l, bob).View().Content)
+			assert.NotContains(t, guestOut, "kick", "a guest kicks nobody")
+			assert.NotContains(t, guestOut, "←/→", "a guest changes no setting")
+		})
+	}
+}
+
 func TestView_TheLeaveConfirmFooterOffersOnlyItsOwnKeys(t *testing.T) {
 	t.Parallel()
 	m, _ := leaderView(t)
@@ -246,11 +265,9 @@ func TestView_TheLeaveConfirmFooterOffersOnlyItsOwnKeys(t *testing.T) {
 	_, _ = press(m, "x")
 	out := tuitest.StripANSI(m.View().Content)
 
-	assert.NotContains(t, out, "r - Ready", "the confirmation ignores r")
-	assert.NotContains(t, out, "x - Leave Lobby", "x does not answer the question")
-	assert.Contains(t, out, "y - Leave")
-	assert.Contains(t, out, "n - Stay")
-	assert.Contains(t, out, "ctrl+c - Quit")
+	assert.NotContains(t, out, "r ready", "the confirmation ignores r")
+	assert.NotContains(t, out, "esc leave", "esc does not answer the question")
+	assert.Contains(t, out, "y leave · n stay")
 }
 
 func TestView_NoActiveLobby(t *testing.T) {
@@ -260,9 +277,6 @@ func TestView_NoActiveLobby(t *testing.T) {
 	assert.Contains(t, m.View().Content, "No active lobby")
 }
 
-// A view with no lobby used to return a ChangeViewMsg for every message it was handed,
-// resize messages included, so the router rebuilt the home view on every keystroke and
-// every terminal resize for as long as the view stayed on screen.
 func TestUpdate_WithoutALobbyNavigatesHomeOnce(t *testing.T) {
 	t.Parallel()
 
@@ -283,8 +297,6 @@ func TestUpdate_WithoutALobbyNavigatesHomeOnce(t *testing.T) {
 	}
 }
 
-// addGuest seats another player in the lobby a view is already looking at, which is
-// what turns on the rows, the cursor range and the kick key the leader-only tests need.
 func addGuest(t *testing.T, m *model, l *lobby.Lobby, id uint64, name string) *game.Player {
 	t.Helper()
 	g := lobby.NewPlayer(testUser(id, name))
@@ -294,15 +306,10 @@ func addGuest(t *testing.T, m *model, l *lobby.Lobby, id uint64, name string) *g
 	return g
 }
 
-// rosterChanged hands the view the event its feed would deliver for a change a test
-// made to the lobby behind its back: the view draws from the snapshot it last took.
 func rosterChanged(m *model) {
 	m.Update(lobbyMsg{Type: lobby.EventPlayersUpdated, src: m.lobbyChan})
 }
 
-// The router closes the active view on navigation and the ssh layer closes the whole
-// model on disconnect, so the same view is routinely closed twice. A second Close that
-// panicked or unsubscribed again would take the session down on an ordinary logout.
 func TestClose_IsIdempotent(t *testing.T) {
 	t.Parallel()
 	m, _ := leaderView(t)
@@ -313,9 +320,6 @@ func TestClose_IsIdempotent(t *testing.T) {
 	assert.NotPanics(t, m.Close, "and the second is a no-op")
 }
 
-// Init has to hand back a live listener, and the command it returns has to wrap a real
-// lobby event: a wrapper that dropped the event would leave the view deaf while still
-// looking subscribed.
 func TestInit_ArmsTheLobbyListener(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
@@ -331,9 +335,6 @@ func TestInit_ArmsTheLobbyListener(t *testing.T) {
 	assert.Equal(t, lobby.EventSettingsUpdated, msg.Type)
 }
 
-// The router rebuilds this view on every visit, and a listener still in flight from
-// the last one hands its event to the new view. Handling it re-armed a listener on the
-// new feed beside the one Init already armed: two readers racing for one channel.
 func TestUpdate_DropsAnEventFromAnotherViewsFeed(t *testing.T) {
 	t.Parallel()
 	old, l := leaderView(t)
@@ -347,9 +348,6 @@ func TestUpdate_DropsAnEventFromAnotherViewsFeed(t *testing.T) {
 	assert.Nil(t, cmd, "a stale event must not arm a second listener")
 }
 
-// A kick that lands between the join and the router building this view was broadcast
-// before the view subscribed, so no event will ever tell it. Init has to check the seat
-// itself, or the player sits on a roster they are not in until something else happens.
 func TestInit_APlayerNoLongerSeatedGoesHome(t *testing.T) {
 	t.Parallel()
 	leaderV, l := leaderView(t)
@@ -374,7 +372,6 @@ func TestInit_APlayerNoLongerSeatedGoesHome(t *testing.T) {
 	assert.Equal(t, router.RouteHome, routeOf(t, cmd))
 }
 
-// viewAs builds this screen for the session seated as p, on the leader view's manager.
 func viewAs(t *testing.T, leaderV *model, l *lobby.Lobby, p *game.Player) *model {
 	t.Helper()
 	g := leaderV.global
@@ -385,8 +382,6 @@ func viewAs(t *testing.T, leaderV *model, l *lobby.Lobby, p *game.Player) *model
 	return m
 }
 
-// assertInitGoesHome runs Init and checks it took the player home, once, with the
-// feed released.
 func assertInitGoesHome(t *testing.T, m *model) {
 	t.Helper()
 	cmd := m.Init()
@@ -396,9 +391,6 @@ func assertInitGoesHome(t *testing.T, m *model) {
 	assert.Equal(t, router.RouteHome, routeOf(t, cmd))
 }
 
-// A closed table unmaps its seats but keeps its roster, so the snapshot still lists
-// the player while the feed refuses them: the live seat index is what says they are
-// gone, not the roster.
 func TestInit_AClosedTableGoesHome(t *testing.T) {
 	t.Parallel()
 	leaderV, l := leaderView(t)
@@ -412,8 +404,6 @@ func TestInit_AClosedTableGoesHome(t *testing.T) {
 	assertInitGoesHome(t, viewAs(t, leaderV, l, bob))
 }
 
-// A sole leader whose grace ran out closes the table on the way out; a reconnect that
-// was handed that table just before must not sit on its dead roster.
 func TestInit_ASoleLeadersClosedTableGoesHome(t *testing.T) {
 	t.Parallel()
 	leaderV, l := leaderView(t)
@@ -424,8 +414,6 @@ func TestInit_ASoleLeadersClosedTableGoesHome(t *testing.T) {
 	assertInitGoesHome(t, viewAs(t, leaderV, l, leader))
 }
 
-// A kick that lands after the view took its snapshot is not in it, and its broadcast
-// never reaches the kicked player's feed, which the kick closes.
 func TestInit_AKickAfterTheViewWasBuiltGoesHome(t *testing.T) {
 	t.Parallel()
 	leaderV, l := leaderView(t)
@@ -440,9 +428,6 @@ func TestInit_AKickAfterTheViewWasBuiltGoesHome(t *testing.T) {
 	assertInitGoesHome(t, m)
 }
 
-// The kick closes the kicked player's feed before its roster event goes out, so that
-// event never arrives: the feed ending is what has to take them home, or they sit on
-// a roster that still lists them, every key answering "player not in lobby".
 func TestFeedEnd_AKickedGuestGoesHome(t *testing.T) {
 	t.Parallel()
 	leaderV, l := leaderView(t)
@@ -458,12 +443,14 @@ func TestFeedEnd_AKickedGuestGoesHome(t *testing.T) {
 	require.NoError(t, leaderV.global.LobbyManager.Kick(l.Snapshot().Leader.Player, bob))
 
 	_, cmd := m.Update(listen())
-	assert.Equal(t, router.RouteHome, routeOf(t, cmd))
+	require.NotNil(t, cmd)
+	change, ok := cmd().(router.ChangeViewMsg)
+	require.True(t, ok)
+	assert.Equal(t, router.RouteHome, change.ViewName)
+	assert.Equal(t, "You were removed from the table by alice.", change.Payload.Notice, "a kick says who")
 	assert.Nil(t, m.lobbyChan)
 }
 
-// A feed that ends while the player is still seated leaves a roster that will not
-// move again, and the player is told so rather than left watching it.
 func TestFeedEnd_StillSeatedSaysTheRosterStoppedUpdating(t *testing.T) {
 	t.Parallel()
 	m, _ := leaderView(t)
@@ -478,8 +465,6 @@ func TestFeedEnd_StillSeatedSaysTheRosterStoppedUpdating(t *testing.T) {
 	assert.Contains(t, m.View().Content, "rejoin the lobby")
 }
 
-// A nil lobby has nothing to wait in, so Init takes the player home rather than waiting
-// for the first message to arrive.
 func TestInit_WithoutALobbyGoesHome(t *testing.T) {
 	t.Parallel()
 	m, ok := New(router.GlobalContext{}, nil).(*model)
@@ -488,8 +473,6 @@ func TestInit_WithoutALobbyGoesHome(t *testing.T) {
 	assert.Equal(t, router.RouteHome, routeOf(t, m.Init()))
 }
 
-// A reconnecting player whose seat survived the disconnect grace belongs back at the
-// table, not on a roster screen for a game that is already running.
 func TestInit_ReconnectIntoAnActiveGameRoutesToTheTable(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
@@ -499,8 +482,6 @@ func TestInit_ReconnectIntoAnActiveGameRoutesToTheTable(t *testing.T) {
 	require.NoError(t, m.global.LobbyManager.ToggleReady(guest))
 	engine := l.ActiveGame()
 	require.NotNil(t, engine)
-	// The lobby watches the engine on a goroutine; closing it is what lets that
-	// goroutine finish rather than parking for the rest of the run.
 	t.Cleanup(engine.Close)
 
 	cmd := m.Init()
@@ -512,9 +493,6 @@ func TestInit_ReconnectIntoAnActiveGameRoutesToTheTable(t *testing.T) {
 	assert.Nil(t, m.lobbyChan, "the lobby feed is released on the way to the table")
 }
 
-// The whole point of the lobby screen is that it hands the player over when the game
-// starts; the payload is this session's own seat at the table that started, never the
-// engine behind it.
 func TestHandleLobbyEvent_GameStartedRoutesToTheGameView(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
@@ -531,8 +509,6 @@ func TestHandleLobbyEvent_GameStartedRoutesToTheGameView(t *testing.T) {
 	assert.Nil(t, m.lobbyChan, "the lobby feed is released on the way to the table")
 }
 
-// A start with no engine is a server bug, not a reason to eject the player: the listener
-// has to stay armed or this view goes deaf while still holding a subscriber slot.
 func TestHandleLobbyEvent_GameStartedWithoutAnEngineKeepsListening(t *testing.T) {
 	t.Parallel()
 	m, _ := leaderView(t)
@@ -544,8 +520,6 @@ func TestHandleLobbyEvent_GameStartedWithoutAnEngineKeepsListening(t *testing.T)
 	assert.NotNil(t, m.lobbyChan, "and the subscription is retained")
 }
 
-// Settings the leader changed have to land on the guests' screens, and the cursor has
-// to come back inside a roster that just lost rows under it.
 func TestHandleLobbyEvent_RefreshesSettingsAndClampsTheCursor(t *testing.T) {
 	t.Parallel()
 
@@ -561,7 +535,7 @@ func TestHandleLobbyEvent_RefreshesSettingsAndClampsTheCursor(t *testing.T) {
 			require.NoError(t, l.SetPrivate(l.Snapshot().Leader.Player, true))
 			require.NoError(t, l.SetRanked(l.Snapshot().Leader.Player, true))
 			require.NoError(t, l.SetMaxPlayers(l.Snapshot().Leader.Player, 5))
-			m.cursor = cursorFirstGuest + 4 // a row for a guest who has since left
+			m.cursor = cursorFirstGuest + 4
 
 			_, cmd := m.Update(lobbyMsg{Type: evType, src: m.lobbyChan})
 
@@ -574,9 +548,6 @@ func TestHandleLobbyEvent_RefreshesSettingsAndClampsTheCursor(t *testing.T) {
 	}
 }
 
-// A roster event that no longer lists the player takes them home. Without the
-// once-guard it would re-issue the navigation for every later event and the router
-// would rebuild the home view each time.
 func TestHandleLobbyEvent_PlayerNoLongerInTheRosterGoesHomeOnce(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
@@ -590,7 +561,11 @@ func TestHandleLobbyEvent_PlayerNoLongerInTheRosterGoesHomeOnce(t *testing.T) {
 	require.NoError(t, m.global.LobbyManager.Kick(l.Snapshot().Leader.Player, guest))
 
 	_, cmd := guestModel.Update(lobbyMsg{Type: lobby.EventPlayersUpdated, src: guestModel.lobbyChan})
-	assert.Equal(t, router.RouteHome, routeOf(t, cmd))
+	require.NotNil(t, cmd)
+	change, ok := cmd().(router.ChangeViewMsg)
+	require.True(t, ok)
+	assert.Equal(t, router.RouteHome, change.ViewName)
+	assert.Equal(t, "You were removed from the table by alice.", change.Payload.Notice, "a kick says who")
 	assert.Nil(t, guestModel.lobbyChan)
 
 	_, cmd = guestModel.Update(lobbyMsg{Type: lobby.EventPlayersUpdated, src: guestModel.lobbyChan})
@@ -599,8 +574,6 @@ func TestHandleLobbyEvent_PlayerNoLongerInTheRosterGoesHomeOnce(t *testing.T) {
 	m.Close()
 }
 
-// Only the leader owns the settings. A guest pressing the same keys must not move a
-// cursor they cannot act on, nor flip a setting the lobby would reject anyway.
 func TestHandleKey_GuestCannotDriveTheForm(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
@@ -638,8 +611,6 @@ func TestHandleKey_EnterKicksTheSelectedGuest(t *testing.T) {
 		assert.Empty(t, l.Snapshot().Guests)
 	})
 
-	// The cursor is clamped on roster events, but an enter racing a guest's departure
-	// must not index past the list.
 	t.Run("a guest row with nobody on it", func(t *testing.T) {
 		t.Parallel()
 		m, l := leaderView(t)
@@ -650,22 +621,17 @@ func TestHandleKey_EnterKicksTheSelectedGuest(t *testing.T) {
 		assert.Empty(t, l.Snapshot().Guests)
 	})
 
-	// A lobby torn down underneath the view still answers IsLeader, so the kick reaches
-	// the manager and fails there. The view has to survive that, not crash on it.
 	t.Run("the lobby is already gone", func(t *testing.T) {
 		t.Parallel()
 		m, l := leaderView(t)
 		addGuest(t, m, l, 2, "bob")
 		m.cursor = cursorFirstGuest
-		// Tearing a lobby down is a server-side call the view itself never makes.
 		m.global.LobbyManager.RemoveLobby(l.Code())
 
 		assert.NotPanics(t, func() { press(m, "enter") })
 	})
 }
 
-// r is the one key a guest does own. A rejected toggle has to surface, since a player
-// who sees nothing happen will just press it again.
 func TestHandleKey_ReadyTogglesAndReportsFailure(t *testing.T) {
 	t.Parallel()
 
@@ -673,7 +639,7 @@ func TestHandleKey_ReadyTogglesAndReportsFailure(t *testing.T) {
 		t.Parallel()
 		m, l := leaderView(t)
 		t.Cleanup(m.Close)
-		addGuest(t, m, l, 2, "bob") // a second seat, so readying up does not start the game
+		addGuest(t, m, l, 2, "bob")
 
 		m.actionErr = assert.AnError
 		press(m, "r")
@@ -688,7 +654,7 @@ func TestHandleKey_ReadyTogglesAndReportsFailure(t *testing.T) {
 		t.Cleanup(m.Close)
 
 		global := m.global
-		global.Player = lobby.NewPlayer(testUser(3, "carol")) // never joined
+		global.Player = lobby.NewPlayer(testUser(3, "carol"))
 		outsider, ok := New(global, l).(*model)
 		require.True(t, ok)
 		t.Cleanup(outsider.Close)
@@ -701,8 +667,6 @@ func TestHandleKey_ReadyTogglesAndReportsFailure(t *testing.T) {
 	})
 }
 
-// A rejected setting must leave the form where the lobby left it, or it shows a value
-// the server never accepted.
 func TestAdjustSetting_RevertsWhenTheLobbyRejects(t *testing.T) {
 	t.Parallel()
 
@@ -749,8 +713,6 @@ func TestAdjustSetting_RevertsWhenTheLobbyRejects(t *testing.T) {
 	}
 }
 
-// Shrinking the table below the players already sitting at it would leave somebody
-// seated at a lobby that says it is full.
 func TestAdjustSetting_MaxPlayersStopsAtTheSeatedRoster(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
@@ -768,8 +730,6 @@ func TestAdjustSetting_MaxPlayersStopsAtTheSeatedRoster(t *testing.T) {
 	assert.Equal(t, 3, l.Snapshot().Limit)
 }
 
-// A resize must reach the layout, and anything else must be ignored rather than
-// mistaken for a keystroke.
 func TestUpdate_HandlesResizesAndIgnoresTheRest(t *testing.T) {
 	t.Parallel()
 	m, _ := leaderView(t)
@@ -784,8 +744,6 @@ func TestUpdate_HandlesResizesAndIgnoresTheRest(t *testing.T) {
 	assert.Nil(t, cmd, "a message this view knows nothing about does nothing")
 }
 
-// New has to say so when the feed is unavailable: a roster that silently stops updating
-// looks exactly like a lobby nobody is joining.
 func TestNew_ReportsASubscriptionFailure(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
@@ -802,8 +760,6 @@ func TestNew_ReportsASubscriptionFailure(t *testing.T) {
 	assert.NotPanics(t, broken.Close, "there is nothing to release, and that is fine")
 }
 
-// The roster is the screen: who is here, what they are rated, who is ready, and - for
-// the leader alone - which of them the kick key would take.
 func TestRenderPlayerList(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
@@ -813,19 +769,19 @@ func TestRenderPlayerList(t *testing.T) {
 	require.NoError(t, m.global.LobbyManager.ToggleReady(bob))
 	rosterChanged(m)
 
-	m.cursor = cursorFirstGuest // bob's row
+	m.cursor = cursorFirstGuest
 
 	leaderRows := m.renderPlayerList(true)
 	require.Len(t, leaderRows, 4, "a heading, the leader and one row per guest")
 	assert.Contains(t, leaderRows[1], "[Leader]")
 	assert.Contains(t, leaderRows[1], "alice")
-	assert.Contains(t, leaderRows[1], fmt.Sprintf("Elo: %d", elo.ToUint32(elo.DefaultRating)))
-	assert.NotContains(t, leaderRows[1], "Ready", "the leader has not readied up")
+	assert.Contains(t, leaderRows[1], fmt.Sprintf("Elo %4d", elo.ToUint32(elo.DefaultRating)))
+	assert.NotContains(t, leaderRows[1], "ready", "the leader has not readied up")
 	assert.Contains(t, leaderRows[2], "> ", "the cursor marks the guest the kick key would take")
 	assert.Contains(t, leaderRows[2], "bob")
-	assert.Contains(t, leaderRows[2], "Ready")
+	assert.Contains(t, leaderRows[2], "ready")
 	assert.NotContains(t, leaderRows[3], "> ")
-	assert.NotContains(t, leaderRows[3], "Ready", "carol has not")
+	assert.NotContains(t, leaderRows[3], "ready", "carol has not")
 
 	guestRows := m.renderPlayerList(false)
 	for _, row := range guestRows {
@@ -833,16 +789,12 @@ func TestRenderPlayerList(t *testing.T) {
 	}
 }
 
-// lipgloss word-wraps a column rather than shrinking it, so a two-column form on a
-// narrow terminal spills sideways instead of stacking.
 func TestRenderForm_StacksWhenTheColumnsDoNotFit(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
 	t.Cleanup(m.Close)
 	addGuest(t, m, l, 2, "bob")
 
-	// A height budget big enough for the whole roster either way, so the only thing
-	// under test is the column layout.
 	wide := m.renderForm(true, 200, 40)
 	narrow := m.renderForm(true, 30, 40)
 
@@ -850,11 +802,11 @@ func TestRenderForm_StacksWhenTheColumnsDoNotFit(t *testing.T) {
 	assert.LessOrEqual(t, lg.Width(narrow), lg.Width(wide), "and never gets wider for it")
 }
 
-func TestLobbyView_IdleExemptWhileTheTableIsFilling(t *testing.T) {
+func TestLobbyView_IdleExemptWhileWaitingAtTheTable(t *testing.T) {
 	t.Parallel()
 	alone, _ := leaderView(t)
 	t.Cleanup(alone.Close)
-	assert.False(t, alone.IdleExempt(), "a solo host still times out")
+	assert.True(t, alone.IdleExempt(), "a host waiting alone for a stranger is not idle")
 
 	filling, l := leaderView(t)
 	t.Cleanup(filling.Close)
@@ -864,8 +816,42 @@ func TestLobbyView_IdleExemptWhileTheTableIsFilling(t *testing.T) {
 	assert.False(t, (&model{}).IdleExempt(), "no lobby is a menu")
 }
 
-// The lobby is a full-screen view, so it has to fit every size the app claims to
-// support, with the roster full rather than the one-player case that always fits.
+func TestLobbyView_AKickedViewIsNotIdleExempt(t *testing.T) {
+	t.Parallel()
+	leaderV, l := leaderView(t)
+	t.Cleanup(leaderV.Close)
+	bob := lobby.NewPlayer(testUser(2, "bob"))
+	_, err := leaderV.global.LobbyManager.JoinLobbyByCode(t.Context(), l.Code(), bob)
+	require.NoError(t, err)
+	m := viewAs(t, leaderV, l, bob)
+	require.NoError(t, leaderV.global.LobbyManager.Kick(l.Snapshot().Leader.Player, bob))
+	m.refresh()
+
+	assert.False(t, m.IdleExempt(), "a lobby the player is not seated in holds nothing for them")
+}
+
+func TestLobbyView_AWaitingTableStopsBeingIdleExemptAfterHalfAnHour(t *testing.T) {
+	t.Parallel()
+	for _, guests := range []int{0, 1} {
+		t.Run(fmt.Sprintf("%d guests", guests), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				m, l := leaderView(t)
+				t.Cleanup(m.Close)
+				for i := range guests {
+					addGuest(t, m, l, uint64(i+2), "guest")
+				}
+
+				time.Sleep(waitingTableIdleExemption - time.Second)
+				assert.True(t, m.IdleExempt())
+
+				time.Sleep(time.Second)
+				assert.False(t, m.IdleExempt(), "a parked account would hold its session and the table forever")
+			})
+		})
+	}
+}
+
 func TestLobbyView_FitsTheTerminal(t *testing.T) {
 	t.Parallel()
 	for _, size := range tuitest.FitSizes {
@@ -889,9 +875,6 @@ func TestLobbyView_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-// The roster is the only part of this screen that grows, so it is what gives when the
-// terminal cannot hold the form. Rendering past the frame instead hands the overflow to
-// the terminal to wrap, which shifts every row above it - the lobby code included.
 func TestCapRoster_TrimsToItsBudgetAndSaysHowManyItHid(t *testing.T) {
 	t.Parallel()
 
@@ -916,8 +899,6 @@ func TestCapRoster_TrimsToItsBudgetAndSaysHowManyItHid(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			// A fresh copy each time: capRoster reslices in place, and a shared backing
-			// array would let one case rewrite another's rows.
 			got := capRoster(slices.Clone(rows), tc.maxRows, tc.focus)
 
 			assert.Equal(t, tc.want, got)
@@ -926,9 +907,6 @@ func TestCapRoster_TrimsToItsBudgetAndSaysHowManyItHid(t *testing.T) {
 	}
 }
 
-// The fit check has to measure the gap it then lays out: measured four columns short,
-// a roster row one ready mark too wide for the terminal was laid out side by side
-// anyway, and lipgloss wrapped " - Ready" onto a line of its own under the settings.
 func TestView_AReadyMarkStaysOnItsPlayersRowAt80x24(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
@@ -948,19 +926,16 @@ func TestView_AReadyMarkStaysOnItsPlayersRowAt80x24(t *testing.T) {
 		name := fmt.Sprintf("load_%04d", i)
 		row := slices.IndexFunc(strings.Split(out, "\n"), func(line string) bool { return strings.Contains(line, name) })
 		require.GreaterOrEqual(t, row, 0, "%s is on the roster", name)
-		assert.Contains(t, strings.Split(out, "\n")[row], "- Ready", "%s's ready mark wrapped off its row:\n%s", name, out)
+		assert.Contains(t, strings.Split(out, "\n")[row], "ready", "%s's ready mark wrapped off its row:\n%s", name, out)
 	}
 }
 
-// A ranked match written while the player sits here reseats them with a copy carrying
-// the new ratings. The session's player has to follow, or the next screen - the join
-// list's matchmaking, a new table's seat - is built from the login's ratings again.
 func TestLobbyEvent_ReseatedPlayerUpdatesTheSession(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
 	t.Cleanup(m.Close)
 	seat := l.Snapshot().Leader.Player
-	m.global.Player = lobby.NewPlayer(testUser(1, "alice")) // the session's copy, before the reseat
+	m.global.Player = lobby.NewPlayer(testUser(1, "alice"))
 	require.NotSame(t, seat, m.global.Player)
 
 	_, cmd := m.Update(lobbyMsg{Type: lobby.EventPlayersUpdated, src: m.lobbyChan})
@@ -976,7 +951,6 @@ func TestLobbyEvent_ReseatedPlayerUpdatesTheSession(t *testing.T) {
 	assert.Nil(t, m.syncPlayer(), "an unchanged seat was announced again")
 }
 
-// minimumLobby is the leader's view at the declared minimum size with guests seated.
 func minimumLobby(t *testing.T, guests ...string) *model {
 	t.Helper()
 	m, l := leaderView(t)
@@ -990,8 +964,6 @@ func minimumLobby(t *testing.T, guests ...string) *model {
 	return m
 }
 
-// The roster is the point of the waiting room. At 64x20 the stacked gap above it used
-// to be kept while every seat hid behind "... and N more", with blank rows to spare.
 func TestView_TheRosterShowsItsPlayersAtTheMinimumSize(t *testing.T) {
 	t.Parallel()
 	m := minimumLobby(t, "bob")
@@ -1004,8 +976,6 @@ func TestView_TheRosterShowsItsPlayersAtTheMinimumSize(t *testing.T) {
 	assert.LessOrEqual(t, lg.Height(out), styles.MinHeight, "taller than the terminal")
 }
 
-// Enter kicks the guest under the cursor, so that guest's row has to be on screen: at
-// 64x20 the cursor used to walk onto a seat hidden behind "... and N more".
 func TestView_TheSelectedGuestIsAlwaysDrawn(t *testing.T) {
 	t.Parallel()
 	guests := []string{"bob", "carol", "dave", "erin", "frank"}
@@ -1022,7 +992,6 @@ func TestView_TheSelectedGuestIsAlwaysDrawn(t *testing.T) {
 	}
 }
 
-// placeOf is the row and the column needle starts at in out.
 func placeOf(t *testing.T, out, needle string) (row, col int) {
 	t.Helper()
 	for i, line := range strings.Split(out, "\n") {
@@ -1034,8 +1003,6 @@ func placeOf(t *testing.T, out, needle string) (row, col int) {
 	return 0, 0
 }
 
-// The form is centred on its widest row, and a ready mark used to widen the roster:
-// each time a guest pressed r the settings and the roster jumped four columns.
 func TestView_AReadyToggleDoesNotMoveTheForm(t *testing.T) {
 	t.Parallel()
 	sizes := append([]tuitest.Size{{Name: "100x30", Width: 100, Height: 30}}, tuitest.FitSizes...)
@@ -1053,7 +1020,7 @@ func TestView_AReadyToggleDoesNotMoveTheForm(t *testing.T) {
 			require.NoError(t, m.global.LobbyManager.ToggleReady(guest))
 			rosterChanged(m)
 			after := tuitest.StripANSI(m.View().Content)
-			require.Contains(t, after, "- Ready", "the guest has to be ready for this to mean anything")
+			require.Contains(t, after, "  ready", "the guest has to be ready for this to mean anything")
 
 			for _, heading := range []string{"Settings", "Players"} {
 				wasRow, wasCol := placeOf(t, before, heading)

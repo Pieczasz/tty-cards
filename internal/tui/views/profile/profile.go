@@ -1,5 +1,4 @@
-// Package profile is the player's own screen: ratings, match history and account
-// deletion.
+// Package profile is the player's own screen: ratings, match history and account deletion.
 package profile
 
 import (
@@ -29,38 +28,28 @@ const (
 	filterWins        = "Wins"
 	filterLosses      = "Losses"
 
-	// Fixed cells so cycling filters or empty history cannot resize the layout.
-	colGame   = 12 // longest catalog name today: "Crazy Eights"
-	colElo    = 4
-	colPlace  = 10 // "1st place"
-	colResult = 14 // "Elo change: +99" / "casual game"
-	// tableGap is the space between the two tables when they sit side by side, and
-	// what the fit check has to account for when deciding whether they can.
-	tableGap = 4
-	// twoTableMinHeight is what a stacked pair costs at its smallest: the two label
-	// lines, two spacers, two 2-line table headers, a row each, and the gap between
-	// them. Below it one table has to go.
+	colGame           = 12
+	colElo            = 4
+	colPlace          = 10
+	colResult         = 14
 	twoTableMinHeight = 11
 
-	// deleteConfirmWord is typed out in full on purpose: erasure is irreversible, and
-	// a single keystroke is one too few between a mistyped filter key and an account.
+	tableHeaderRows     = 2
+	nameAndFilterRows   = 2
+	historyOnlyChrome   = nameAndFilterRows + tableHeaderRows
+	spacedChrome        = nameAndFilterRows + 2 + tableHeaderRows
+	stackedSecondChrome = 1 + tableHeaderRows
+	moreRowsLine        = "... and more"
+
 	deleteConfirmWord = "DELETE"
-	// A cap so a held key cannot grow the string without bound; four characters of
-	// slack past the word leave room to see a typo before backspacing it.
-	deleteTypedMax = len(deleteConfirmWord) + 4
+	deleteTypedMax    = len(deleteConfirmWord) + 4
 )
 
-// deletePhase is the account-erasure state machine. The confirmation is modal: while
-// it is open every key belongs to it, or typing DELETE would cycle the filters on the
-// way past.
 type deletePhase int
 
 const (
 	deleteIdle deletePhase = iota
 	deleteConfirming
-	// deleteRunning is the round trip itself. It swallows every key but ctrl+c: backing
-	// out now would let the player navigate away and keep playing on an account that is
-	// already being erased, and a second enter would issue the delete twice.
 	deleteRunning
 	deleteDone
 )
@@ -71,22 +60,19 @@ type model struct {
 	history     []db.MatchParticipant
 	err         error
 	historyErr  error
+	loading     bool
 
 	gameFilters   []game.Module
 	gameFilterIdx int
 	resultFilters []string
 	resultIdx     int
 
-	phase deletePhase
-	typed string
-	// notice replaces the filter line rather than adding one, so a refusal cannot
-	// make the screen a row taller than the terminal it was measured against.
+	phase  deletePhase
+	typed  string
 	notice string
 }
 
-// New builds the profile screen with one game filter per game on offer.
 func New(global router.GlobalContext) tea.Model {
-	// The first is "All": no slug, so it matches every match.
 	gameFilters := append([]game.Module{{Name: filterAllGames}}, global.Games...)
 	return &model{
 		global:        global,
@@ -95,8 +81,6 @@ func New(global router.GlobalContext) tea.Model {
 	}
 }
 
-// profileLoadedMsg keeps the two failures apart. They are two queries, and a
-// player whose match history could not be read still has a profile worth showing.
 type profileLoadedMsg struct {
 	user       *db.User
 	history    []db.MatchParticipant
@@ -118,11 +102,21 @@ func loadProfile(ctx context.Context, profiles db.Profiles, userID uuid.UUID) te
 }
 
 func (m *model) Init() tea.Cmd {
+	return m.load()
+}
+
+func (m *model) load() tea.Cmd {
 	p := m.global.Player
-	if p == nil {
+	if p == nil || m.loading {
 		return nil
 	}
-	return loadProfile(m.global.RequestContext(), m.global.Profiles, p.UserID)
+	m.loading = true
+	return m.global.Load(loadProfile(m.global.RequestContext(), m.global.Profiles, p.UserID))
+}
+
+func (m *model) retries(key string) bool {
+	route, _ := views.GlobalRoute(key)
+	return route == router.RouteProfile && (m.err != nil || m.historyErr != nil)
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -133,18 +127,23 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case accountDeletedMsg:
 		return m.accountDeleted(msg)
 	case profileLoadedMsg:
-		m.userProfile = msg.user
-		m.history = msg.history
-		m.err = msg.err
-		m.historyErr = msg.historyErr
-		logFailure(m.global.RequestContext(), "loading user profile", msg.err)
-		if msg.historyErr != nil {
-			slog.ErrorContext(m.global.RequestContext(), "database error while loading match history", "error", msg.historyErr)
-		}
+		m.applyLoaded(msg)
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	}
 	return m, nil
+}
+
+func (m *model) applyLoaded(msg profileLoadedMsg) {
+	m.loading = false
+	m.userProfile = msg.user
+	m.history = msg.history
+	m.err = msg.err
+	m.historyErr = msg.historyErr
+	logFailure(m.global.RequestContext(), "loading user profile", msg.err)
+	if msg.historyErr != nil {
+		slog.ErrorContext(m.global.RequestContext(), "database error while loading match history", "error", msg.historyErr)
+	}
 }
 
 func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -156,15 +155,18 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case deleteIdle:
 	}
 	m.notice = ""
-	switch msg.String() {
-	case "x":
+	switch key := msg.String(); {
+	case key == "x":
 		return m.openConfirm()
-	case "g":
+	case key == "g":
 		m.gameFilterIdx = components.CycleIndex(m.gameFilterIdx, 1, len(m.gameFilters))
-	case "r":
+	case key == "r":
 		m.resultIdx = components.CycleIndex(m.resultIdx, 1, len(m.resultFilters))
+	case m.retries(key):
+		cmd := m.load()
+		return m, cmd
 	default:
-		cmd, _ := views.NavigateOn(msg.String())
+		cmd, _ := views.NavigateOn(key)
 		return m, cmd
 	}
 	return m, nil
@@ -173,16 +175,19 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *model) View() tea.View {
 	switch m.phase {
 	case deleteConfirming:
-		actions := []string{"enter - Delete", "esc - Cancel"}
-		return tea.NewView(views.RenderModalScreen(m.global, screenTitle, actions, m.renderContent))
+		return tea.NewView(views.RenderModalScreen(m.global, screenTitle, deleteHints, m.renderContent))
 	case deleteRunning, deleteDone:
-		// handleKey ignores every key here, so only quit is left to offer.
-		return tea.NewView(views.RenderModalScreen(m.global, screenTitle, nil, m.renderContent))
+		return tea.NewView(views.RenderModalScreen(m.global, screenTitle, quitOnlyHints, m.renderContent))
 	case deleteIdle:
 	}
-	actions := []string{"g - Game", "r - Result", "x - Delete account"}
-	return tea.NewView(views.RenderScreen(m.global, screenTitle, actions, m.renderContent))
+	return tea.NewView(views.RenderScreen(m.global, screenTitle, profileHints, m.renderContent))
 }
+
+var (
+	quitOnlyHints = []styles.Hint{{Key: "ctrl+c", Label: "quit"}}
+	deleteHints   = []styles.Hint{{Key: components.KeyEnter, Label: "delete"}, {Key: components.KeyEsc, Label: "cancel"}}
+	profileHints  = []styles.Hint{{Key: "g", Label: "game"}, {Key: "r", Label: "result"}, {Key: "x", Label: "delete account"}}
+)
 
 const screenTitle = "User Profile"
 
@@ -193,7 +198,7 @@ func (m *model) renderContent(contentHeight int) string {
 	case deleteRunning:
 		return "Deleting your account..."
 	case deleteDone:
-		return "Your account has been deleted. Goodbye."
+		return accountDeletedNotice
 	case deleteIdle:
 	}
 	if m.err != nil {
@@ -202,69 +207,62 @@ func (m *model) renderContent(contentHeight int) string {
 	if m.userProfile == nil {
 		return "Loading profile..."
 	}
+	return m.renderProfile(contentHeight)
+}
 
+func (m *model) renderProfile(contentHeight int) string {
 	stacked, rankItems, histItems := tableBudget(styles.InnerWidth(m.global.Width), contentHeight)
+	userInfo, filters := "Profile for: "+m.userProfile.Username, m.filterLine()
 
-	userInfo := "Profile for: " + m.userProfile.Username
-	filters := m.global.Palette().Muted.Render(fmt.Sprintf("Game: %s  Result: %s",
-		styles.PadTruncate(m.gameFilters[m.gameFilterIdx].Name, colGame),
-		styles.PadTruncate(m.resultFilters[m.resultIdx], len(filterLosses)),
-	))
-	if m.notice != "" {
-		filters = m.global.Palette().ErrorText.Render(m.notice)
-	}
-
-	// At the declared 64x20 minimum the title and footer leave six lines, fewer than
-	// two stacked tables need at their smallest. The rankings summary gives way to
-	// the match history, which is what a player opens this screen for.
-	if stacked && contentHeight < twoTableMinHeight {
-		items := max(contentHeight-4, 1) // the two labels and the 2-line header
+	if roomForHistoryOnly := stacked && contentHeight < twoTableMinHeight; roomForHistoryOnly {
+		items := max(contentHeight-historyOnlyChrome, 1)
 		return styles.JoinVertical(lg.Left, userInfo, filters,
 			styles.JoinVertical(lg.Left, m.historyRows(items)...))
 	}
+	return styles.JoinVertical(lg.Left, userInfo, "", filters, "", m.renderTables(stacked, rankItems, histItems))
+}
 
+func (m *model) filterLine() string {
+	if m.notice != "" {
+		return m.global.Palette().ErrorText.Render(m.notice)
+	}
+	return m.global.Palette().Muted.Render(fmt.Sprintf("Game: %s  Result: %s",
+		styles.PadTruncate(m.gameFilters[m.gameFilterIdx].Name, colGame),
+		styles.PadTruncate(m.resultFilters[m.resultIdx], len(filterLosses)),
+	))
+}
+
+func (m *model) renderTables(stacked bool, rankItems, histItems int) string {
 	rankingsStyle := lg.NewStyle().Align(lg.Left).Width(rankingsTable.Width())
 	if !stacked {
-		rankingsStyle = rankingsStyle.MarginRight(tableGap)
+		rankingsStyle = rankingsStyle.MarginRight(styles.ColumnGap)
 	}
 	rankingsCol := rankingsStyle.Render(styles.JoinVertical(lg.Left, m.rankingRows(rankItems)...))
 	historyCol := lg.NewStyle().Align(lg.Left).Width(historyTable.Width()).
 		Render(styles.JoinVertical(lg.Left, m.historyRows(histItems)...))
 
-	tables := styles.JoinHorizontal(lg.Top, rankingsCol, historyCol)
 	if stacked {
-		tables = styles.JoinVertical(lg.Left, rankingsCol, "", historyCol)
+		return styles.JoinVertical(lg.Left, rankingsCol, "", historyCol)
 	}
-
-	return styles.JoinVertical(lg.Left, userInfo, "", filters, "", tables)
+	return styles.JoinHorizontal(lg.Top, rankingsCol, historyCol)
 }
 
-// tableBudget decides whether the two tables sit side by side or stacked, and how many
-// rows each may show in contentHeight.
 func tableBudget(innerWidth, contentHeight int) (stacked bool, rankItems, histItems int) {
-	// userInfo, spacer, filter, spacer, and the table header - which is two lines,
-	// its titles and the rule under them.
-	const extraVerticalLines = 6
-	maxItems := max(contentHeight-extraVerticalLines, 1)
+	maxItems := max(contentHeight-spacedChrome, 1)
 
-	// The two tables are fixed-width, so below a certain terminal they do not fit
-	// beside each other and lipgloss word-wraps the columns into confetti rather
-	// than shrinking them. Stacking is what renderForm does for the same reason.
-	stacked = rankingsTable.Width()+tableGap+historyTable.Width() > innerWidth
+	stacked = rankingsTable.Width()+styles.ColumnGap+historyTable.Width() > innerWidth
 	if !stacked {
 		return false, maxItems, maxItems
 	}
-	// Both tables now spend height instead of sharing it: two headers and the
-	// spacer between them come out of the same budget.
-	rankItems = max((maxItems-3)/2, 1)
-	return true, rankItems, max(maxItems-3-rankItems, 1)
+	shared := maxItems - stackedSecondChrome
+	rankItems = max(shared/2, 1)
+	return true, rankItems, max(shared-rankItems, 1)
 }
 
-// The two tables' cells are fixed so cycling a filter cannot resize the layout.
 var (
 	rankingsTable = components.Table{Cols: []components.Column{
 		{Title: "Game", Width: colGame},
-		{Title: "Elo", Width: colElo},
+		{Title: "Elo", Width: colElo, Right: true},
 	}}
 	historyTable = components.Table{Cols: []components.Column{
 		{Title: "Game", Width: colGame},
@@ -273,9 +271,6 @@ var (
 	}}
 )
 
-// limitRows splits n items into what fits and whether to say so. The "... and more"
-// line comes *out* of the budget rather than being appended past it, or a truncated
-// table is one line taller than the space it was given.
 func limitRows(n, maxItems int) (show int, more bool) {
 	if n <= maxItems {
 		return n, false
@@ -293,33 +288,42 @@ func (m *model) rankingRows(maxItems int) []string {
 		rows = append(rows, rankingsTable.Cells(r.Game.Name, strconv.FormatUint(uint64(r.Elo), 10)))
 	}
 	if more {
-		rows = append(rows, "... and more")
+		rows = append(rows, moreRowsLine)
 	}
 	return rows
 }
 
 func (m *model) filteredHistory() []db.MatchParticipant {
 	out := make([]db.MatchParticipant, 0, len(m.history))
-	wantGame := m.gameFilters[m.gameFilterIdx].Slug
-	wantResult := m.resultFilters[m.resultIdx]
 	for _, h := range m.history {
-		if wantGame != "" && h.Match.Game.Slug != wantGame {
-			continue
+		if m.showsGame(h.Match.Game.Slug) && m.showsResult(h.Placement) {
+			out = append(out, h)
 		}
-		won := h.Placement == 1
-		switch wantResult {
-		case filterWins:
-			if !won {
-				continue
-			}
-		case filterLosses:
-			if won {
-				continue
-			}
-		}
-		out = append(out, h)
 	}
 	return out
+}
+
+func (m *model) showsGame(slug string) bool {
+	wanted := m.gameFilters[m.gameFilterIdx].Slug
+	return wanted == "" || wanted == slug
+}
+
+func (m *model) showsResult(placement int) bool {
+	switch m.resultFilters[m.resultIdx] {
+	case filterWins:
+		return placement == 1
+	case filterLosses:
+		return placement > 1
+	default:
+		return true
+	}
+}
+
+func (m *model) noMatchesLine() string {
+	if m.gameFilterIdx == 0 && m.resultIdx == 0 {
+		return "No matches yet."
+	}
+	return "No matches for this filter."
 }
 
 func (m *model) historyRows(maxItems int) []string {
@@ -329,7 +333,7 @@ func (m *model) historyRows(maxItems int) []string {
 	}
 	filtered := m.filteredHistory()
 	if len(filtered) == 0 {
-		return append(rows, styles.PadTruncate("No matches for this filter.", historyTable.Width()))
+		return append(rows, styles.PadTruncate(m.noMatchesLine(), historyTable.Width()))
 	}
 	show, more := limitRows(len(filtered), maxItems)
 	for _, h := range filtered[:show] {
@@ -337,7 +341,7 @@ func (m *model) historyRows(maxItems int) []string {
 			h.Match.Game.Name, placementPlain(h.Placement), resultPlain(h)))
 	}
 	if more {
-		rows = append(rows, "... and more")
+		rows = append(rows, moreRowsLine)
 	}
 	return rows
 }
@@ -352,9 +356,10 @@ func resultPlain(h db.MatchParticipant) string {
 	return fmt.Sprintf("Elo %d", h.EloDelta)
 }
 
-// placementPlain spells the place as an ordinal; 11-13 take "th" whatever their
-// last digit, hence the tens check.
 func placementPlain(placement int) string {
+	if placement == db.Unplaced {
+		return "unfinished"
+	}
 	suffix := "th"
 	if tens := placement % 100; tens < 11 || tens > 13 {
 		switch placement % 10 {
@@ -369,14 +374,9 @@ func placementPlain(placement int) string {
 	return fmt.Sprintf("%d%s place", placement, suffix)
 }
 
-// accountDeletedMsg is the result of the erasure round trip; err nil means the row
-// is already anonymised and the session has nothing left to authenticate.
 type accountDeletedMsg struct{ err error }
 
-// deleteAccount detaches from the session: closing the terminal right after enter is
-// the natural last move, and a requested erasure must not roll back with it. The
-// failure is logged here because the result message may reach a program that has
-// already quit.
+// Detached from the session: closing the terminal after enter must not roll a requested erasure back.
 func deleteAccount(ctx context.Context, profiles db.Profiles, userID uuid.UUID) tea.Cmd {
 	return func() tea.Msg {
 		reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), views.RequestTimeout)
@@ -392,9 +392,6 @@ func (m *model) openConfirm() (tea.Model, tea.Cmd) {
 	if p == nil {
 		return m, nil
 	}
-	// A seat is live state the lobby and engine hold under this player ID. Erasing the
-	// account out from under it would rename a player mid-hand and forfeit the table
-	// for everyone else, so leaving is the player's move to make first.
 	if m.global.LobbyManager != nil &&
 		m.global.LobbyManager.FindLobbyByPlayer(p) != nil {
 		m.notice = "Leave your table before deleting your account."
@@ -408,23 +405,16 @@ func (m *model) openConfirm() (tea.Model, tea.Cmd) {
 
 func (m *model) confirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch key := msg.String(); key {
-	case "esc":
+	case components.KeyEsc:
 		m.phase, m.typed, m.notice = deleteIdle, "", ""
-	case "enter":
-		if m.typed != deleteConfirmWord {
-			m.notice = "Type " + deleteConfirmWord + " exactly, then press enter."
-			return m, nil
-		}
-		m.phase = deleteRunning
-		return m, deleteAccount(m.global.RequestContext(), m.global.Profiles, m.global.Player.UserID)
-	case "backspace":
+	case components.KeyEnter:
+		return m.confirmDeletion()
+	case components.KeyBackspace:
 		if runes := []rune(m.typed); len(runes) > 0 {
 			m.typed = string(runes[:len(runes)-1])
 		}
 		m.notice = ""
 	default:
-		// Text is empty for every key that is not a character, so arrows and function
-		// keys cannot end up in the confirmation string.
 		if msg.Text != "" && len([]rune(m.typed)) < deleteTypedMax {
 			m.typed += msg.Text
 			m.notice = ""
@@ -433,8 +423,15 @@ func (m *model) confirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// logFailure keeps ERROR for the database: an account gone from under its own
-// session (an operator soft-delete) is a fact about the account, not a fault.
+func (m *model) confirmDeletion() (tea.Model, tea.Cmd) {
+	if m.typed != deleteConfirmWord {
+		m.notice = "Type " + deleteConfirmWord + " exactly, then press enter."
+		return m, nil
+	}
+	m.phase = deleteRunning
+	return m, deleteAccount(m.global.RequestContext(), m.global.Profiles, m.global.Player.UserID)
+}
+
 func logFailure(ctx context.Context, doing string, err error) {
 	switch {
 	case err == nil:
@@ -453,14 +450,11 @@ func (m *model) accountDeleted(msg accountDeletedMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.phase = deleteDone
-	// Quitting is what ends the SSH session through the usual release path, which is
-	// also what frees the session slot - the view never touches the ssh layer itself.
-	return m, tea.Quit
+	return m, router.Farewell(accountDeletedNotice)
 }
 
-// The warning is deliberately not paged or shortened for a small terminal: it fits
-// the declared 64x20 minimum as it is (TestView_FitsTheTerminal), and an erasure
-// warning is the last screen worth trimming to save a row.
+const accountDeletedNotice = "Your account has been deleted. Goodbye."
+
 func (m *model) renderConfirm() string {
 	anonymised := db.AnonymisedUsername(m.global.Player.UserID)
 	prompt := "> " + styles.PadTruncate(m.typed, deleteTypedMax)
@@ -469,12 +463,11 @@ func (m *model) renderConfirm() string {
 		"",
 		"- SSH keys removed; a new login is a new account",
 		"- ratings removed from every leaderboard",
-		// InnerWidth at MinWidth is 54; the 40-char deleted_ name has to share that
-		// line or the confirmation wraps taller than the 20-row minimum.
-		"- kept as " + anonymised,
+		"- your past matches stay, shown as",
+		"  " + anonymised,
 		"- this cannot be undone",
 		"",
-		"Type DELETE and press enter, esc to cancel",
+		"Type DELETE, then press enter.",
 		prompt,
 	}
 	if m.notice != "" {

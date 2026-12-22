@@ -1,30 +1,29 @@
-// Package poker is the Texas Hold'em table view: every seat around the board, the
-// hero's own seat and action bar, the raise prompt and the between-hands results.
+// Package poker is the Texas Hold'em table view.
 package poker
 
 import (
+	"image/color"
+	"math"
 	"slices"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
+	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/finale"
 
 	tea "charm.land/bubbletea/v2"
 )
 
-// seat is one player position around the table, as the rules let the hero see it.
 type seat = logic.SeatView
 
-// table is everything syncState lifts out of the engine for one frame. It is rebuilt
-// whole on every sync, so nothing the engine stopped reporting can outlive the frame
-// that last saw it.
 type table struct {
 	seats         []seat
 	board         []deck.Card
 	pot           uint
-	sidePots      int
+	pots          []uint
 	street        string
 	currentBet    uint
 	toCall        uint
@@ -32,119 +31,108 @@ type table struct {
 	matchComplete bool
 	handNumber    int
 	handsTotal    int
-	winnerName    string
-	// coWinners names the seats sharing first place once the match is over, the draw
-	// the engine names no single winner for; nil when one seat won outright.
-	coWinners []string
+	handWinners   []string
+	winningHand   string
+	coWinners     []string
+	potResults    []logic.PotResult
+	standings     []logic.Placing
+	leftThisHand  []string
 
-	// raiseMin..raiseMax is what logic.RaiseBounds allows the hero; raiseOK is false
-	// when there is no raise to make at all.
 	raiseMin, raiseMax uint
 	raiseOK            bool
-	// allInOK is logic.AllInOK for the hero.
-	allInOK bool
+	allInOK            bool
 }
 
 type model struct {
 	gameview.Session
 	table
 
-	raising     bool
-	raiseAmount uint
+	raising      bool
+	raiseAmount  uint
+	pendingAllIn game.Action
 }
 
-// New creates a Hold'em TUI view bound to the session player; slug is its catalog
-// slug, the game_type its metrics carry.
+var flavour = finale.Flavour{
+	Unit: finale.Chips, Glyphs: []string{"●"}, Inks: chipInks,
+	Trophy: deck.Card{Rank: deck.Ace, Suit: deck.Spades},
+}
+
+func chipInks(t *styles.Theme) []color.Color {
+	return []color.Color{t.Accent, t.Chips[1], t.Chips[2], t.Chips[3]}
+}
+
 func New(global router.GlobalContext, table *game.BoundEngine, slug string) tea.Model {
-	// A subscribe failure is kept on the Session's ActionErr, which the hero band shows.
-	session, _ := gameview.NewSession(global, table, slug)
+	session := gameview.NewSession(global, table, slug, flavour)
 	m := &model{Session: session}
+	m.OnMatchEnd(m.chipCounts)
 	m.syncState()
 	return m
+}
+
+func (m *model) chipCounts() map[string]int {
+	chips := make(map[string]int, len(m.seats))
+	for _, s := range m.seats {
+		chips[s.PlayerID] = int(min(s.Chips, math.MaxInt32))
+	}
+	return chips
 }
 
 func (m *model) syncState() {
 	heroID := m.HeroID()
 
-	// Poker needs State.Players for hole cards at showdown, so the Frame callback
-	// takes the live *State (not only Extra) and fills betting scalars in the same
-	// hold as Base.MyTurn - a split Sync+WithState let an opponent act between them.
 	var t table
 	m.Sync(func(state *game.State) { t = readTable(state, heroID) })
-	if t.winnerName == "" {
-		t.winnerName = m.Base.WinnerName
-	}
 	m.table = t
 
-	// A half-built raise belongs to the hero's turn: once the action has moved on,
-	// whether by folding, a timeout or the hand ending, the prompt goes with it.
 	if !m.Base.MyTurn {
 		m.raising = false
+		m.pendingAllIn = nil
 	}
 	if m.raising {
 		m.raiseAmount = m.clampRaise(m.raiseAmount)
 	}
 }
 
-// readTable copies one frame of the table out of the live state. Caller must hold the
-// state lock.
 func readTable(state *game.State, heroID string) table {
 	finished := state.Phase == game.Finished
-	t := table{matchComplete: finished, handComplete: finished}
-
-	e, ok := state.Extra.(*logic.State)
-	if !ok || e == nil {
-		return t
+	e, isPoker := state.Extra.(*logic.State)
+	if !isPoker {
+		return table{matchComplete: finished, handComplete: finished}
 	}
-	t.pot = e.Pool
-	t.sidePots = len(e.Pots)
-	t.street = e.Phase.String()
-	t.currentBet = e.CurrentBet
+	t := table{
+		seats:         logic.SeatsFor(state, heroID),
+		board:         slices.Clone(e.Table),
+		pot:           e.Pool,
+		pots:          logic.CollectedPots(state),
+		street:        e.Phase.String(),
+		currentBet:    e.CurrentBet,
+		toCall:        priceOfACall(e, heroID),
+		handComplete:  e.HandComplete() || finished,
+		matchComplete: e.MatchComplete || finished,
+		handNumber:    e.HandNumber,
+		handsTotal:    e.HandsTotal,
+		handWinners:   e.WinnerNames(),
+		winningHand:   e.WinningHand(),
+		potResults:    logic.PotResults(state),
+		leftThisHand:  logic.LeftThisHand(state),
+		allInOK:       logic.AllInOK(state, heroID),
+	}
 	t.raiseMin, t.raiseMax, t.raiseOK = logic.RaiseBounds(state, heroID)
-	t.allInOK = logic.AllInOK(state, heroID)
-	t.toCall = e.ToCall(heroID)
-	// A stack short of the bet calls all-in for what it has, so that is what c
-	// commits and what the table quotes.
-	if hero := e.Seats[heroID]; hero != nil {
-		t.toCall = min(t.toCall, hero.Chips)
+	if t.matchComplete {
+		t.coWinners = logic.CoWinners(state)
+		t.standings = logic.MatchStandings(state, heroID)
 	}
-	t.handComplete = e.HandComplete() || finished
-	t.matchComplete = e.MatchComplete || finished
-	t.handNumber = e.HandNumber
-	t.handsTotal = e.HandsTotal
-	// Winners holds whoever took the last pot; the match itself is won by the
-	// biggest stack, which is the winner the engine settles on (Base.WinnerName).
-	if len(e.Winners) > 0 && !t.matchComplete {
-		t.winnerName = e.Winners[0].DisplayName()
-	}
-	// Only once the rules have played the match out: a table ended by an error is
-	// never ranked, and the screen names no result for it.
-	if e.MatchComplete {
-		t.coWinners = sharedFirst(state)
-	}
-
-	t.board = slices.Clone(e.Table)
-	t.seats = logic.SeatsFor(state, heroID)
 	return t
 }
 
-// sharedFirst is the names of the seats the standings place first, when more than one
-// is: the same ranking finalize records. Caller must hold the state lock.
-func sharedFirst(state *game.State) []string {
-	var names []string
-	for _, s := range state.Rules.Standings(state) {
-		if s.Place != 1 {
-			break
-		}
-		names = append(names, s.Player.DisplayName())
+func priceOfACall(e *logic.State, heroID string) uint {
+	owed := e.ToCall(heroID)
+	if hero := e.Seats[heroID]; hero != nil {
+		return min(owed, hero.Chips)
 	}
-	if len(names) < 2 {
-		return nil
-	}
-	return names
+	return owed
 }
 
-// clampRaise holds a raise-to amount within the band the rules accept.
 func (m *model) clampRaise(amount uint) uint {
 	return min(max(amount, m.raiseMin), m.raiseMax)
 }
@@ -175,19 +163,19 @@ func (m *model) canAllIn() bool {
 }
 
 func (m *model) canFold() bool {
-	return m.Base.MyTurn && !m.handComplete
+	return m.canCall()
 }
 
-// canDeal reports whether the hero is the one holding the button between hands,
-// and so the one who deals the next one.
 func (m *model) canDeal() bool {
 	return m.handComplete && !m.matchComplete && m.Base.MyTurn
 }
 
-// heroBusted reports whether the hero has lost their stack. They keep their seat
-// so the remaining players' pots and standings stay intact, but they cannot act
-// or deal for the rest of the match.
 func (m *model) heroBusted() bool {
 	hero := m.heroSeat()
 	return hero != nil && hero.Chips == 0
+}
+
+func (m *model) wholeStack(streetTotal uint) bool {
+	hero := m.heroSeat()
+	return hero != nil && streetTotal >= hero.Bet+hero.Chips
 }

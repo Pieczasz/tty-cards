@@ -8,11 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// JoinVertical is lipgloss.JoinVertical, byte for byte, without its cost. Profiled
-// under 1000 sessions, lipgloss's joins were two thirds of the frame-building CPU:
-// they grow an unsized builder over a whole-screen frame, measure every line's width
-// twice, and allocate each run of padding. This measures once, sizes the output up
-// front and pads from a shared run of spaces.
+// The joins, pads and box are byte-for-byte lipgloss: its own were two thirds of frame CPU at 1000 sessions.
 func JoinVertical(pos lg.Position, strs ...string) string {
 	switch len(strs) {
 	case 0:
@@ -22,48 +18,34 @@ func JoinVertical(pos lg.Position, strs ...string) string {
 	}
 
 	blocks := make([]block, len(strs))
-	maxWidth, size := 0, 0
+	widest, size, lines := 0, 0, 0
 	for i, s := range strs {
 		blocks[i] = splitBlock(s)
-		maxWidth = max(maxWidth, blocks[i].width)
+		widest = max(widest, blocks[i].width)
 		size += blocks[i].bytes
-	}
-	lines := 0
-	for _, b := range blocks {
-		lines += len(b.lines)
+		lines += len(blocks[i].lines)
 	}
 
 	var sb strings.Builder
-	sb.Grow(size + lines*(maxWidth+1))
+	sb.Grow(size + lines*(widest+1))
 	for i, b := range blocks {
 		for j, line := range b.lines {
-			gap := maxWidth - b.widths[j]
-			switch pos {
-			case lg.Left:
-				sb.WriteString(line)
-				sb.WriteString(spaces(gap))
-			case lg.Right:
-				sb.WriteString(spaces(gap))
-				sb.WriteString(line)
-			default:
-				if gap < 1 {
-					sb.WriteString(line)
-					break
-				}
-				right := gap - int(math.Round(float64(gap)*positionValue(pos)))
-				sb.WriteString(spaces(gap - right))
-				sb.WriteString(line)
-				sb.WriteString(spaces(right))
-			}
-			if i != len(blocks)-1 || j != len(b.lines)-1 {
+			if i > 0 || j > 0 {
 				sb.WriteByte('\n')
 			}
+			writeAligned(&sb, line, widest-b.widths[j], pos)
 		}
 	}
 	return sb.String()
 }
 
-// JoinHorizontal is lipgloss.JoinHorizontal, byte for byte; see JoinVertical for why.
+func writeAligned(sb *strings.Builder, line string, gap int, pos lg.Position) {
+	left := int(math.Round(float64(gap) * positionValue(pos)))
+	sb.WriteString(spaces(left))
+	sb.WriteString(line)
+	sb.WriteString(spaces(gap - left))
+}
+
 func JoinHorizontal(pos lg.Position, strs ...string) string {
 	switch len(strs) {
 	case 0:
@@ -96,11 +78,10 @@ func JoinHorizontal(pos lg.Position, strs ...string) string {
 	return sb.String()
 }
 
-// block is one joined string split into lines, each measured once.
 type block struct {
 	lines  []string
 	widths []int
-	width  int // the widest line
+	width  int
 	bytes  int
 }
 
@@ -120,9 +101,6 @@ func splitBlock(s string) block {
 	return b
 }
 
-// lineAt is the block's row once it is padded to height rows the way
-// lipgloss.JoinHorizontal pads it: blank rows below it at Top, above it at Bottom,
-// and split between the two anywhere else.
 func (b block) lineAt(row, height int, pos lg.Position) (string, int) {
 	extra := height - len(b.lines)
 	var above int
@@ -146,9 +124,6 @@ func positionValue(pos lg.Position) float64 {
 	return math.Min(1, math.Max(0, float64(pos)))
 }
 
-// MarginTop is lg.NewStyle().MarginTop(n).Render(s), byte for byte: n blank rows over
-// s, and every line padded to the widest. A table's middle band went through lipgloss
-// for that one row of air on every frame, paying for its alignment of the whole block.
 func MarginTop(n int, s string) string {
 	b := splitBlock(s)
 	var sb strings.Builder

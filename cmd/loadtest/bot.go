@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// pace is how fast a bot acts: think is the spread a player takes over a move, menu
-// the pause between keys everywhere else.
 type pace struct {
 	thinkMin, thinkMax time.Duration
 	menu               time.Duration
@@ -27,8 +25,6 @@ func jitter(lo, hi time.Duration) time.Duration {
 func (p pace) think() time.Duration { return jitter(p.thinkMin, p.thinkMax) }
 func (p pace) key() time.Duration   { return jitter(p.menu/2, p.menu*3/2) }
 
-// table is one lobby's rendezvous: the host publishes the code it reads off its
-// lobby screen and the guests type it.
 type table struct {
 	once  sync.Once
 	ready chan struct{}
@@ -44,7 +40,6 @@ func (t *table) publish(code string) {
 	})
 }
 
-// botStats is what a bot reports; results implements it for a run.
 type botStats interface {
 	moved(rtt time.Duration)
 	notApplied()
@@ -52,8 +47,6 @@ type botStats interface {
 	fail(err error)
 }
 
-// Timeouts for a screen that does not react. They are well past a loaded server's
-// round trip; tripping one means the bot misread the screen or the server is stuck.
 const (
 	settleTimeout = 5 * time.Second
 	joinTimeout   = 15 * time.Second
@@ -62,8 +55,6 @@ const (
 
 var errParked = errors.New("bot parked")
 
-// bot plays one seat of a Crazy Eights table through the real TUI: it reads the
-// screen, decides, waits like a player would and types.
 type bot struct {
 	host  bool
 	seats int
@@ -74,40 +65,33 @@ type bot struct {
 	stats botStats
 	stop  <-chan struct{}
 
-	seated     bool      // has reached a lobby; home after that means the seat is gone
-	readied    bool      // pressed ready since the last game started
-	lobbySince time.Time // when this lobby visit began, for the host's patience
-	typedAt    time.Time // when the guest typed the code
-	overAt     time.Time // when esc left the last game-over screen
-	pending    *pendingMove
-	forceDraw  bool // the last move was not applied; draw, which is always legal
+	seated         bool
+	readied        bool
+	lobbySince     time.Time
+	codeTypedAt    time.Time
+	leftGameOverAt time.Time
+	pending        *pendingMove
+	forceDraw      bool
 
-	// sentVer is the screen version when keys were last sent. A frame no newer is
-	// one the server drew before it read them, so acting on it would repeat them.
-	sentVer uint64
-	sentAt  time.Time
+	keysSentAtVersion uint64
+	keysSentAt        time.Time
 }
 
-// pendingMove is a move sent and not yet seen applied.
 type pendingMove struct {
-	at     time.Time
-	hand   int
-	picker bool // an eight is waiting on the suit picker, the play is not sent yet
+	at               time.Time
+	hand             int
+	awaitsSuitPicker bool
 }
 
-// run drives the bot until stop closes or it parks.
 func (b *bot) run() {
 	for {
-		lines, ver, changed := b.scr.snapshot()
+		lines, version, changed := b.scr.snapshot()
 		wait, err := time.Second, error(nil)
-		if ver > b.sentVer || time.Since(b.sentAt) > settleTimeout {
+		if b.serverHasReadLastKeys(version) {
 			wait, err = b.step(lines)
 		}
 		if err != nil {
-			if !errors.Is(err, errParked) {
-				b.stats.fail(err)
-			}
-			<-b.stop
+			b.park(err)
 			return
 		}
 		select {
@@ -119,7 +103,17 @@ func (b *bot) run() {
 	}
 }
 
-// step acts on one frame and says how long to wait for the next if nothing changes.
+func (b *bot) serverHasReadLastKeys(screenVersion uint64) bool {
+	return screenVersion > b.keysSentAtVersion || time.Since(b.keysSentAt) > settleTimeout
+}
+
+func (b *bot) park(err error) {
+	if !errors.Is(err, errParked) {
+		b.stats.fail(err)
+	}
+	<-b.stop
+}
+
 func (b *bot) step(lines []string) (time.Duration, error) {
 	switch classify(lines) {
 	case viewHome:
@@ -131,17 +125,21 @@ func (b *bot) step(lines []string) (time.Duration, error) {
 	case viewLobby:
 		return b.lobby(lines)
 	case viewLobbyLeave, viewForfeit:
-		return time.Second, b.press("n")
+		return time.Second, b.press(keyDecline)
 	case viewGame:
 		return b.game(lines)
 	case viewGameOver:
 		return b.gameOverScreen()
+	case viewFinale:
+		b.settleWinningMove()
+		return time.Second, b.press(keySkip)
+	case viewFinaleOver:
+		return time.Second, b.press(keyEnter)
 	case viewUnknown:
 	}
 	return time.Second, nil
 }
 
-// press waits a menu beat and types keys; an empty key is nothing to do.
 func (b *bot) press(keys string) error {
 	if keys == "" {
 		return nil
@@ -153,10 +151,10 @@ func (b *bot) press(keys string) error {
 }
 
 func (b *bot) send(keys string) error {
-	_, b.sentVer, _ = b.scr.snapshot()
-	b.sentAt = time.Now()
+	_, b.keysSentAtVersion, _ = b.scr.snapshot()
+	b.keysSentAt = time.Now()
 	if _, err := io.WriteString(b.keys, keys); err != nil {
-		return errParked // the session is gone; the client reports why
+		return errParked
 	}
 	return nil
 }
@@ -175,36 +173,35 @@ func (b *bot) home() (time.Duration, error) {
 		return 0, errors.New("play: back on the home screen, the seat is gone")
 	}
 	if b.host {
-		return time.Second, b.press("n")
+		return time.Second, b.press(keyNewGame)
 	}
 	select {
 	case <-b.stop:
 		return 0, errParked
 	case <-b.table.ready:
 	}
-	return time.Second, b.press("f")
+	return time.Second, b.press(keyJoinBrowser)
 }
 
 func (b *bot) join(lines []string) (time.Duration, error) {
-	text := strings.Join(lines, "\n")
+	codeTyped := !b.codeTypedAt.IsZero()
 	switch {
-	case !b.typedAt.IsZero() && time.Since(b.typedAt) > joinTimeout:
+	case codeTyped && time.Since(b.codeTypedAt) > joinTimeout:
 		return 0, errors.New("play: joining by code was refused: " + errorLine(lines))
-	case !b.typedAt.IsZero():
+	case codeTyped:
 		return time.Second, nil
-	case !strings.Contains(text, "Entering private lobby code"):
-		return time.Second, b.press("c")
+	case !strings.Contains(strings.Join(lines, "\n"), "Entering private lobby code"):
+		return time.Second, b.press(keyEnterCode)
 	}
 	for _, r := range b.table.code {
 		if err := b.press(string(r)); err != nil {
 			return 0, err
 		}
 	}
-	b.typedAt = time.Now()
+	b.codeTypedAt = time.Now()
 	return time.Second, b.press(keyEnter)
 }
 
-// errorLine is the "Error: ..." line a screen shows, for a failure report.
 func errorLine(lines []string) string {
 	for _, line := range lines {
 		if _, msg, ok := strings.Cut(line, "Error: "); ok {
@@ -229,83 +226,99 @@ func (b *bot) lobby(lines []string) (time.Duration, error) {
 		return time.Second, nil
 	}
 	b.readied = true
-	return time.Second, b.press("r")
+	return time.Second, b.press(keyReady)
 }
 
-// mayReady: a guest readies at once. The host readies last, once every seat is
-// taken - the table starts when everyone seated is ready - or once it has waited long
-// enough that a seat is clearly not coming.
 func (b *bot) mayReady(lines []string) bool {
 	if !b.host {
 		return true
 	}
 	guests := guestCount(lines)
-	return guests >= b.seats-1 || (guests > 0 && time.Since(b.lobbySince) > lobbyPatience)
+	tableIsFull := guests >= b.seats-1
+	waitedLongEnough := guests > 0 && time.Since(b.lobbySince) > lobbyPatience
+	return tableIsFull || waitedLongEnough
 }
 
 func (b *bot) gameOverScreen() (time.Duration, error) {
-	if b.pending != nil {
-		// The winning card: the frame showing it applied is this one.
-		b.stats.moved(time.Since(b.pending.at))
-		b.pending = nil
-	}
-	if !b.overAt.IsZero() && time.Since(b.overAt) < settleTimeout {
+	b.settleWinningMove()
+	firstVisit := b.leftGameOverAt.IsZero()
+	if !firstVisit && time.Since(b.leftGameOverAt) < settleTimeout {
 		return time.Second, nil
 	}
-	if b.overAt.IsZero() && b.host {
+	if firstVisit && b.host {
 		b.stats.gameOver()
 	}
 	if !b.sleep(b.pace.think()) {
 		return 0, errParked
 	}
-	b.overAt = time.Now()
+	b.leftGameOverAt = time.Now()
 	return time.Second, b.send(keyEsc)
 }
 
+func (b *bot) settleWinningMove() {
+	if b.pending == nil {
+		return
+	}
+	b.stats.moved(time.Since(b.pending.at))
+	b.pending = nil
+}
+
 func (b *bot) game(lines []string) (time.Duration, error) {
-	// A game is on: the next lobby visit readies again and the next game over counts.
-	b.readied, b.overAt, b.lobbySince = false, time.Time{}, time.Time{}
+	b.forgetLobbyAndGameOver()
 	t := parseCrazy(lines)
 	if b.pending != nil && !b.settle(t) {
 		return time.Second, nil
 	}
 	switch {
 	case t.picker && t.myTurn:
-		// Spades, the picker's first choice: which suit is no load question.
-		if !b.sleep(b.pace.key()) {
-			return 0, errParked
-		}
-		b.pending = &pendingMove{at: time.Now(), hand: len(t.hand)}
-		return time.Second, b.send(keyEnter)
+		return b.confirmFirstSuit(t)
 	case !t.myTurn:
 		return time.Second, nil
 	}
+	return b.playTurn()
+}
+
+func (b *bot) forgetLobbyAndGameOver() {
+	b.readied, b.leftGameOverAt, b.lobbySince = false, time.Time{}, time.Time{}
+}
+
+func (b *bot) confirmFirstSuit(t crazyTable) (time.Duration, error) {
+	if !b.sleep(b.pace.key()) {
+		return 0, errParked
+	}
+	b.pending = &pendingMove{at: time.Now(), hand: len(t.hand)}
+	return time.Second, b.send(keyEnter)
+}
+
+func (b *bot) playTurn() (time.Duration, error) {
 	if !b.sleep(b.pace.think()) {
 		return 0, errParked
 	}
-	// The frame read before the pause may be stale by now.
-	lines, _, _ = b.scr.snapshot()
-	if t = parseCrazy(lines); !t.myTurn || t.picker {
+	t := b.tableAfterThinking()
+	if !t.myTurn || t.picker {
 		return 0, nil
 	}
 	m := t.choose()
 	if b.forceDraw {
-		m = move{keys: "d"}
+		m = drawMove
 	}
-	b.pending = &pendingMove{at: time.Now(), hand: len(t.hand), picker: m.wild}
+	b.pending = &pendingMove{at: time.Now(), hand: len(t.hand), awaitsSuitPicker: m.wild}
 	return time.Second, b.send(m.keys)
 }
 
-// settle checks the move in flight against the frame and reports whether the bot is
-// free to act again. A play or draw always ends the turn and changes the hand, so
-// either is the frame showing it applied.
-func (b *bot) settle(t crazyTable) bool {
+func (b *bot) tableAfterThinking() crazyTable {
+	lines, _, _ := b.scr.snapshot()
+	return parseCrazy(lines)
+}
+
+func (b *bot) settle(t crazyTable) (freeToAct bool) {
 	p := b.pending
+	turnEndedOrHandChanged := !t.myTurn || len(t.hand) != p.hand
 	switch {
-	case p.picker && t.picker:
+	case p.awaitsSuitPicker && t.picker:
 		b.pending = nil
 		return true
-	case !p.picker && (!t.myTurn || len(t.hand) != p.hand):
+	case !p.awaitsSuitPicker && turnEndedOrHandChanged:
 		b.stats.moved(time.Since(p.at))
 		b.pending, b.forceDraw = nil, false
 		return true

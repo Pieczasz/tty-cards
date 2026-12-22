@@ -25,8 +25,6 @@ func screenText(s *screen) string {
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }
 
-// The sequences the renderer emits, one at a time, against a terminal small enough
-// to read the whole result.
 func TestScreen_Sequences(t *testing.T) {
 	t.Parallel()
 
@@ -77,7 +75,6 @@ func TestScreen_Sequences(t *testing.T) {
 	}
 }
 
-// A reader of the screen waits on changed, so every write has to wake it.
 func TestScreen_WriteSignalsReaders(t *testing.T) {
 	t.Parallel()
 	s := newScreen(10, 2)
@@ -94,7 +91,6 @@ func TestScreen_WriteSignalsReaders(t *testing.T) {
 	assert.Greater(t, v1, v0)
 }
 
-// frameModel shows whatever frame it was last sent, the way the router shows its view.
 type frameModel struct{ frame string }
 
 type frameMsg string
@@ -114,8 +110,6 @@ func (m *frameModel) View() tea.View {
 	return v
 }
 
-// onlcr is the newline translation the server's PTY applies on the way out. Without
-// a TTY on its input the renderer counts on it, sending a bare LF to mean CR LF.
 type onlcr struct{ w io.Writer }
 
 func (o onlcr) Write(p []byte) (int, error) {
@@ -123,8 +117,6 @@ func (o onlcr) Write(p []byte) (int, error) {
 	return len(p), err
 }
 
-// startProgram runs model the way the ssh server does, rendering into a screen: an
-// xterm-256color terminal of 80x24.
 func startProgram(t *testing.T, model tea.Model) (*tea.Program, *screen, io.Writer) {
 	t.Helper()
 	scr := newScreen(termWidth, termHeight)
@@ -160,10 +152,6 @@ func plain(frame string) string {
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }
 
-// The emulator is only as good as its agreement with the real renderer, which sends
-// diffs: cursor moves, erases, inserts and scrolls. Real game frames from a whole
-// game, then the same frame shifted up and down to provoke the scroll optimisation,
-// must each come out on the screen exactly as the view drew them.
 func TestScreen_ReplaysTheRealRenderer(t *testing.T) {
 	t.Parallel()
 	frames := gameFrames(t, 30)
@@ -177,8 +165,6 @@ func TestScreen_ReplaysTheRealRenderer(t *testing.T) {
 	}
 }
 
-// gameFrames is up to n frames of one seat's view of a Crazy Eights game, a move
-// apart.
 func gameFrames(t *testing.T, n int) []string {
 	t.Helper()
 	engine := game.NewEngine(&logic.Rules{}, testutil.NamedPlayers("alice", "bob", "carol", "dave"))

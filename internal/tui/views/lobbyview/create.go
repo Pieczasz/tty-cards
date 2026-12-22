@@ -35,18 +35,12 @@ type createModel struct {
 	gameIndex   int
 }
 
-// NewCreate builds the lobby form. The games on offer come from global.Games and
-// nowhere else: a hardcoded fallback here would be a second place a game is
-// declared, and it would offer a game the lobby manager refuses.
 func NewCreate(global router.GlobalContext) tea.Model {
 	return &createModel{
 		global:      global,
-		cursor:      0,
 		isPrivate:   true,
-		isRanked:    false, // casual, the lobby's own default
 		maxPlayers:  defaultMaxPlayers,
 		gameOptions: global.Games,
-		gameIndex:   0,
 	}
 }
 
@@ -58,38 +52,29 @@ func (m *createModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if handled, cmd := views.HandleCommonMsg(msg, &m.global); handled {
 		return m, cmd
 	}
-
-	key, ok := msg.(tea.KeyPressMsg)
-	if !ok {
-		return m, nil
-	}
-	return m.handleKey(key)
-}
-
-func (m *createModel) handleKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if cmd, ok := views.NavigateOn(key.String()); ok {
-		return m, cmd
-	}
-
-	switch key.String() {
-	case "up", "k":
-		m.cursor = components.StepCursor(m.cursor, -1, createCursorSubmit)
-	case "down", "j":
-		m.cursor = components.StepCursor(m.cursor, +1, createCursorSubmit)
-	case "left", "h":
-		m.adjustSetting(-1)
-	case "right", "l":
-		m.adjustSetting(+1)
-	case "enter":
-		if m.cursor == createCursorSubmit {
-			return m.createLobby()
-		}
+	if key, ok := msg.(tea.KeyPressMsg); ok {
+		return m.handleKey(key)
 	}
 	return m, nil
 }
 
-// adjustSetting moves the highlighted setting by delta. The two booleans toggle in
-// either direction, matching how the row renders as "< value >".
+func (m *createModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if cmd, ok := views.NavigateOn(key); ok {
+		return m, cmd
+	}
+	if key == components.KeyEnter && m.cursor == createCursorSubmit {
+		return m.createLobby()
+	}
+	switch dx, dy, _ := components.ArrowStep(key); {
+	case dy != 0:
+		m.cursor = components.StepCursor(m.cursor, dy, createCursorSubmit)
+	case dx != 0:
+		m.adjustSetting(dx)
+	}
+	return m, nil
+}
+
 func (m *createModel) adjustSetting(delta int) {
 	switch m.cursor {
 	case createCursorGame:
@@ -107,16 +92,11 @@ func (m *createModel) adjustSetting(delta int) {
 			m.maxPlayers = next
 		}
 	case createCursorSubmit:
-		// The submitted row has no left/right adjustment.
 	}
 }
 
-// errNoGames is what the form says when no game is on offer. It is a broken
-// deployment rather than a player mistake, but it still has to read as something.
 var errNoGames = errors.New("no games are available right now")
 
-// selectedGame is the highlighted game, or the zero Module when there are none to
-// highlight.
 func (m *createModel) selectedGame() game.Module {
 	if m.gameIndex < 0 || m.gameIndex >= len(m.gameOptions) {
 		return game.Module{}
@@ -144,18 +124,13 @@ func (m *createModel) createLobby() (tea.Model, tea.Cmd) {
 	return m, router.NavigateToLobby(l)
 }
 
-// defaultMaxPlayers is the seat count the form starts at, the same default the lobby
-// clamps to its game when WithMaxPlayers is not given.
 const defaultMaxPlayers = 4
 
-// The seat range with no game to select, so an empty form still shows a sane row.
 const (
 	fallbackMinPlayers = 2
 	fallbackMaxPlayers = 6
 )
 
-// playerBounds is the selected game's seat range, or the fallback range when there is
-// no game to select.
 func (m *createModel) playerBounds() (minP, maxP int) {
 	mod := m.selectedGame()
 	if mod.Slug == "" {
@@ -166,23 +141,24 @@ func (m *createModel) playerBounds() (minP, maxP int) {
 
 func (m *createModel) clampMaxPlayers() {
 	minP, maxP := m.playerBounds()
-	// minP is applied last so it wins if a game's bounds ever cross.
 	m.maxPlayers = max(min(m.maxPlayers, maxP), minP)
 }
 
-// renderOption is one "label: < value >" settings row, marked when the cursor is on it.
+const (
+	rowCursor   = "> "
+	noRowCursor = "  "
+)
+
 func renderOption(t *styles.Theme, selected bool, label, value string) string {
-	cursor := "  "
+	cursor := noRowCursor
 	if selected {
-		cursor = "> "
+		cursor = rowCursor
 		label = t.PlayerItemSelected.Render(label)
 		value = t.PlayerItemSelected.Render(value)
 	}
 	return fmt.Sprintf("%s%s: < %s >", cursor, label, value)
 }
 
-// Each option's labels are padded to one width, so toggling a row cannot shift the
-// "<" and ">" around it. "Ranked" and "Casual" already are.
 func visibilityLabel(private bool) string {
 	if private {
 		return "Private"
@@ -198,39 +174,50 @@ func modeLabel(ranked bool) string {
 }
 
 func (m *createModel) View() tea.View {
-	t := m.global.Palette()
-	gameName := m.selectedGame().Name
-	if gameName == "" {
-		gameName = "none available"
-	}
-	gameStr := renderOption(t, m.cursor == createCursorGame, "Game", gameName)
-	playersStr := renderOption(t, m.cursor == createCursorPlayers, "Max Players", strconv.Itoa(m.maxPlayers))
-	visStr := renderOption(t, m.cursor == createCursorVisibility, "Visibility", visibilityLabel(m.isPrivate))
-	modeStr := renderOption(t, m.cursor == createCursorMode, "Mode", modeLabel(m.isRanked))
-
-	submitCursor := "  "
-	submitText := "[ Create Lobby ]"
-	if m.cursor == createCursorSubmit {
-		submitCursor = "> "
-		submitText = m.global.Palette().SuccessText.Render(submitText)
-	}
-	submitStr := fmt.Sprintf("%s%s", submitCursor, submitText)
-
-	form := styles.JoinVertical(lg.Left,
-		gameStr,
-		playersStr,
-		visStr,
-		modeStr,
-		"",
-		submitStr,
-	)
-
-	content := form
+	content := m.renderForm()
 	if m.err != nil {
 		content += "\n\n" + m.global.Palette().ErrorText.Render(fmt.Sprintf("Error: %v", m.err))
 	}
-
-	actions := []string{"enter - Confirm"}
-	return tea.NewView(views.RenderScreen(m.global, "Create New Lobby", actions,
+	return tea.NewView(views.RenderScreen(m.global, "Create New Lobby", m.hints(),
 		func(int) string { return content }))
+}
+
+var (
+	createFieldHints  = []styles.Hint{{Key: "↑/↓", Label: "select"}, {Key: "←/→", Label: "change"}}
+	createSubmitHints = []styles.Hint{{Key: "↑/↓", Label: "select"}, {Key: components.KeyEnter, Label: "create"}}
+)
+
+func (m *createModel) hints() []styles.Hint {
+	if m.cursor == createCursorSubmit {
+		return createSubmitHints
+	}
+	return createFieldHints
+}
+
+func (m *createModel) renderForm() string {
+	t := m.global.Palette()
+	on := func(row int) bool { return m.cursor == row }
+	return styles.JoinVertical(lg.Left,
+		renderOption(t, on(createCursorGame), "Game", m.gameName()),
+		renderOption(t, on(createCursorPlayers), "Max Players", strconv.Itoa(m.maxPlayers)),
+		renderOption(t, on(createCursorVisibility), "Visibility", visibilityLabel(m.isPrivate)),
+		renderOption(t, on(createCursorMode), "Mode", modeLabel(m.isRanked)),
+		"",
+		m.renderSubmit(),
+	)
+}
+
+func (m *createModel) gameName() string {
+	if name := m.selectedGame().Name; name != "" {
+		return name
+	}
+	return "none available"
+}
+
+func (m *createModel) renderSubmit() string {
+	const button = "[ Create Lobby ]"
+	if m.cursor != createCursorSubmit {
+		return noRowCursor + button
+	}
+	return rowCursor + m.global.Palette().SuccessText.Render(button)
 }

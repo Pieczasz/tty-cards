@@ -19,8 +19,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// handOf builds n distinct cards, which is what a hand has to be for the fan to lay
-// out the way a real one does.
 func handOf(n int) []deck.Card {
 	hand := make([]deck.Card, 0, n)
 	suits := []deck.Suit{deck.Spades, deck.Hearts, deck.Diamonds, deck.Clubs}
@@ -59,9 +57,6 @@ func viewAt(width, height int, opponents ...string) *model {
 	}
 }
 
-// Every band is laid out against the terminal, so whatever the table holds the frame
-// stays inside it. A band that overran used to be handed to the terminal to wrap, and
-// one wrapped row shifts every row under it into confetti.
 func TestView_FitsTheTerminal(t *testing.T) {
 	t.Parallel()
 
@@ -88,9 +83,13 @@ func TestView_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-// The middle band is clamped from the top, so a hand that takes one row too many cuts
-// the pile's top border and rank, or the picker's frame: a fanned hand did it at 26
-// rows, and a long strip at 64x20.
+func wholePile(width, height, cards int) string {
+	if _, mini := gameview.HandLayout(width, height, cards); mini {
+		return "[???] stock 20   ["
+	}
+	return "╭─────────╮   ╭─────────╮"
+}
+
 func TestView_KeepsThePileAndThePickerWhole(t *testing.T) {
 	t.Parallel()
 
@@ -106,7 +105,7 @@ func TestView_KeepsThePileAndThePickerWhole(t *testing.T) {
 					for _, myTurn := range []bool{true, false} {
 						m.Base.MyTurn = myTurn
 						out := tuitest.StripANSI(m.View().Content)
-						assert.Containsf(t, out, "╭─────────╮   ╭─────────╮", "%s, on turn %v: the pile is cut", at, myTurn)
+						assert.Containsf(t, out, wholePile(width, height, cards), "%s, on turn %v: the pile is cut", at, myTurn)
 					}
 
 					m.Base.MyTurn, m.Picker.Open = true, true
@@ -119,8 +118,6 @@ func TestView_KeepsThePileAndThePickerWhole(t *testing.T) {
 	}
 }
 
-// The error line is part of the hero band, so a rejected move has to reach the screen
-// without pushing the frame past the terminal.
 func TestView_ShowsTheLastRejectedActionAndStillFits(t *testing.T) {
 	t.Parallel()
 
@@ -140,8 +137,8 @@ func TestView_WaitingAndFinishedScreens(t *testing.T) {
 		phase game.Phase
 		want  string
 	}{
-		{name: "waiting for the table to start", phase: game.Waiting, want: "Waiting for game to start"},
-		{name: "the game is over", phase: game.Finished, want: "Game Over"},
+		{name: "waiting for the table to start", phase: game.Waiting, want: "Waiting for the game to start"},
+		{name: "the game is over", phase: game.Finished, want: "MATCH"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -156,9 +153,6 @@ func TestView_WaitingAndFinishedScreens(t *testing.T) {
 	}
 }
 
-// The indicator is the only thing telling a player which suit an eight switched the
-// pile to, so every suit has to name itself and an unset one has to draw nothing
-// rather than a stray label.
 func TestRenderCurrentSuitIndicator_NamesEverySuit(t *testing.T) {
 	t.Parallel()
 
@@ -188,8 +182,6 @@ func TestRenderCurrentSuitIndicator_NamesEverySuit(t *testing.T) {
 	})
 }
 
-// The picker replaces the pile in the centre of the table, so it has to name all four
-// suits and mark the one under the cursor.
 func TestRenderSuitPicker_OffersEverySuit(t *testing.T) {
 	t.Parallel()
 
@@ -203,4 +195,20 @@ func TestRenderSuitPicker_OffersEverySuit(t *testing.T) {
 		assert.Contains(t, out, c.Label)
 	}
 	assert.Contains(t, out, "Pick a suit")
+}
+
+func TestView_ShrinksThePilesBeforeTheHand(t *testing.T) {
+	t.Parallel()
+
+	m := viewAt(80, 24, "bob")
+	m.Base.Hand = handOf(7)
+	out := tuitest.StripANSI(m.View().Content)
+	assert.Contains(t, out, "[???] stock 20   [ 9♥]", "the piles give up their art first")
+	assert.Contains(t, out, ">0<", "so the hand can fan, numbered")
+	assert.NotContains(t, out, "╭─────────╮   ╭─────────╮")
+	assert.LessOrEqual(t, lg.Height(out), 24)
+
+	m = viewAt(120, 50, "bob")
+	m.Base.Hand = handOf(7)
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "╭─────────╮   ╭─────────╮", "with room to spare the piles keep their art")
 }

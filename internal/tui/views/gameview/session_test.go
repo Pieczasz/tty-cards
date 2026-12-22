@@ -13,6 +13,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/finale"
 
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
@@ -21,8 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A view that never reads its event channel shows a frozen table while the hand plays
-// on without it.
 func TestSession_Listen_DeliversWhatTheEngineBroadcasts(t *testing.T) {
 	t.Parallel()
 
@@ -36,9 +35,6 @@ func TestSession_Listen_DeliversWhatTheEngineBroadcasts(t *testing.T) {
 	assert.Equal(t, game.EventTurnAdvanced, msg.(EventMsg).Type)
 }
 
-// A listener or a clock tick in flight when the router replaced a view lands on the
-// next one. Handling it there re-armed it on the new view's feed, next to the chain
-// the new view already runs: two listeners racing for one channel, two clocks.
 func TestHandleFrame_DropsWhatAnotherSessionArmed(t *testing.T) {
 	t.Parallel()
 
@@ -48,19 +44,17 @@ func TestHandleFrame_DropsWhatAnotherSessionArmed(t *testing.T) {
 	sync := func() { synced = true }
 
 	for name, msg := range map[string]tea.Msg{
-		"an event":     EventMsg{Event: game.Event{Type: game.EventTurnAdvanced}, Source: theirs},
-		"a clock tick": ClockTickMsg{Source: theirs},
-		// Every view arms its first tick through Session.ClockTick, so an untagged one
-		// can only be stale.
+		"an event":               EventMsg{Event: game.Event{Type: game.EventTurnAdvanced}, Source: theirs},
+		"a clock tick":           ClockTickMsg{Source: theirs},
 		"an untagged clock tick": ClockTickMsg{},
 	} {
-		cmd, handled := s.HandleFrame(msg, sync)
+		cmd, handled := s.handleFrame(msg, sync)
 		assert.True(t, handled, "%s is still consumed", name)
 		assert.Nil(t, cmd, "%s from another session must not re-arm anything", name)
 	}
 	assert.False(t, synced, "nor resync this one")
 
-	cmd, _ := s.HandleFrame(ClockTickMsg{Source: mine}, sync)
+	cmd, _ := s.handleFrame(ClockTickMsg{Source: mine}, sync)
 	assert.NotNil(t, cmd, "this session's own tick still keeps the clock going")
 }
 
@@ -88,8 +82,6 @@ func TestSession_Listen_EndsQuietlyWithoutAFeed(t *testing.T) {
 	assert.Nil(t, ended.Listen()(), "a closed feed ends the listener")
 }
 
-// Listen captures the channel when the command is built, so unsubscribing between
-// build and run cannot turn the read into a nil-channel block.
 func TestSession_Listen_UnsubscribeBeforeRunDoesNotBlock(t *testing.T) {
 	t.Parallel()
 
@@ -110,6 +102,57 @@ func TestSession_IdleRemoved_OnlyForThisPlayersSeat(t *testing.T) {
 		"an unbound session has no seat to lose")
 }
 
+func TestSession_Dispatch(t *testing.T) {
+	t.Parallel()
+
+	var keys []string
+	recordKey := func(key string) tea.Cmd {
+		keys = append(keys, key)
+		return nil
+	}
+	synced := false
+	sync := func() { synced = true }
+	var s Session
+
+	assert.Nil(t, s.Dispatch(tea.WindowSizeMsg{Width: 120, Height: 50}, sync, recordKey))
+	assert.Equal(t, 120, s.Global.Width, "the frame handles a resize")
+
+	assert.Nil(t, s.Dispatch(struct{}{}, sync, recordKey))
+	assert.Nil(t, s.Dispatch(tuitest.Key("enter"), sync, recordKey))
+
+	assert.Equal(t, []string{"enter"}, keys, "only a key press reaches the view")
+	assert.False(t, synced)
+}
+
+func TestSession_HandleCursorKey(t *testing.T) {
+	t.Parallel()
+	hand := []deck.Card{
+		{Rank: deck.Two, Suit: deck.Clubs},
+		{Rank: deck.Three, Suit: deck.Clubs},
+		{Rank: deck.Four, Suit: deck.Clubs},
+	}
+	s := Session{Base: BaseState{Hand: hand}}
+
+	steps := []struct {
+		key      string
+		handled  bool
+		selected int
+	}{
+		{"right", true, 1},
+		{"l", true, 2},
+		{"left", true, 1},
+		{"h", true, 0},
+		{"2", true, 2},
+		{"9", true, 2},
+		{"space", false, 2},
+		{"k", false, 2},
+	}
+	for _, step := range steps {
+		assert.Equal(t, step.handled, s.HandleCursorKey(step.key), "key %q", step.key)
+		assert.Equal(t, step.selected, s.Selected, "after key %q", step.key)
+	}
+}
+
 func TestSession_Cursor(t *testing.T) {
 	t.Parallel()
 	hand := []deck.Card{
@@ -122,19 +165,19 @@ func TestSession_Cursor(t *testing.T) {
 		t.Parallel()
 		s := Session{Base: BaseState{Hand: hand}}
 
-		s.MoveCursor(-1)
+		s.moveCursor(-1)
 		assert.Equal(t, 0, s.Selected, "left of the first card stays put")
 
-		s.MoveCursor(1)
-		s.MoveCursor(1)
-		s.MoveCursor(1)
+		s.moveCursor(1)
+		s.moveCursor(1)
+		s.moveCursor(1)
 		assert.Equal(t, 2, s.Selected, "right of the last card stays put")
 	})
 
 	t.Run("an empty hand keeps the cursor at zero", func(t *testing.T) {
 		t.Parallel()
 		var s Session
-		s.MoveCursor(1)
+		s.moveCursor(1)
 		assert.Equal(t, 0, s.Selected)
 
 		_, ok := s.SelectedCard()
@@ -145,13 +188,13 @@ func TestSession_Cursor(t *testing.T) {
 		t.Parallel()
 		s := Session{Base: BaseState{Hand: hand}}
 
-		s.SelectDigit("2")
+		s.selectDigit("2")
 		assert.Equal(t, 2, s.Selected)
 
-		s.SelectDigit("7")
+		s.selectDigit("7")
 		assert.Equal(t, 2, s.Selected, "a digit past the hand changes nothing")
 
-		s.SelectDigit("x")
+		s.selectDigit("x")
 		assert.Equal(t, 2, s.Selected, "a non-digit changes nothing")
 	})
 
@@ -170,8 +213,6 @@ func TestSession_SubmitWithoutASeatIsRefused(t *testing.T) {
 	require.ErrorIs(t, s.Submit(nil), errNotSeated)
 }
 
-// Only a live table holds the session past the router's idle limit: a finished one is
-// a game-over screen with nothing left to forfeit.
 func TestSession_IdleExemptOnlyWhilePlaying(t *testing.T) {
 	t.Parallel()
 
@@ -190,7 +231,6 @@ func TestSession_UnsubscribeIsIdempotent(t *testing.T) {
 	})
 }
 
-// startedSession builds a real two-player table and binds a session to seat 0.
 func startedSession(t *testing.T) (*game.Engine, Session) {
 	t.Helper()
 	players := []*game.Player{
@@ -202,8 +242,8 @@ func startedSession(t *testing.T) (*game.Engine, Session) {
 	t.Cleanup(engine.Close)
 
 	global := router.GlobalContext{Player: lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"})}
-	s, err := NewSession(global, game.Bind(engine, views.SessionPlayerID(global)), "crazy_eights")
-	require.NoError(t, err)
+	s := NewSession(global, game.Bind(engine, views.SessionPlayerID(global)), "crazy_eights", finale.Flavour{})
+	require.NoError(t, s.ActionErr)
 	return engine, s
 }
 
@@ -219,8 +259,8 @@ func TestNewSession_BindsAndSubscribes(t *testing.T) {
 
 func TestNewSession_WithoutAUserStillBuildsAView(t *testing.T) {
 	t.Parallel()
-	s, err := NewSession(router.GlobalContext{}, nil, "crazy_eights")
-	require.NoError(t, err)
+	s := NewSession(router.GlobalContext{}, nil, "crazy_eights", finale.Flavour{})
+	require.NoError(t, s.ActionErr)
 	assert.Nil(t, s.Bound)
 	assert.Empty(t, s.HeroID())
 	assert.Nil(t, s.events)
@@ -236,7 +276,6 @@ func TestSession_SyncBase(t *testing.T) {
 	assert.NotEmpty(t, s.Base.Hand, "the bound seat sees its own hand")
 	assert.Len(t, s.Base.Opponents, 1, "and only the other player as an opponent")
 
-	// Seats carry every player in seat order, hero included; Opponents does not.
 	require.Len(t, s.Base.Seats, 2)
 	assert.Equal(t, []string{testutil.SeatID(1), testutil.SeatID(2)}, s.Base.SeatOrder())
 	assert.Equal(t, map[string]string{testutil.SeatID(1): "alice", testutil.SeatID(2): "bob"}, s.Base.SeatNames())
@@ -281,8 +320,6 @@ func TestSession_UnsubscribeReleasesTheEngineSlot(t *testing.T) {
 	assert.Nil(t, s.events)
 }
 
-// Leaving mid-game forfeits the seat, so there is no table to go back to; once the
-// game has finished the player returns to the lobby instead.
 func TestSession_Leave(t *testing.T) {
 	t.Parallel()
 
@@ -310,8 +347,6 @@ func TestSession_Leave(t *testing.T) {
 	})
 }
 
-// seatedSession is startedSession with alice also holding a lobby seat, so leaving
-// is observable: LeaveLobby is what a forfeit is.
 func seatedSession(t *testing.T) (*lobby.Manager, *game.Player, Session) {
 	t.Helper()
 	_, s := startedSession(t)
@@ -329,8 +364,6 @@ func seatedSession(t *testing.T) (*lobby.Manager, *game.Player, Session) {
 	return manager, alice, s
 }
 
-// Decision D-8: a single esc used to forfeit a live game - a ranked loss on one stray
-// key. While playing, esc now asks first; only y leaves.
 func TestSession_HandleLeaveKey(t *testing.T) {
 	t.Parallel()
 
@@ -416,8 +449,6 @@ func TestSession_HandleLeaveKey(t *testing.T) {
 		}
 	})
 
-	// The game can end while the prompt is up; nothing is left to forfeit then, so the
-	// prompt goes and the key does what it does on a finished table.
 	t.Run("a game that ends under the prompt disarms it", func(t *testing.T) {
 		t.Parallel()
 		_, _, s := seatedSession(t)
@@ -432,7 +463,6 @@ func TestSession_HandleLeaveKey(t *testing.T) {
 	})
 }
 
-// The prompt takes the whole screen, so it has to fit every supported size.
 func TestSession_LeaveConfirmScreenFits(t *testing.T) {
 	t.Parallel()
 	for _, size := range tuitest.FitSizes {
@@ -449,7 +479,6 @@ func TestSession_LeaveConfirmScreenFits(t *testing.T) {
 	}
 }
 
-// Submit keeps what the engine said, so no view has to copy it into a field of its own.
 func TestSession_SubmitRemembersTheRejection(t *testing.T) {
 	t.Parallel()
 	var s Session
@@ -458,17 +487,12 @@ func TestSession_SubmitRemembersTheRejection(t *testing.T) {
 	assert.Equal(t, err, s.ActionErr)
 }
 
-// One Frame, one hold of the engine lock: the per-game state a view reads has to
-// describe the same moment as the hand and the turn it is rendered beside. Reads that
-// straddled a turn change put the highlight on one seat and the controls on another.
 func TestSyncBaseState_ReadsTheGameStateInTheSameHold(t *testing.T) {
 	t.Parallel()
 	_, s := startedSession(t)
 
 	var extraSuit deck.Suit
 	var extraSeen bool
-	// Nothing in here may reach back into the engine: the callback runs under the
-	// engine lock, which is the whole point of it being one hold.
 	s.Sync(func(state *game.State) {
 		var extra *crazyeight.State
 		extra, extraSeen = state.Extra.(*crazyeight.State)
@@ -484,8 +508,6 @@ func TestSyncBaseState_ReadsTheGameStateInTheSameHold(t *testing.T) {
 		"MyTurn comes off the same snapshot as CurrentPlayerID")
 }
 
-// Opponents is the seats with the hero removed. Consumers branch on its length, so an
-// empty table and a solo table both have to be safe to render from.
 func TestSyncBaseState_OpponentsExcludeTheHero(t *testing.T) {
 	t.Parallel()
 
@@ -500,9 +522,6 @@ func TestSyncBaseState_OpponentsExcludeTheHero(t *testing.T) {
 	assert.Len(t, s.Base.Seats, len(s.Base.Opponents)+1)
 }
 
-// SplitZones reads Opponents as clockwise from the hero's left, so the seat that acts
-// after the hero comes first and the one before comes last. Engine order put the
-// player who acts next on the far side of the table whenever the hero was not seat 0.
 func TestSyncBaseState_OpponentsRunClockwiseFromTheHero(t *testing.T) {
 	t.Parallel()
 
@@ -510,10 +529,9 @@ func TestSyncBaseState_OpponentsRunClockwiseFromTheHero(t *testing.T) {
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
 
-	// The hero is the third seat, so their left is the fourth and the order wraps.
 	global := router.GlobalContext{Player: lobby.NewPlayer(&db.User{ID: testutil.UID(3)})}
-	s, err := NewSession(global, game.Bind(engine, views.SessionPlayerID(global)), "crazy_eights")
-	require.NoError(t, err)
+	s := NewSession(global, game.Bind(engine, views.SessionPlayerID(global)), "crazy_eights", finale.Flavour{})
+	require.NoError(t, s.ActionErr)
 	t.Cleanup(s.Close)
 	s.Sync(nil)
 
@@ -526,8 +544,6 @@ func TestSyncBaseState_OpponentsRunClockwiseFromTheHero(t *testing.T) {
 		s.Base.SeatOrder(), "Seats stays in engine order")
 }
 
-// A refused move is shown until the turn moves on: left up after it, a complaint about
-// a move the player can no longer make reads as if the table were still refusing them.
 func TestSession_ARefusalClearsWhenTheTurnMovesOn(t *testing.T) {
 	t.Parallel()
 	engine, s := startedSession(t)

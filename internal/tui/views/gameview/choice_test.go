@@ -21,8 +21,6 @@ func testPicker() ChoicePicker {
 	}}
 }
 
-// A closed picker must leave the arrow keys to the hand cursor, and draw nothing over
-// the table.
 func TestChoicePicker_ClosedTakesNoKeysAndDrawsNothing(t *testing.T) {
 	t.Parallel()
 	p := testPicker()
@@ -50,9 +48,6 @@ func TestChoicePicker_PickCommitsTheCellUnderTheCursor(t *testing.T) {
 	assert.False(t, p.Open, "a pick closes the picker")
 }
 
-// Tone is optional per choice, and the grid's colours are positional: a choice with
-// no tone must not shift the next one's colour onto its own cell. In uno the colour
-// is the whole information.
 func TestChoicePicker_RenderKeepsEachToneOnItsOwnCell(t *testing.T) {
 	t.Parallel()
 	th := styles.NewTheme(true)
@@ -69,8 +64,6 @@ func TestChoicePicker_RenderKeepsEachToneOnItsOwnCell(t *testing.T) {
 	assert.Equal(t, want, p.Render(th))
 }
 
-// GridStep keeps the cursor on the grid, but Pick checks again: a cursor off it must
-// commit nothing rather than index past the choices.
 func TestChoicePicker_PickIgnoresACursorOffTheGrid(t *testing.T) {
 	t.Parallel()
 	p := testPicker()

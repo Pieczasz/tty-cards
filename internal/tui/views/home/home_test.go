@@ -34,9 +34,6 @@ func TestHome_Update_Navigation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// Built per subtest: sharing one model across parallel subtests is safe
-			// only while home.model keeps value receivers, and every other view in
-			// this tree has since moved to pointer receivers.
 			m := New(router.GlobalContext{})
 
 			_, cmd := m.Update(tuitest.Key(tt.key))
@@ -49,8 +46,6 @@ func TestHome_Update_Navigation(t *testing.T) {
 	}
 }
 
-// q quits outright rather than navigating; it is the only bound key on this screen
-// that does not produce a ChangeViewMsg.
 func TestHome_Update_QuitsOnQ(t *testing.T) {
 	t.Parallel()
 	m := New(router.GlobalContext{})
@@ -76,16 +71,11 @@ func TestHome_Update_IgnoresWhatItDoesNotBind(t *testing.T) {
 	}
 }
 
-// Home holds nothing that needs arming - no subscription, no query - so Init has
-// nothing to return. A command here would be one the router runs on every visit.
 func TestHome_Init(t *testing.T) {
 	t.Parallel()
 	assert.Nil(t, New(router.GlobalContext{}).Init())
 }
 
-// Home is a full-screen view, so it has to fit the screen at every size the app
-// claims to support: a frame taller than the terminal is handed to the terminal to
-// wrap, and one wrapped row shifts every row under it.
 func TestHome_View_FitsTheTerminal(t *testing.T) {
 	t.Parallel()
 
@@ -105,9 +95,28 @@ func TestHome_View_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-// blockAt is the first screen row, at or after from, where banner's rows appear on
-// consecutive lines, or -1. A banner's short rows (a "/____/" descender) recur in
-// other banners, so a row is only found as part of its whole block.
+func TestHome_View_ShowsTheNoticeItWasOpenedWith(t *testing.T) {
+	t.Parallel()
+	const notice = "You were removed from the table by a_sixteen_chars_."
+	for _, size := range tuitest.FitSizes {
+		t.Run(size.Name, func(t *testing.T) {
+			t.Parallel()
+			m := WithNotice(router.GlobalContext{
+				Player: lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "abcdefghijklmnop"}),
+				Theme:  styles.NewTheme(true), Width: size.Width, Height: size.Height,
+			}, notice)
+
+			out := m.View().Content
+
+			assert.Contains(t, strings.Join(strings.Fields(tuitest.StripANSI(out)), " "), notice)
+			assert.LessOrEqual(t, lg.Height(out), size.Height, "taller than the terminal")
+			assert.LessOrEqual(t, lg.Width(out), size.Width, "wider than the terminal")
+		})
+	}
+	assert.NotContains(t, tuitest.StripANSI(New(router.GlobalContext{Width: 80, Height: 24}).View().Content),
+		"removed", "a plain visit says nothing")
+}
+
 func blockAt(screen, banner []string, from int) int {
 	for i := max(from, 0); i+len(banner) <= len(screen); i++ {
 		match := true
@@ -124,7 +133,6 @@ func blockAt(screen, banner []string, from int) int {
 	return -1
 }
 
-// bannerRows are a banner's non-blank rows, trimmed, the way they appear on screen.
 func bannerRows(banner string) []string {
 	var rows []string
 	for row := range strings.Lines(banner) {
@@ -141,9 +149,6 @@ func homeScreen(t *testing.T, user *db.User, width, height int) []string {
 	return strings.Split(tuitest.StripANSI(m.View().Content), "\n")
 }
 
-// The title, the greeting and the player's name read as one group: the name is as
-// big as the word above it, with a line of air between them, and the group sits
-// together rather than the title pinned to the top and the rest floating below.
 func TestHome_View_GreetsThePlayerByNameInBigLetters(t *testing.T) {
 	t.Parallel()
 
@@ -153,8 +158,6 @@ func TestHome_View_GreetsThePlayerByNameInBigLetters(t *testing.T) {
 		want string
 	}{
 		{name: "a signed-in player", user: &db.User{Username: "alice"}, want: "alice"},
-		// The view is built before auth has resolved, so a nil user has to render
-		// something rather than dereference nothing.
 		{name: "no user yet", user: nil, want: "Player"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -179,9 +182,6 @@ func TestHome_View_GreetsThePlayerByNameInBigLetters(t *testing.T) {
 	}
 }
 
-// Two players whose names draw banners of one size (same length, no descender like
-// a "y" adding a row) see the same screen but for the name banner: nothing else on
-// it depends on who is looking.
 func TestHome_View_OnlyTheNameBannerDependsOnThePlayer(t *testing.T) {
 	t.Parallel()
 
@@ -206,8 +206,6 @@ func TestHome_View_OnlyTheNameBannerDependsOnThePlayer(t *testing.T) {
 	}
 }
 
-// The shared handler runs first, so a resize has to be swallowed here rather than
-// falling through to the key switch.
 func TestHome_Update_HandlesCommonMessages(t *testing.T) {
 	t.Parallel()
 	m := New(router.GlobalContext{})

@@ -16,8 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// benchTable seats n players and returns the first player's view. Rendering is the
-// per-frame cost every client pays, so it is the number that decides table capacity.
 func benchTable(b *testing.B, n int) *model {
 	b.Helper()
 	engine := game.NewEngine(&logic.Rules{}, testutil.Players(n))

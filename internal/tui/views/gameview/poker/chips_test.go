@@ -10,8 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// A chip stack has to add up to the stack it draws, or the table lies about who
-// is winning. Change below the smallest chip is deliberately not drawn.
 func TestRenderChipStack_BreaksAmountIntoWholeChips(t *testing.T) {
 	t.Parallel()
 
@@ -51,9 +49,6 @@ func TestChipForKey(t *testing.T) {
 	assert.False(t, ok, "there is no fifth chip")
 }
 
-// Denomination is carried by shape, not just hue, so a colour-blind player - or
-// anyone on a terminal with a mangled palette - can still count a stack. If two
-// denominations ever share a glyph, the stack becomes ambiguous again.
 func TestChipGlyphs_AreDistinctPerDenomination(t *testing.T) {
 	t.Parallel()
 

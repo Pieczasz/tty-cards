@@ -48,7 +48,6 @@ func TestUpdate_Navigation(t *testing.T) {
 	}
 }
 
-// The picker is a two-by-two grid: left and right step by one, up and down by two.
 func TestUpdate_SuitPicking(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -75,8 +74,6 @@ func TestUpdate_SuitPicking(t *testing.T) {
 	}
 }
 
-// tableOnTurn seats the view as whichever player the engine put on turn, so the
-// test does not depend on where the deal landed.
 func tableOnTurn(t *testing.T) (*game.Engine, *model) {
 	t.Helper()
 	players := testutil.NamedPlayers("alice", "bob", "carol")
@@ -87,8 +84,6 @@ func tableOnTurn(t *testing.T) (*game.Engine, *model) {
 	id, err := uuid.Parse(engine.CurrentPlayerID())
 	require.NoError(t, err)
 
-	// A real manager, because leaving the table goes through it: the view is
-	// constructed exactly as app.go builds it.
 	global := router.GlobalContext{
 		Player:       lobby.NewPlayer(&db.User{ID: id, Username: "hero"}),
 		LobbyManager: lobby.NewManager(t.Context(), nil, game.NewRegistry()),
@@ -99,9 +94,6 @@ func tableOnTurn(t *testing.T) (*game.Engine, *model) {
 	return engine, m
 }
 
-// The suit picker is a modal over the hero's own turn. It used to survive the turn
-// being taken by the clock, leaving a picker on screen with nothing left to confirm
-// and the table hidden behind it.
 func TestSyncState_ClosesTheSuitPickerWhenTheTurnIsLost(t *testing.T) {
 	t.Parallel()
 	engine, m := tableOnTurn(t)
@@ -129,13 +121,9 @@ func TestInit_ArmsBothTheFeedAndTheClock(t *testing.T) {
 	t.Parallel()
 	_, m := tableOnTurn(t)
 
-	// Batched, so the one command carries the event listener and the countdown: a
-	// view that armed only one of them either stops updating or freezes its clock.
 	assert.NotNil(t, m.Init())
 }
 
-// Esc is overloaded: it cancels the picker while one is open and asks to leave the
-// table otherwise. Collapsing the two would forfeit a seat on a mistyped cancel.
 func TestHandleEscape_CancelsThePickerBeforeLeavingTheTable(t *testing.T) {
 	t.Parallel()
 	_, m := tableOnTurn(t)
@@ -153,12 +141,8 @@ func TestHandleEscape_CancelsThePickerBeforeLeavingTheTable(t *testing.T) {
 	assert.NotNil(t, cmd, "y leaves the table")
 }
 
-// An eight is the one card that needs a second decision, so enter opens the picker
-// rather than playing it blind.
 func TestHandleEnter_AnEightOpensThePickerAndTheNextEnterCommits(t *testing.T) {
 	t.Parallel()
-	// No engine: the submit is refused for want of a seat, which is the rejection path
-	// without depending on where a real deal happened to land the eights.
 	m := &model{Picker: suitPicker}
 	m.Base.MyTurn = true
 	m.Base.Hand = []deck.Card{{Rank: deck.Eight, Suit: deck.Spades}}
@@ -170,7 +154,6 @@ func TestHandleEnter_AnEightOpensThePickerAndTheNextEnterCommits(t *testing.T) {
 	m.Picker.Cursor = 2
 	_, _ = m.Update(tuitest.Key("enter"))
 	assert.False(t, m.Picker.Open, "committing closes the picker whatever the engine says")
-	// A rejected move has to surface a message rather than fail silently.
 	assert.Error(t, m.ActionErr)
 }
 
@@ -201,8 +184,6 @@ func TestHandleDraw_OnlyActsOnYourOwnTurn(t *testing.T) {
 	assert.Equal(t, after, engine.Snapshot().DeckSize, "d off-turn must not reach the engine")
 }
 
-// Number keys are a shortcut into the hand, so they must not move the picker's cursor
-// while it is open - the digit would silently retarget the card being played.
 func TestSelectDigit_IsIgnoredWhileThePickerIsOpen(t *testing.T) {
 	t.Parallel()
 	m := &model{Picker: suitPicker}
@@ -216,8 +197,6 @@ func TestSelectDigit_IsIgnoredWhileThePickerIsOpen(t *testing.T) {
 	assert.Equal(t, 3, m.Selected, "the hand cursor is frozen behind the picker")
 }
 
-// The picker's cursor is clamped by GridStep, but the submit path checks again: a
-// cursor out of range must be dropped rather than index past the suit table.
 func TestHandleEnter_IgnoresASuitCursorOutOfRange(t *testing.T) {
 	t.Parallel()
 	_, m := tableOnTurn(t)
@@ -228,7 +207,6 @@ func TestHandleEnter_IgnoresASuitCursorOutOfRange(t *testing.T) {
 	assert.True(t, m.Picker.Open, "nothing was committed, so the picker stays open")
 }
 
-// Once the game is over enter is the way out, not another move.
 func TestHandleEnter_LeavesAFinishedGame(t *testing.T) {
 	t.Parallel()
 	m := &model{Picker: suitPicker}

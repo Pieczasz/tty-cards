@@ -34,7 +34,7 @@ func TestView_HandOverShowsScores(t *testing.T) {
 		}},
 		phase:            logic.PhaseHandOver,
 		handNumber:       2,
-		handPoints:       map[string]int{"1": 5, "2": 8, "3": 3, "4": 10},
+		chargedPoints:    map[string]int{"1": 5, "2": 8, "3": 3, "4": 10},
 		cumulativeScores: map[string]int{"1": 25, "2": 8, "3": 18, "4": 17},
 	}
 
@@ -53,11 +53,11 @@ func TestView_NextHandHintOnlyWhenOnTurn(t *testing.T) {
 		phase:  logic.PhaseHandOver,
 	}
 
-	assert.NotContains(t, m.View().Content, "enter: next hand")
-	assert.Contains(t, m.View().Content, "waiting for the next hand")
+	assert.NotContains(t, tuitest.StripANSI(m.View().Content), "enter next hand")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "waiting for the next hand")
 
 	m.Base.MyTurn = true
-	assert.Contains(t, m.View().Content, "enter: next hand")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "enter next hand")
 }
 
 func TestView_HeartsBrokenIndicator(t *testing.T) {
@@ -72,10 +72,6 @@ func TestView_HeartsBrokenIndicator(t *testing.T) {
 	assert.Contains(t, m.renderHeartsBrokenIndicator(), "not yet broken")
 }
 
-// Hearts deals four, but a seat stays empty for as long as it takes the engine to end
-// the match after somebody leaves, and that is a frame the view still has to render.
-// With three seats the art layout's third edge wrapped back onto the hero, so the view
-// drew the player their own hand count as an opponent.
 func TestOpponentAt_RefusesATableThatIsNotFourHanded(t *testing.T) {
 	t.Parallel()
 
@@ -102,7 +98,6 @@ func TestOpponentAt_RefusesATableThatIsNotFourHanded(t *testing.T) {
 		assert.Falsef(t, ok, "rel %d must not resolve on a three-handed table", rel)
 	}
 
-	// Degraded, not blank: a player still holding cards has to be on screen.
 	out := m.View().Content
 	assert.Contains(t, out, "bob")
 	assert.Contains(t, out, "carol")
@@ -112,7 +107,6 @@ func TestOpponentAt_RefusesATableThatIsNotFourHanded(t *testing.T) {
 func TestOpponentAt_MapsTheThreeEdgesAtAFullTable(t *testing.T) {
 	t.Parallel()
 
-	// Opponents as the base state lays it out for seat 3: from the hero's left.
 	m := &model{
 		Bound: game.Bind(&game.Engine{}, "3"),
 		Base: gameview.BaseState{
@@ -134,10 +128,6 @@ func TestOpponentAt_MapsTheThreeEdgesAtAFullTable(t *testing.T) {
 	assert.Equal(t, seen, edges, "each trick card sits in front of the seat the table draws")
 }
 
-// The four cards of a trick are the one thing a player cannot play Hearts without
-// seeing. The trick drawn with faces is three rows of card art - taller than the
-// middle band on any normal terminal - so it used to be cut off at the band's edge,
-// which silently hid whichever card was played from the far seat.
 func TestView_TheWholeTrickIsVisibleAtEverySize(t *testing.T) {
 	t.Parallel()
 
@@ -204,7 +194,7 @@ func fourHanded(width, height int) *model {
 		},
 		phase:            logic.PhaseTrickPlay,
 		trickCards:       map[string]deck.Card{"2": {Rank: deck.Queen, Suit: deck.Spades}},
-		handPoints:       map[string]int{"1": 0, "2": 13, "3": 0, "4": 0},
+		chargedPoints:    map[string]int{"1": 0, "2": 13, "3": 0, "4": 0},
 		cumulativeScores: map[string]int{"1": 12, "2": 40, "3": 7, "4": 0},
 		handNumber:       4,
 		passDirection:    logic.PassLeft,
@@ -212,8 +202,6 @@ func fourHanded(width, height int) *model {
 	}
 }
 
-// Every screen this view can be in has to stay inside the terminal, including the
-// pass phase (whose hand is drawn by the multi-select renderer) and the summaries.
 func TestView_EveryScreenFitsTheTerminal(t *testing.T) {
 	t.Parallel()
 
@@ -228,6 +216,15 @@ func TestView_EveryScreenFitsTheTerminal(t *testing.T) {
 			m.matchComplete = true
 			m.Base.Phase = game.Finished
 			m.Base.WinnerName = "carol"
+		},
+		"a moon shot with the last trick": func(m *model) {
+			m.phase = logic.PhaseHandOver
+			m.Base.Seats[1].Name = "b_sixteen_letter"
+			m.moonShooter, m.trickTaker = "2", "2"
+			m.trickCards = map[string]deck.Card{
+				"1": {Rank: deck.Ten, Suit: deck.Spades}, "2": {Rank: deck.Queen, Suit: deck.Spades},
+				"3": {Rank: deck.Two, Suit: deck.Hearts}, "4": {Rank: deck.Ace, Suit: deck.Diamonds},
+			}
 		},
 		"a seat lost mid-hand": func(m *model) {
 			m.Base.Seats = m.Base.Seats[:3]
@@ -251,8 +248,6 @@ func TestView_EveryScreenFitsTheTerminal(t *testing.T) {
 	}
 }
 
-// The key line is the only prompt: showing the play keys during the pass would tell a
-// player to press enter with one card selected, which the pass refuses.
 func TestKeyHints_FollowTheStage(t *testing.T) {
 	t.Parallel()
 
@@ -263,8 +258,6 @@ func TestKeyHints_FollowTheStage(t *testing.T) {
 	assert.Equal(t, keyHintsPass, m.keyHints())
 }
 
-// Seats pass and play one at a time, and space and enter do nothing off-turn, so the
-// waiting seats are offered only the cursor and leaving.
 func TestView_OffTurnHintsOfferNoPlayKeys(t *testing.T) {
 	t.Parallel()
 
@@ -274,14 +267,12 @@ func TestView_OffTurnHintsOfferNoPlayKeys(t *testing.T) {
 		m.Base.MyTurn = false
 
 		out := tuitest.StripANSI(m.View().Content)
-		assert.NotContains(t, out, "space: toggle", "phase %v", phase)
-		assert.NotContains(t, out, "enter:", "phase %v", phase)
-		assert.Contains(t, out, "->/l: right", "phase %v: the cursor still moves", phase)
+		assert.NotContains(t, out, "space choose", "phase %v", phase)
+		assert.NotContains(t, out, "enter ", "phase %v", phase)
+		assert.Contains(t, out, "←/→ pick", "phase %v: the cursor still moves", phase)
 	}
 }
 
-// Which way the three cards travel changes what a player keeps, so the direction has
-// to be on screen during the pass and gone once it is over.
 func TestRenderPassDirection_ShowsOnlyDuringThePass(t *testing.T) {
 	t.Parallel()
 
@@ -292,8 +283,6 @@ func TestRenderPassDirection_ShowsOnlyDuringThePass(t *testing.T) {
 	assert.Contains(t, m.renderPassDirection(), "Pass: ")
 }
 
-// An empty slot has to keep the cross the same size as a played one, or the trick
-// jumps around the table as each card lands.
 func TestRenderTrickSlot_DrawsAPlaceholderForASeatYetToPlay(t *testing.T) {
 	t.Parallel()
 	m := fourHanded(100, 40)
@@ -308,8 +297,7 @@ func TestRenderTrickSlot_DrawsAPlaceholderForASeatYetToPlay(t *testing.T) {
 	}
 }
 
-// The summary is the running score, so it has to name every seat and both its numbers.
-func TestRenderHandOver_ShowsEverySeatsHandAndTotal(t *testing.T) {
+func TestScoreboard_ShowsEverySeatsHandAndTotal(t *testing.T) {
 	t.Parallel()
 
 	m := fourHanded(120, 50)
@@ -342,17 +330,14 @@ func TestView_WaitingScreen(t *testing.T) {
 
 	m := fourHanded(80, 24)
 	m.Base.Phase = game.Waiting
-	assert.Contains(t, m.View().Content, "Waiting for game to start")
+	assert.Contains(t, m.View().Content, "Waiting for the game to start")
 }
 
-// A match a leave cut short has no winner worth naming: the seats still at the table
-// are tied on whatever the hand had reached, and "alice wins" on zero points reads as a
-// result. The screen says the match ended early and who left.
 func TestView_AMatchCutShortByALeaveSaysSo(t *testing.T) {
 	t.Parallel()
 	engine, m := startedTable(t)
 
-	engine.RemovePlayer(testutil.SeatID(4)) // dave
+	engine.RemovePlayer(testutil.SeatID(4))
 	m.syncState()
 	out := tuitest.StripANSI(m.View().Content)
 
@@ -360,8 +345,6 @@ func TestView_AMatchCutShortByALeaveSaysSo(t *testing.T) {
 	assert.NotContains(t, out, "wins", "an interrupted match named a winner")
 }
 
-// A rules error ends the table mid-trick with no winner and no match-complete flag.
-// The scoreboard still has to show, saying the table failed, not "Winner: " and nothing.
 func TestView_ARulesErrorShowsTheScoreboard(t *testing.T) {
 	t.Parallel()
 	m := fourHanded(80, 24)
@@ -372,5 +355,42 @@ func TestView_ARulesErrorShowsTheScoreboard(t *testing.T) {
 	assert.NotContains(t, out, "Winner:")
 	assert.Contains(t, out, "table error")
 	assert.Contains(t, out, "40", "bob's total")
-	assert.Contains(t, out, gameview.LobbyHint)
+	assert.Contains(t, out, "enter back to lobby")
+}
+
+func TestView_ThePassHintFollowsTheSelection(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range tuitest.FitSizes {
+		m := fourHanded(size.Width, size.Height)
+		m.phase = logic.PhasePassing
+		at := fmt.Sprintf("%dx%d", size.Width, size.Height)
+
+		m.Update(tuitest.Key("enter"))
+		require.ErrorIs(t, m.ActionErr, errNeedThreeCards, at)
+
+		for i, want := range []string{"1/3 chosen", "2/3 chosen", "enter pass 3"} {
+			m.Selected = i
+			m.Update(tuitest.Key("space"))
+			out := tuitest.StripANSI(m.View().Content)
+			assert.Contains(t, out, want, "%s after %d cards", at, i+1)
+			assert.NotContains(t, out, "select exactly", "%s: the refusal outlived the selection it was about", at)
+			assert.LessOrEqual(t, lg.Height(out), size.Height, at)
+		}
+	}
+}
+
+func TestView_ACompactHandShowsTheCursorOnAStagedCard(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range []tuitest.Size{{Width: 64, Height: 20}, {Width: 80, Height: 24}} {
+		m := fourHanded(size.Width, size.Height)
+		m.phase = logic.PhasePassing
+		m.passSelected = map[deck.Card]struct{}{m.Base.Hand[2]: {}, m.Base.Hand[3]: {}}
+		m.Selected = 2
+
+		out := tuitest.StripANSI(m.View().Content)
+		assert.Contains(t, out, ">3♥*", "%dx%d: the cursor is lost on a staged card", size.Width, size.Height)
+		assert.Contains(t, out, " 4♥*", "%dx%d", size.Width, size.Height)
+	}
 }

@@ -10,15 +10,13 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/finale"
 
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// A table view that cannot subscribe never updates: a server-side failure, so it stays
-// an ERROR, logged under the session's trace, and counted beside the lobby's.
-//
 //nolint:paralleltest // CaptureLogs swaps slog.Default; the counter is process-wide
 func TestNewSession_SubscriptionFailureIsLoggedUnderTheSessionTraceAndCounted(t *testing.T) {
 	logs := tuitest.CaptureLogs(t)
@@ -31,8 +29,8 @@ func TestNewSession_SubscriptionFailureIsLoggedUnderTheSessionTraceAndCounted(t 
 		Player:     lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"}),
 		SessionCtx: tuitest.TracedContext(t),
 	}
-	broken, err := NewSession(global, game.Bind(engine, views.SessionPlayerID(global)), "crazy_eights")
-	require.Error(t, err)
+	broken := NewSession(global, game.Bind(engine, views.SessionPlayerID(global)), "crazy_eights", finale.Flavour{})
+	require.Error(t, broken.ActionErr)
 	assert.Nil(t, broken.events)
 
 	errs := logs.AtLeast(slog.LevelError)

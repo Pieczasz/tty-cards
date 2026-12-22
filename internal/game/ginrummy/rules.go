@@ -1,5 +1,4 @@
-// Package ginrummy is two-handed Gin Rummy played to a target score: draw, discard,
-// knock on ten or less, gin and undercut bonuses, and layoffs on the knocker's melds.
+// Package ginrummy is two-handed Gin Rummy played to 100 points over at most 50 hands.
 package ginrummy
 
 import (
@@ -12,55 +11,45 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 )
 
-// Gin rummy is strictly heads-up.
 const (
 	MinPlayers = 2
 	MaxPlayers = 2
 )
 
-// Rules implements Gin Rummy over a match of hands.
 type Rules struct{}
 
 var (
 	_ game.Rules               = (*Rules)(nil)
 	_ game.TurnDurationHandler = (*Rules)(nil)
-	// No PlayerLeaveHandler: gin is strictly 2-player (MinPlayers == MaxPlayers).
-	// When a player leaves mid-hand, the match ends immediately via the engine's
-	// last-player-standing path. There is no shared state to clean up.
 )
 
-// ActionDrawStock takes the top card of the stock.
 type ActionDrawStock struct{}
 
 func (a ActionDrawStock) Name() string { return "ginrummy.DrawStock" }
 
-// ActionDrawDiscard takes the upcard, which may then not be discarded straight back.
 type ActionDrawDiscard struct{}
 
 func (a ActionDrawDiscard) Name() string { return "ginrummy.DrawDiscard" }
 
-// ActionDiscard lays Card on the discard pile, ending the turn.
 type ActionDiscard struct {
 	Card deck.Card
 }
 
 func (a ActionDiscard) Name() string { return "ginrummy.Discard" }
 
-// ActionKnock discards and ends the hand, which the rest of the hand is scored on.
 type ActionKnock struct {
 	Discard deck.Card
 }
 
 func (a ActionKnock) Name() string { return "ginrummy.Knock" }
 
-// ActionNextHand deals the next hand; only the seat that acts first in it may.
 type ActionNextHand struct{}
 
 func (a ActionNextHand) Name() string { return "ginrummy.NextHand" }
 
 func (r *Rules) OnGameStart(state *game.State) error {
-	if len(state.Players) != 2 {
-		return fmt.Errorf("gin rummy requires exactly 2 players, got %d", len(state.Players))
+	if len(state.Players) != MaxPlayers {
+		return fmt.Errorf("gin rummy requires exactly %d players, got %d", MaxPlayers, len(state.Players))
 	}
 	extra := &State{
 		FirstActor:       state.CurrentTurn,
@@ -83,137 +72,115 @@ func beginHand(state *game.State, extra *State) error {
 	if err := state.Deal(deck.Standard(), dealCount); err != nil {
 		return fmt.Errorf("deal gin rummy: %w", err)
 	}
-	upCard, ok := state.Deck.Draw()
-	if !ok {
-		return errors.New("not enough cards to start the discard pile")
+	for _, p := range state.Players {
+		sortHand(p.Cards)
 	}
-	state.Discard = deck.New([]deck.Card{upCard})
-
-	// SetTurn copies the seat, never &extra.FirstActor: the engine holds the pointer
-	// until it settles the cursor, and a write to FirstActor in that window would
-	// silently redirect the turn.
+	upcard, _ := state.Deck.Draw()
+	state.Discard = deck.New([]deck.Card{upcard})
 	state.SetTurn(extra.FirstActor)
 	return nil
 }
 
 var (
-	errDrawFirst    = errors.New("must draw first")
-	errDiscardFirst = errors.New("must discard first")
-	// errPileEmpty is a draw ValidateAction should have refused; it ends the table
-	// rather than letting the player discard a card they never picked up.
-	errPileEmpty = errors.New("draw failed: the pile came up empty")
+	errDrawFirst       = errors.New("must draw first")
+	errDiscardFirst    = errors.New("must discard first")
+	errPileEmpty       = errors.New("draw failed: the pile came up empty")
+	errStockAtTheWall  = errors.New("stock is at the wall")
+	errNoUpcard        = errors.New("discard pile is empty")
+	errCardNotHeld     = errors.New("you don't have that card")
+	errUpcardJustTaken = errors.New("cannot discard the card you just took from the discard pile")
 )
 
 func (r *Rules) ValidateAction(state *game.State, action game.Action) error {
-	extra := extraOf(state)
-
-	// Another game's move is unknown in every phase, between hands included.
+	extra := game.ExtraOf[State](state)
 	switch action.(type) {
-	case ActionDrawStock, ActionDrawDiscard, ActionDiscard, ActionKnock, ActionNextHand:
-	default:
-		return game.ErrUnknownAction
-	}
-	if _, isNext := action.(ActionNextHand); isNext {
+	case ActionNextHand:
 		//nolint:wrapcheck // player-facing prose; the engine already prefixes it
 		return game.ValidateNextHand(extra.HandComplete(), extra.MatchComplete)
-	}
-	if extra.HandComplete() {
-		return game.ErrHandOver
-	}
-
-	p := state.Players[state.CurrentTurn]
-	switch action := action.(type) {
-	case ActionDrawStock:
-		if extra.Phase != PhaseAwaitingDraw {
-			return errDiscardFirst
+	case ActionDrawStock, ActionDrawDiscard, ActionDiscard, ActionKnock:
+		if extra.HandComplete() {
+			return game.ErrHandOver
 		}
-		// wallStockSize cards stay undealt: drawing them would strand the hand.
-		if state.Deck.Size() <= wallStockSize {
-			return errors.New("stock is at the wall")
-		}
-		return nil
-	case ActionDrawDiscard:
-		if extra.Phase != PhaseAwaitingDraw {
-			return errDiscardFirst
-		}
-		if _, ok := state.Discard.Peek(); !ok {
-			return errors.New("discard pile is empty")
-		}
-		return nil
-	case ActionDiscard:
-		return validateDiscard(extra, p, action.Card)
-	case ActionKnock:
-		if err := validateDiscard(extra, p, action.Discard); err != nil {
-			return err
-		}
-		remaining := deck.RemoveOne(p.Cards, action.Discard)
-		_, _, deadwoodPts := bestMeldSplit(remaining)
-		if deadwoodPts > knockThreshold {
-			return fmt.Errorf("deadwood %d exceeds limit %d", deadwoodPts, knockThreshold)
-		}
-		return nil
+		return validateMove(state, extra, action)
 	default:
 		return game.ErrUnknownAction
 	}
 }
 
-// validateDiscard is the check a discard and a knock share: the turn has had its draw,
-// the card is in the hand, and it is not the upcard just taken.
-func validateDiscard(extra *State, p *game.Player, card deck.Card) error {
-	if extra.Phase != PhaseAwaitingDiscard {
-		return errDrawFirst
+func validateMove(state *game.State, extra *State, action game.Action) error {
+	hand := state.Players[state.CurrentTurn].Cards
+	switch action := action.(type) {
+	case ActionDrawStock:
+		return validateDraw(extra, stockHasCardsToDraw(state), errStockAtTheWall)
+	case ActionDrawDiscard:
+		return validateDraw(extra, hasUpcard(state), errNoUpcard)
+	case ActionDiscard:
+		return validateDiscard(extra, hand, action.Card)
+	case ActionKnock:
+		return validateKnock(extra, hand, action.Discard)
+	default:
+		return game.ErrUnknownAction
 	}
-	if !slices.Contains(p.Cards, card) {
-		return errors.New("you don't have that card")
+}
+
+func validateDraw(extra *State, pileHasCard bool, errNoCard error) error {
+	if extra.Phase != PhaseAwaitingDraw {
+		return errDiscardFirst
 	}
-	if !mayDiscard(card, extra.TakenUpcard) {
-		// The standard rule; see State.TakenUpcard.
-		return errors.New("cannot discard the card you just took from the discard pile")
+	if !pileHasCard {
+		return errNoCard
 	}
 	return nil
 }
 
-// mayDiscard reports whether card may go back on the pile this turn, forbidden being
-// the upcard just taken, if any.
-func mayDiscard(card deck.Card, forbidden *deck.Card) bool {
-	return forbidden == nil || card != *forbidden
+func stockHasCardsToDraw(state *game.State) bool {
+	return state.Deck.Size() > wallStockSize
+}
+
+func hasUpcard(state *game.State) bool {
+	_, ok := state.Discard.Peek()
+	return ok
+}
+
+func validateDiscard(extra *State, hand []deck.Card, card deck.Card) error {
+	if extra.Phase != PhaseAwaitingDiscard {
+		return errDrawFirst
+	}
+	if !slices.Contains(hand, card) {
+		return errCardNotHeld
+	}
+	if !mayDiscard(card, extra.TakenUpcard) {
+		return errUpcardJustTaken
+	}
+	return nil
+}
+
+func validateKnock(extra *State, hand []deck.Card, discard deck.Card) error {
+	if err := validateDiscard(extra, hand, discard); err != nil {
+		return err
+	}
+	if deadwood := Deadwood(deck.RemoveOne(hand, discard)); deadwood > knockThreshold {
+		return fmt.Errorf("deadwood %d exceeds limit %d", deadwood, knockThreshold)
+	}
+	return nil
+}
+
+func mayDiscard(card deck.Card, takenUpcard *deck.Card) bool {
+	return takenUpcard == nil || card != *takenUpcard
 }
 
 func (r *Rules) ApplyAction(state *game.State, action game.Action) error {
-	extra := extraOf(state)
-	p := state.Players[state.CurrentTurn]
-
+	extra := game.ExtraOf[State](state)
 	switch action := action.(type) {
 	case ActionDrawStock:
-		drawn, ok := state.Deck.Draw()
-		if !ok {
-			return errPileEmpty
-		}
-		p.Cards = append(p.Cards, drawn)
-		extra.TakenUpcard = nil
-		extra.Phase = PhaseAwaitingDiscard
-		// Draw then discard is one turn: keep the seat, and its clock, on turn.
-		state.ContinueTurn()
+		_, err := drawFrom(state.Deck, state, extra)
+		return err
 	case ActionDrawDiscard:
-		drawn, ok := state.Discard.Draw()
-		if !ok {
-			return errPileEmpty
-		}
-		p.Cards = append(p.Cards, drawn)
-		extra.TakenUpcard = &drawn
-		extra.Phase = PhaseAwaitingDiscard
-		state.ContinueTurn()
+		return drawUpcard(state, extra)
 	case ActionDiscard:
-		p.Cards = deck.RemoveOne(p.Cards, action.Card)
-		state.Discard.Add(action.Card)
-		extra.TakenUpcard = nil
-		extra.TurnsThisHand++
-		extra.Phase = PhaseAwaitingDraw
-		if cause, hit := handHitTheWall(state, extra); hit {
-			settleWall(state, extra, cause)
-		}
+		applyDiscard(state, extra, action.Card)
 	case ActionKnock:
-		applyKnock(state, extra, action)
+		applyKnock(state, extra, action.Discard)
 	case ActionNextHand:
 		return beginHand(state, extra)
 	default:
@@ -222,215 +189,59 @@ func (r *Rules) ApplyAction(state *game.State, action game.Action) error {
 	return nil
 }
 
-// otherSeat is the opponent's seat at a table of two.
-func otherSeat(seat int) int { return 1 - seat }
-
-func applyKnock(state *game.State, extra *State, action ActionKnock) {
-	knocker := state.Players[state.CurrentTurn]
-	opponent := state.Players[otherSeat(state.CurrentTurn)]
-
-	result, remaining := computeKnockOutcome(knocker, opponent, action.Discard)
-	knocker.Cards = remaining
-	// The knock card leaves play with the pile it was laid on: the hand is over,
-	// nobody may draw from it again, and beginHand deals from a fresh 52. So the card
-	// vanishes from the record - acceptable, because HandResult already carries every
-	// card that scored, and it is why conservation here is a per-hand property rather
-	// than a per-match one.
-	state.Discard = deck.New([]deck.Card{})
+func drawFrom(pile *deck.Pile, state *game.State, extra *State) (deck.Card, error) {
+	drawn, ok := pile.Draw()
+	if !ok {
+		return deck.Card{}, errPileEmpty
+	}
+	hero := state.Players[state.CurrentTurn]
+	hero.Cards = append(hero.Cards, drawn)
 	extra.TakenUpcard = nil
-	extra.CumulativeScores[result.Winner] += result.ScoreDelta
-
-	// A knock is the only scoring event in the game and the one players argue about,
-	// so both deadwood counts and the direction the points went are recorded.
-	state.Logger().Info("gin rummy knock",
-		"hand", extra.HandNumber,
-		"knocker", knocker.ID,
-		"winner", result.Winner,
-		"outcome", result.Outcome.String(),
-		"knocker_deadwood", result.KnockerDeadwoodPoints,
-		"opponent_deadwood", result.OpponentDeadwoodPoints,
-		"laid_off", len(result.LaidOffCards),
-		"delta", result.ScoreDelta)
-
-	closeHand(state, extra, result)
+	extra.Phase = PhaseAwaitingDiscard
+	state.ContinueTurn()
+	return drawn, nil
 }
 
-// closeHand ends the hand on result, and either the match with it or the turn parked
-// on the seat that acts first in the next hand, which alternates.
-func closeHand(state *game.State, extra *State, result *HandResult) {
-	extra.Phase = PhaseHandOver
-	extra.LastHandResult = result
-
-	if matchOver(extra) {
-		extra.MatchComplete = true
-		return
+func drawUpcard(state *game.State, extra *State) error {
+	upcard, err := drawFrom(state.Discard, state, extra)
+	if err != nil {
+		return err
 	}
-	extra.FirstActor = otherSeat(extra.FirstActor)
-	state.SetTurn(extra.FirstActor)
-}
-
-// computeKnockOutcome settles a knock by knocker, who lays down discard, against
-// opponent's hand. It returns the result and the knocker's hand without the discard.
-func computeKnockOutcome(knocker, opponent *game.Player, discard deck.Card) (*HandResult, []deck.Card) {
-	remaining := deck.RemoveOne(knocker.Cards, discard)
-	knockerMelds, knockerDW, knockerPts := bestMeldSplit(remaining)
-
-	result := &HandResult{
-		KnockerMelds:          knockerMelds,
-		KnockerDeadwood:       knockerDW,
-		KnockerDeadwoodPoints: knockerPts,
-	}
-
-	if knockerPts == 0 {
-		// Gin blocks layoffs, so the opponent's best arrangement is the one with the
-		// lowest raw deadwood: opponent scores that + bonus to the knocker.
-		oppMelds, oppDW, oppPts := bestMeldSplit(opponent.Cards)
-		result.Outcome = OutcomeGin
-		result.OpponentMelds = oppMelds
-		result.OpponentDeadwood = oppDW
-		result.OpponentDeadwoodPoints = oppPts
-		result.ScoreDelta = oppPts + ginBonus
-		result.Winner = knocker.ID
-		return result, remaining
-	}
-
-	// Layoffs are open, so the defender arranges for the lowest total *after* them.
-	oppMelds, oppDW, _ := bestMeldSplitAgainst(opponent.Cards, knockerMelds)
-	result.OpponentMelds = oppMelds
-
-	remDW, laidOff := applyLayoffs(oppDW, knockerMelds)
-	remPts := sumDeadwood(remDW)
-	result.LaidOffCards = laidOff
-	result.OpponentDeadwood = remDW
-	result.OpponentDeadwoodPoints = remPts
-
-	if remPts <= knockerPts {
-		result.Outcome = OutcomeUndercut
-		result.Winner = opponent.ID
-		result.ScoreDelta = (knockerPts - remPts) + undercutBonus
-	} else {
-		result.Outcome = OutcomeKnock
-		result.Winner = knocker.ID
-		result.ScoreDelta = remPts - knockerPts
-	}
-	return result, remaining
-}
-
-// matchOver reports whether the match is settled: somebody crossed the target, or
-// the table has played maxHands hands trying to. Without the cap the wall path
-// redeals forever - a hand nobody knocks in scores nothing, so the target on its own
-// is not a termination condition.
-func matchOver(extra *State) bool {
-	return game.AnyScoreAtLeast(extra.CumulativeScores, targetScore) || extra.HandNumber >= maxHands
-}
-
-// handHitTheWall reports whether the hand is out of road, and why. A stock that ran
-// out and a table that spent a hundred turns trading the upcard are very different
-// hands, and the cause is the only place they are told apart.
-func handHitTheWall(state *game.State, extra *State) (cause string, hit bool) {
-	switch {
-	case state.Deck.Size() <= wallStockSize:
-		return "stock exhausted", true
-	case extra.TurnsThisHand >= maxHandTurns:
-		return "turn limit", true
-	default:
-		return "", false
-	}
-}
-
-// settleWall ends a hand nobody knocked in. Nothing scores, so the match can only end
-// here on the hand cap - which is what stops a table that walls every time from
-// dealing forever.
-func settleWall(state *game.State, extra *State, cause string) {
-	state.Logger().Info("gin rummy hand walled",
-		"hand", extra.HandNumber,
-		"cause", cause,
-		"turns", extra.TurnsThisHand,
-		"stock", state.Deck.Size())
-
-	closeHand(state, extra, &HandResult{Outcome: OutcomeWall, WallCause: cause})
-}
-
-func (r *Rules) CheckWinCondition(state *game.State) bool {
-	return extraOf(state).MatchComplete
-}
-
-// Standings ranks by cumulative score descending: gin rummy is a high-score-wins
-// game and RankByScore ranks ascending, so the score is negated.
-func (r *Rules) Standings(state *game.State) []game.Standing {
-	extra := extraOf(state)
-	return game.RankByScore(state, func(p *game.Player) int { return -extra.CumulativeScores[p.ID] })
-}
-
-func (r *Rules) TimeoutAction(state *game.State) game.Action {
-	extra := extraOf(state)
-	if extra.HandComplete() {
-		if extra.MatchComplete {
-			return nil
-		}
-		return ActionNextHand{}
-	}
-	p := state.Players[state.CurrentTurn]
-	switch extra.Phase {
-	case PhaseAwaitingDraw:
-		if state.Deck.Size() > wallStockSize {
-			return ActionDrawStock{}
-		}
-		if _, ok := state.Discard.Peek(); ok {
-			return ActionDrawDiscard{}
-		}
-		return nil
-	case PhaseAwaitingDiscard:
-		if card, ok := ginDiscard(p.Cards, extra.TakenUpcard); ok {
-			return ActionKnock{Discard: card}
-		}
-		if card, ok := autoDiscard(p.Cards, extra.TakenUpcard); ok {
-			return ActionDiscard{Card: card}
-		}
-	case PhaseHandOver:
-	}
+	extra.TakenUpcard = &upcard
 	return nil
 }
 
-// autoDiscard picks the move TimeoutAction plays for an absent player: the priciest
-// deadwood card, skipping the one they may not discard back. It must return something
-// ValidateAction accepts, or the engine re-arms and takes the seat on the next expiry.
-func autoDiscard(hand []deck.Card, forbidden *deck.Card) (deck.Card, bool) {
-	allowed := func(c deck.Card) bool { return mayDiscard(c, forbidden) }
-
-	// Split the real hand, then choose among its deadwood: splitting a pre-filtered
-	// hand would optimise melds the player does not actually hold.
-	_, deadwood, _ := bestMeldSplit(hand)
-	if shed := slices.DeleteFunc(deadwood, func(c deck.Card) bool { return !allowed(c) }); len(shed) > 0 {
-		return highestPointCard(shed), true
+func applyDiscard(state *game.State, extra *State, card deck.Card) {
+	discardFromHand(state, card)
+	state.Discard.Add(card)
+	extra.TakenUpcard = nil
+	extra.TurnsThisHand++
+	extra.Phase = PhaseAwaitingDraw
+	if cause, hit := handHitTheWall(state, extra); hit {
+		settleWall(state, extra, cause)
 	}
-	// Gin, or every deadwood card is the one card they may not lay back: break a meld.
-	if i := slices.IndexFunc(hand, allowed); i >= 0 {
-		return hand[i], true
-	}
-	return deck.Card{}, false
 }
 
-// ginDiscard finds a legal discard that leaves no deadwood. Gin scores the bonus and
-// cannot be undercut, so an absent player knocks on it rather than discarding it away.
-// Every card is tried: the priciest-deadwood pick autoDiscard makes need not be one.
-func ginDiscard(hand []deck.Card, forbidden *deck.Card) (deck.Card, bool) {
-	for _, card := range hand {
-		if !mayDiscard(card, forbidden) {
-			continue
-		}
-		if _, _, pts := bestMeldSplit(deck.RemoveOne(hand, card)); pts == 0 {
-			return card, true
-		}
-	}
-	return deck.Card{}, false
+func discardFromHand(state *game.State, card deck.Card) {
+	hero := state.Players[state.CurrentTurn]
+	hero.Cards = deck.RemoveOne(hero.Cards, card)
+	sortHand(hero.Cards)
 }
 
-// TurnDuration stretches the between-hands prompt. Zero everywhere else means
-// "engine default", not "no clock".
+func (r *Rules) CheckWinCondition(state *game.State) bool {
+	return game.ExtraOf[State](state).MatchComplete
+}
+
+func (r *Rules) Standings(state *game.State) []game.Standing {
+	extra := game.ExtraOf[State](state)
+	highestScoreFirst := func(p *game.Player) int { return -extra.CumulativeScores[p.ID] }
+	return game.RankByScore(state, highestScoreFirst)
+}
+
 func (r *Rules) TurnDuration(state *game.State) time.Duration {
-	if !extraOf(state).HandComplete() {
-		return 0
+	if game.ExtraOf[State](state).HandComplete() {
+		return game.NextHandTurnDuration
 	}
-	return game.NextHandTurnDuration
+	const engineDefault = 0
+	return engineDefault
 }

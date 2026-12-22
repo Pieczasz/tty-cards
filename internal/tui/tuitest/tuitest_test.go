@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A key a test presses has to be the key a view's switch matches, or the test drives
-// a binding nobody can reach.
 func TestKey_SpellsWhatItWasGiven(t *testing.T) {
 	t.Parallel()
 	for _, s := range []string{

@@ -1,0 +1,155 @@
+package finale
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"strings"
+	"testing"
+
+	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
+
+	lg "charm.land/lipgloss/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func assertFits(t *testing.T, frame string, width, height int) {
+	t.Helper()
+	lines := strings.Split(frame, "\n")
+	require.Len(t, lines, height, "a frame fills the terminal's rows exactly")
+	for i, line := range lines {
+		require.Equal(t, width, lg.Width(line), "row %d is the terminal's width", i)
+	}
+}
+
+func finalPlain(m Match, dark bool, width, height int) string {
+	md := New(m, styles.NewTheme(dark), width, height)
+	md.frame = md.lastFrame()
+	return tuitest.StripANSI(md.View())
+}
+
+var finalSizes = append(append([]tuitest.Size(nil), tuitest.FitSizes...),
+	tuitest.Size{Name: "a large terminal", Width: 120, Height: 40},
+	tuitest.Size{Name: "a huge terminal", Width: 200, Height: 60},
+)
+
+func TestFinalFrame_FitsAndSaysWhoPlacedWhere(t *testing.T) {
+	t.Parallel()
+	for _, size := range finalSizes {
+		for _, dark := range []bool{true, false} {
+			for _, m := range allMatches {
+				name := fmt.Sprintf("%s/%s/dark=%t", size.Name, m.Game, dark)
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					md := New(m, styles.NewTheme(dark), size.Width, size.Height)
+					md.frame = md.lastFrame()
+					frame := md.View()
+					assertFits(t, frame, size.Width, size.Height)
+					assertReadable(t, md.tb, tuitest.StripANSI(frame))
+				})
+			}
+		}
+	}
+}
+
+func assertReadable(t *testing.T, tb table, plain string) {
+	t.Helper()
+	assert.Contains(t, plain, "enter continue", "the way out is shown")
+	assert.NotContains(t, plain, "any key skip")
+	for _, s := range tb.ranked[:min(podiumSlots, len(tb.ranked))] {
+		assert.Contains(t, plain, ordinal(s.Place), "places are words, not only colours")
+		assert.Contains(t, plain, tb.value(s, s.Result))
+	}
+	for _, w := range tb.winners() {
+		if !w.viewer {
+			assert.Contains(t, plain, w.Name, "the winner is named in text")
+		}
+	}
+	if tb.viewerWon() && len(tb.winners()) == 1 {
+		assert.Contains(t, plain, "You won")
+	}
+	if line := tb.viewerLine(); line != "" {
+		assert.Contains(t, plain, line)
+	}
+}
+
+func TestFinalFrame_UnoViewerInThirdIsToldSo(t *testing.T) {
+	t.Parallel()
+	plain := finalPlain(unoFour(), true, 120, 40)
+	assert.Contains(t, plain, "marta won Uno · 4 players")
+	assert.Contains(t, plain, "You finished 3rd of 4")
+	assert.Contains(t, plain, "nova (you)")
+	assert.Contains(t, plain, "4th  ola  11 cards")
+}
+
+func TestFinalFrame_ForfeitNamesTheLeaver(t *testing.T) {
+	t.Parallel()
+	plain := finalPlain(ginForfeit(), true, 80, 24)
+	assert.Contains(t, plain, "alice left the table")
+	assert.Contains(t, plain, "left", "the leaver's result is the word, not a score")
+}
+
+func TestFinalFrame_SharedFirstIsATie(t *testing.T) {
+	t.Parallel()
+	plain := finalPlain(sharedFirst(), true, 80, 24)
+	assert.Contains(t, plain, "alice and you share first")
+	assert.Equal(t, 2, strings.Count(plain, "1st"))
+}
+
+func TestFinalFrame_TenPlayersAtTheMinimumStillListsOrCountsEveryone(t *testing.T) {
+	t.Parallel()
+	m := New(unoTen(), styles.NewTheme(true), styles.MinWidth, styles.MinHeight)
+	m.frame = m.lastFrame()
+	plain := tuitest.StripANSI(m.View())
+	g := m.scene.rest
+	assert.Equal(t, len(m.tb.ranked)-podiumSlots, g.shown()+g.more, "nobody silently disappears")
+	if g.more > 0 {
+		assert.Contains(t, plain, fmt.Sprintf("+%d more", g.more))
+	}
+}
+
+func TestEveryFrame_FitsTheTerminal(t *testing.T) {
+	t.Parallel()
+	rng := rand.New(rand.NewPCG(7, 11))
+	for i := range 40 {
+		m := randomMatch(rng)
+		w, h := styles.MinWidth+rng.IntN(160), styles.MinHeight+rng.IntN(50)
+		t.Run(fmt.Sprintf("%d-%s-%dx%d", i, m.Game, w, h), func(t *testing.T) {
+			t.Parallel()
+			for f, frame := range framesOf(New(m, styles.NewTheme(i%2 == 0), w, h)) {
+				lines := strings.Split(frame, "\n")
+				require.Len(t, lines, h, "frame %d", f)
+				for y, line := range lines {
+					require.Equal(t, w, lg.Width(line), "frame %d row %d", f, y)
+				}
+			}
+		})
+	}
+}
+
+var looks = []Flavour{pokerLook, unoLook, suitsLook}
+
+func randomMatch(rng *rand.Rand) Match {
+	n := 1 + rng.IntN(10)
+	players := make([]Player, n)
+	place := 1
+	for i := range players {
+		if i > 0 && rng.IntN(4) > 0 {
+			place = i + 1
+		}
+		players[i] = Player{
+			Name: randomName(rng), Place: place, Result: rng.IntN(100000),
+			Rated: rng.IntN(2) == 0, RatingDelta: rng.IntN(80) - 40, Left: rng.IntN(6) == 0,
+		}
+	}
+	return Match{
+		Flavour: looks[rng.IntN(len(looks))], Game: "Some Game", Players: players,
+		Viewer: rng.IntN(n+1) - 1, Seed: rng.Uint64(),
+	}
+}
+
+func randomName(rng *rand.Rand) string {
+	names := []string{"x", "alice", "longname_sixteen", "deleted_0123456789abcdef0123456789abcdef", "Zoë", "名前"}
+	return names[rng.IntN(len(names))]
+}

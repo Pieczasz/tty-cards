@@ -1,6 +1,4 @@
-// Command loadtest opens N concurrent SSH sessions against a running tty-cards
-// server and reports connect, first-frame and in-game latency percentiles. A share
-// of the sessions can play Crazy Eights through the real TUI; the rest park in a menu.
+// Command loadtest opens concurrent SSH sessions, some playing Crazy Eights, and reports latency percentiles.
 package main
 
 import (
@@ -24,7 +22,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// config is one run's flags.
 type config struct {
 	addr, journey, prefix string
 	sessions, tableSize   int
@@ -34,9 +31,6 @@ type config struct {
 	menuSize              termSize
 }
 
-// termSize is a PTY size. Players stay at 80x24, the size their screen reader is
-// built for; menu sessions can be larger, because a big terminal is what costs the
-// server memory (its renderer holds a buffer per cell, up to the 120x40 clamp).
 type termSize struct{ cols, rows int }
 
 func (t *termSize) String() string { return fmt.Sprintf("%dx%d", t.cols, t.rows) }
@@ -48,8 +42,14 @@ func (t *termSize) Set(v string) error {
 	return nil
 }
 
+const (
+	maxPrefixLength          = 11
+	thinkCeiling             = 25 * time.Second
+	serverDefaultAuthsPerSec = 5.0
+)
+
 func parseFlags() (config, error) {
-	c := config{menuSize: termSize{termWidth, termHeight}}
+	c := config{menuSize: playerTermSize}
 	flag.StringVar(&c.addr, "addr", "127.0.0.1:6969", "server address")
 	flag.IntVar(&c.sessions, "sessions", 200, "concurrent sessions to open")
 	flag.DurationVar(&c.hold, "hold", 60*time.Second, "how long to hold sessions open after ramp")
@@ -63,26 +63,26 @@ func parseFlags() (config, error) {
 	flag.DurationVar(&c.pace.menu, "key-delay", 500*time.Millisecond, "mean pause between menu keys")
 	flag.Var(&c.menuSize, "menu-size", "PTY size of non-playing sessions, COLSxROWS")
 	flag.Parse()
-
-	switch {
-	case c.journey != "menu" && c.journey != "idle":
-		return c, fmt.Errorf("unknown journey %q", c.journey)
-	case len(c.prefix) > 11:
-		return c, errors.New("prefix must be 11 characters or fewer")
-	case c.playFraction < 0 || c.playFraction > 1:
-		return c, errors.New("play-fraction must be between 0 and 1")
-	case c.tableSize < 2 || c.tableSize > 6:
-		return c, errors.New("table-size must be between 2 and 6, the Crazy Eights seat range")
-	case c.pace.thinkMin > c.pace.thinkMax:
-		return c, errors.New("think-min must not exceed think-max")
-	case c.pace.thinkMax >= 25*time.Second:
-		return c, errors.New("think-max must stay under the server's 30s turn clock")
-	}
-	return c, nil
+	return c, c.validate()
 }
 
-// defaultAuthRate is the server's RATE_LIMIT_CONNECTIONS per RATE_LIMIT_WINDOW default.
-const defaultAuthRate = 5.0
+func (c config) validate() error {
+	switch {
+	case c.journey != "menu" && c.journey != "idle":
+		return fmt.Errorf("unknown journey %q", c.journey)
+	case len(c.prefix) > maxPrefixLength:
+		return errors.New("prefix must be 11 characters or fewer")
+	case c.playFraction < 0 || c.playFraction > 1:
+		return errors.New("play-fraction must be between 0 and 1")
+	case c.tableSize < 2 || c.tableSize > 6:
+		return errors.New("table-size must be between 2 and 6, the Crazy Eights seat range")
+	case c.pace.thinkMin > c.pace.thinkMax:
+		return errors.New("think-min must not exceed think-max")
+	case c.pace.thinkMax >= thinkCeiling:
+		return errors.New("think-max must stay under the server's 30s turn clock")
+	}
+	return nil
+}
 
 func main() {
 	cfg, err := parseFlags()
@@ -90,82 +90,94 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	if rate := float64(cfg.sessions) / max(cfg.ramp.Seconds(), 1e-9); rate > defaultAuthRate {
-		fmt.Fprintf(os.Stderr, "note: the ramp opens %.1f sessions/s from one network; a server on the default "+
-			"RATE_LIMIT_CONNECTIONS=5 per RATE_LIMIT_WINDOW=1s refuses the excess at auth. Raise it on the server "+
-			"under test, or use -ramp %s or longer.\n", rate, (time.Duration(float64(cfg.sessions)/defaultAuthRate) * time.Second))
-	}
+	warnIfRampOutpacesAuthLimit(cfg)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 
 	r := &results{addr: cfg.addr, journey: cfg.journey, prefix: cfg.prefix, menuSize: cfg.menuSize}
-	roles := planRoles(cfg.sessions, cfg.playFraction, cfg.tableSize, cfg.pace)
 	release := make(chan struct{})
+	var clients sync.WaitGroup
+	started := time.Now()
+	if r.rampUp(cfg, &clients, release, stop) {
+		hold(cfg.hold, time.Since(started), stop)
+	}
+	close(release)
+	clients.Wait()
+	r.report(cfg.sessions, time.Since(started))
+}
 
-	var wg sync.WaitGroup
+func warnIfRampOutpacesAuthLimit(cfg config) {
+	rate := float64(cfg.sessions) / max(cfg.ramp.Seconds(), 1e-9)
+	if rate <= serverDefaultAuthsPerSec {
+		return
+	}
+	slowestSafeRamp := time.Duration(float64(cfg.sessions)/serverDefaultAuthsPerSec) * time.Second
+	fmt.Fprintf(os.Stderr, "note: the ramp opens %.1f sessions/s from one network; a server on the default "+
+		"RATE_LIMIT_CONNECTIONS=5 per RATE_LIMIT_WINDOW=1s refuses the excess at auth. Raise it on the server "+
+		"under test, or use -ramp %s or longer.\n", rate, slowestSafeRamp)
+}
+
+func (r *results) rampUp(cfg config, clients *sync.WaitGroup, release <-chan struct{}, stop <-chan os.Signal) (completed bool) {
 	gap := time.Duration(0)
 	if cfg.sessions > 1 {
 		gap = cfg.ramp / time.Duration(cfg.sessions-1)
 	}
-	started := time.Now()
-	for i, role := range roles {
+	for i, role := range planRoles(cfg.sessions, cfg.playFraction, cfg.tableSize, cfg.pace) {
 		select {
 		case <-stop:
 			fmt.Fprintln(os.Stderr, "interrupted during ramp")
-			close(release)
-			wg.Wait()
-			r.report(cfg.sessions, time.Since(started))
-			return
+			return false
 		case <-time.After(gap):
 		}
-		wg.Go(func() {
+		clients.Go(func() {
 			r.client(i, role, release)
 		})
 	}
-	rampDone := time.Since(started)
-	fmt.Fprintf(os.Stderr, "ramp complete in %v; holding %v\n", rampDone.Round(time.Millisecond), cfg.hold)
+	return true
+}
 
+func hold(duration, rampTook time.Duration, stop <-chan os.Signal) {
+	fmt.Fprintf(os.Stderr, "ramp complete in %v; holding %v\n", rampTook.Round(time.Millisecond), duration)
 	select {
 	case <-stop:
 		fmt.Fprintln(os.Stderr, "interrupted during hold")
-	case <-time.After(cfg.hold):
+	case <-time.After(duration):
 	}
-	close(release)
-	wg.Wait()
-	r.report(cfg.sessions, time.Since(started))
 }
 
-// role is what one session does: play a seat at a table, or the run's journey.
 type role struct {
-	table *table // nil: not a player
+	table *table
 	host  bool
 	seats int
 	pace  pace
 }
 
-// planRoles spreads the players through the ramp rather than connecting them all
-// first, and seats them in connect order, so each table's host connects before its
-// guests. Players are rounded down to whole tables.
+func (r role) plays() bool { return r.table != nil }
+
 func planRoles(sessions int, fraction float64, seats int, p pace) []role {
-	players := int(float64(sessions)*fraction) / seats * seats
+	playersInWholeTables := int(float64(sessions)*fraction) / seats * seats
 	roles := make([]role, sessions)
 	var t *table
 	seated := 0
 	for i := range roles {
-		if (i+1)*players/sessions == i*players/sessions {
+		if !isPlayerSlot(i, playersInWholeTables, sessions) {
 			continue
 		}
-		if seated%seats == 0 {
+		opensTable := seated%seats == 0
+		if opensTable {
 			t = newTable()
 		}
-		roles[i] = role{table: t, host: seated%seats == 0, seats: seats, pace: p}
+		roles[i] = role{table: t, host: opensTable, seats: seats, pace: p}
 		seated++
 	}
 	return roles
 }
 
-// results is one run's configuration and everything its clients report back.
+func isPlayerSlot(i, players, sessions int) bool {
+	return (i+1)*players/sessions != i*players/sessions
+}
+
 type results struct {
 	addr    string
 	journey string
@@ -175,7 +187,7 @@ type results struct {
 	connectMs []float64
 	frameMs   []float64
 	moveMs    []float64
-	frameRate map[string][]float64 // output bursts per second per session, by journey
+	frameRate map[string][]float64
 	bytes     int64
 	ok        int
 	moves     int
@@ -208,7 +220,6 @@ func (r *results) record(journey string, connect time.Duration, res drainResult,
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 
-// fail counts err, which names the stage it happened at, among the run's errors.
 func (r *results) fail(err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -237,7 +248,6 @@ func (r *results) gameOver() {
 	r.games++
 }
 
-// session is one client's open connection and its PTY session.
 type session struct {
 	*ssh.Session
 	conn    *ssh.Client
@@ -249,7 +259,6 @@ func (s *session) close() {
 	_ = s.conn.Close()
 }
 
-// The refusals worth telling apart, each with what to change on the server under test.
 const (
 	errAuthRefused = "dial/auth: refused at auth - the server accepts any key, so this is its per-network " +
 		"limit (raise RATE_LIMIT_CONNECTIONS or lengthen -ramp)"
@@ -261,7 +270,6 @@ const (
 	errServerFull = "session refused: server full (MAX_CONNECTIONS sessions already open)"
 )
 
-// dialError names why a connection never got a session.
 func dialError(err error) error {
 	var netErr net.Error
 	switch {
@@ -273,13 +281,11 @@ func dialError(err error) error {
 	return fmt.Errorf("dial/auth: %w", err)
 }
 
-// endedError names why the server closed a session before the hold ended, from the
-// message it wrote to stderr on the way out.
 func endedError(stderr string) error {
 	switch {
 	case strings.Contains(stderr, "too many new accounts"):
 		return errors.New(errRegistration)
-	case strings.Contains(stderr, "could not register that name"):
+	case strings.Contains(stderr, "that name is taken"):
 		return errors.New(errNameTaken)
 	case strings.Contains(stderr, "server is full"):
 		return errors.New(errServerFull)
@@ -290,9 +296,7 @@ func endedError(stderr string) error {
 	return errors.New("session ended by the server: " + line)
 }
 
-// openSession dials, authenticates and requests a PTY. The error names the stage
-// that failed; on success the caller owns the session and closes it.
-func (r *results) openSession(i int, size termSize) (*session, error) {
+func throwawayIdentity(user string) (*ssh.ClientConfig, error) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("keygen: %w", err)
@@ -302,11 +306,18 @@ func (r *results) openSession(i int, size termSize) (*session, error) {
 		return nil, fmt.Errorf("signer: %w", err)
 	}
 
-	cfg := &ssh.ClientConfig{
-		User:            fmt.Sprintf("%s_%04d", r.prefix, i),
+	return &ssh.ClientConfig{
+		User:            user,
 		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // G106: a load tool against a server we just started
 		Timeout:         30 * time.Second,
+	}, nil
+}
+
+func (r *results) openSession(i int, size termSize) (*session, error) {
+	cfg, err := throwawayIdentity(fmt.Sprintf("%s_%04d", r.prefix, i))
+	if err != nil {
+		return nil, err
 	}
 
 	dialStart := time.Now()
@@ -332,18 +343,19 @@ func (r *results) openSession(i int, size termSize) (*session, error) {
 	return s, nil
 }
 
-// termWidth x termHeight is what players use: the commonest terminal, and too short
-// for card art, so a hand is the rank-and-suit strip a bot can read.
 const termWidth, termHeight = 80, 24
 
-// client runs one session end to end. It returns only after release closes, so the
-// caller's WaitGroup measures the true concurrency window.
-func (r *results) client(i int, role role, release <-chan struct{}) {
-	size := r.menuSize
-	if role.table != nil || size == (termSize{}) {
-		size = termSize{termWidth, termHeight}
+var playerTermSize = termSize{termWidth, termHeight}
+
+func (r *results) termSizeFor(role role) termSize {
+	if role.plays() || r.menuSize == (termSize{}) {
+		return playerTermSize
 	}
-	sess, err := r.openSession(i, size)
+	return r.menuSize
+}
+
+func (r *results) client(i int, role role, release <-chan struct{}) {
+	sess, err := r.openSession(i, r.termSizeFor(role))
 	if err != nil {
 		r.fail(err)
 		return
@@ -356,14 +368,7 @@ func (r *results) client(i int, role role, release <-chan struct{}) {
 		r.fail(err)
 		return
 	}
-
-	live := r.live.Add(1)
-	for {
-		peak := r.peak.Load()
-		if live <= peak || r.peak.CompareAndSwap(peak, live) {
-			break
-		}
-	}
+	r.countLive()
 	defer r.live.Add(-1)
 
 	stop := make(chan struct{})
@@ -375,32 +380,42 @@ func (r *results) client(i int, role role, release <-chan struct{}) {
 	drained := make(chan drainResult, 1)
 	go drain(stdout, sessionStart, sink, drained)
 
-	select {
-	case <-drained:
-		// The server hung up first. Whatever it said on the way out is the cause, and
-		// stdout reaching EOF does not mean the ssh package has finished copying stderr:
-		// read too soon, a refusal reads as a silent hang-up.
-		waitExit(sess)
-		r.fail(endedError(stderr.String()))
-		return
-	case <-release:
-	}
-	// Closing the channel is what a real client hanging up looks like; the read
-	// goroutine then returns EOF and reports what it saw.
-	_ = sess.Close()
-	res := <-drained
-	// A transport error and a success are exclusive: counting both put the same
-	// session in the succeeded and the failed line, and folded its latency into the
-	// percentiles - reading best exactly when the server is dropping connections,
-	// which is the run this tool exists to measure.
-	if res.err != nil && !errors.Is(res.err, io.EOF) {
-		r.fail(fmt.Errorf("read: %w", res.err))
+	res, err := holdUntilReleased(sess, stderr, drained, release)
+	if err != nil {
+		r.fail(err)
 		return
 	}
 	r.record(journey, sess.connect, res, time.Since(sessionStart))
 }
 
-// startShell wires the session's pipes and starts the shell, which is the TUI.
+func (r *results) countLive() {
+	live := r.live.Add(1)
+	for {
+		peak := r.peak.Load()
+		if live <= peak || r.peak.CompareAndSwap(peak, live) {
+			return
+		}
+	}
+}
+
+func holdUntilReleased(
+	sess *session, stderr *syncBuffer, drained <-chan drainResult, release <-chan struct{},
+) (drainResult, error) {
+	select {
+	case <-drained:
+		// stdout's EOF can precede the ssh package copying stderr: read too soon, a refusal reads as a silent hang-up.
+		waitExit(sess)
+		return drainResult{}, endedError(stderr.String())
+	case <-release:
+	}
+	_ = sess.Close()
+	res := <-drained
+	if res.err != nil && !errors.Is(res.err, io.EOF) {
+		return res, fmt.Errorf("read: %w", res.err)
+	}
+	return res, nil
+}
+
 func startShell(sess *session) (io.Reader, io.WriteCloser, *syncBuffer, error) {
 	stdout, err := sess.StdoutPipe()
 	if err != nil {
@@ -418,37 +433,36 @@ func startShell(sess *session) (io.Reader, io.WriteCloser, *syncBuffer, error) {
 	return stdout, stdin, stderr, nil
 }
 
-// startActor starts whatever types into the session for its role and returns the
-// journey it reports under and where the session's output goes. Only a player reads
-// the screen, so only a player pays for emulating one.
 func (r *results) startActor(wg *sync.WaitGroup, role role, stdin io.WriteCloser, stop <-chan struct{}) (string, io.Writer) {
 	switch {
-	case role.table != nil:
+	case role.plays():
 		scr := newScreen(termWidth, termHeight)
 		b := &bot{host: role.host, seats: role.seats, table: role.table, scr: scr, keys: stdin, pace: role.pace, stats: r, stop: stop}
 		wg.Go(b.run)
 		return "play", scr
 	case r.journey == "menu":
-		wg.Go(func() { keystrokes(stdin, stop) })
+		wg.Go(func() { parkInJoinBrowser(stdin, stop) })
 	}
 	return r.journey, io.Discard
 }
 
-// waitExit waits, briefly, for the session's exit and its stderr to be copied.
+const (
+	exitWait        = 2 * time.Second
+	stderrKeptBytes = 4096
+)
+
 func waitExit(sess *session) {
 	done := make(chan struct{})
 	go func() {
-		_ = sess.Wait() // the exit status is not the cause; stderr is
+		_ = sess.Wait()
 		close(done)
 	}()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(exitWait):
 	}
 }
 
-// syncBuffer collects what the server writes to stderr; the ssh package copies it on
-// its own goroutine.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf strings.Builder
@@ -457,7 +471,7 @@ type syncBuffer struct {
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.buf.Len() < 4096 {
+	if b.buf.Len() < stderrKeptBytes {
 		b.buf.Write(p)
 	}
 	return len(p), nil
@@ -476,9 +490,6 @@ type drainResult struct {
 	err        error
 }
 
-// drain reads until EOF into sink, timing the first byte of PTY output as the first
-// frame. Each read is counted: the renderer flushes a frame in one write, so reads
-// per second approximate the frame rate the server pushes.
 func drain(out io.Reader, since time.Time, sink io.Writer, done chan<- drainResult) {
 	buf := make([]byte, 32*1024)
 	var res drainResult
@@ -500,43 +511,28 @@ func drain(out io.Reader, since time.Time, sink io.Writer, done chan<- drainResu
 	}
 }
 
-// menuNudge is how often a parked menu session moves its cursor. The server drops a
-// session that sends nothing for five minutes, and a hold longer than that would
-// otherwise measure the idle reaper rather than parked players.
-const menuNudge = 60 * time.Second
+const idleReaperDodgeInterval = 60 * time.Second
 
-// keystrokes walks home -> join-lobby browser and parks there, which is the hot
-// spot: the browser re-renders on a 2s tick plus a cursor blink for as long as a
-// player is looking at it. "f" is the home view's key for the join browser.
-func keystrokes(in io.WriteCloser, stop <-chan struct{}) {
+func parkInJoinBrowser(in io.WriteCloser, stop <-chan struct{}) {
 	defer func() { _ = in.Close() }()
-	steps := []struct {
-		wait time.Duration
-		key  string
-	}{
-		{2 * time.Second, "f"},
-		{1500 * time.Millisecond, keyDown}, // move the browser cursor once
-	}
-	for _, s := range steps {
-		select {
-		case <-stop:
-			return
-		case <-time.After(s.wait):
-		}
-		if _, err := io.WriteString(in, s.key); err != nil {
-			return
-		}
+	if !typeAfter(in, stop, 2*time.Second, keyJoinBrowser) || !typeAfter(in, stop, 1500*time.Millisecond, keyDown) {
+		return
 	}
 	for keys := []string{keyUp, keyDown}; ; keys[0], keys[1] = keys[1], keys[0] {
-		select {
-		case <-stop:
-			return
-		case <-time.After(menuNudge):
-		}
-		if _, err := io.WriteString(in, keys[0]); err != nil {
+		if !typeAfter(in, stop, idleReaperDodgeInterval, keys[0]) {
 			return
 		}
 	}
+}
+
+func typeAfter(in io.Writer, stop <-chan struct{}, wait time.Duration, key string) (typed bool) {
+	select {
+	case <-stop:
+		return false
+	case <-time.After(wait):
+	}
+	_, err := io.WriteString(in, key)
+	return err == nil
 }
 
 func pct(sorted []float64, p float64) float64 {
@@ -550,7 +546,13 @@ func pct(sorted []float64, p float64) float64 {
 func (r *results) report(requested int, elapsed time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.printTotals(requested, elapsed)
+	r.printPercentiles()
+	r.printErrors()
+	fmt.Println()
+}
 
+func (r *results) printTotals(requested int, elapsed time.Duration) {
 	failed := 0
 	for _, n := range r.errs {
 		failed += n
@@ -566,36 +568,42 @@ func (r *results) report(requested int, elapsed time.Duration) {
 	fmt.Printf("bytes received    %d (%.1f KiB/session)\n", r.bytes, float64(r.bytes)/1024/float64(max(r.ok, 1)))
 	fmt.Printf("moves made        %d (%d not applied within %v)\n", r.moves, r.unapplied, settleTimeout)
 	fmt.Printf("games completed   %d\n", r.games)
+}
 
-	type metric struct {
-		name string
-		v    []float64
-		unit string
-	}
-	rows := make([]metric, 0, 3+len(r.frameRate))
+type measurement struct {
+	name   string
+	values []float64
+	unit   string
+}
+
+func (r *results) measurements() []measurement {
+	rows := make([]measurement, 0, 3+len(r.frameRate))
 	rows = append(rows,
-		metric{"connect+auth", r.connectMs, "ms"},
-		metric{"time-to-first-frame", r.frameMs, "ms"},
-		metric{"move round-trip", r.moveMs, "ms"},
+		measurement{"connect+auth", r.connectMs, "ms"},
+		measurement{"time-to-first-frame", r.frameMs, "ms"},
+		measurement{"move round-trip", r.moveMs, "ms"},
 	)
-	for _, j := range slices.Sorted(maps.Keys(r.frameRate)) {
-		rows = append(rows, metric{"frames/s " + j, r.frameRate[j], "/s"})
+	for _, journey := range slices.Sorted(maps.Keys(r.frameRate)) {
+		rows = append(rows, measurement{"frames/s " + journey, r.frameRate[journey], "/s"})
 	}
+	return rows
+}
+
+func (r *results) printPercentiles() {
 	fmt.Printf("\n%-20s %8s %10s %10s %10s\n", "metric", "n", "p50", "p95", "max")
-	for _, m := range rows {
-		slices.Sort(m.v)
-		maxV := 0.0
-		if len(m.v) > 0 {
-			maxV = m.v[len(m.v)-1]
-		}
+	for _, m := range r.measurements() {
+		slices.Sort(m.values)
 		fmt.Printf("%-20s %8d %8.1f%-2s %8.1f%-2s %8.1f%-2s\n",
-			m.name, len(m.v), pct(m.v, 50), m.unit, pct(m.v, 95), m.unit, maxV, m.unit)
+			m.name, len(m.values), pct(m.values, 50), m.unit, pct(m.values, 95), m.unit, pct(m.values, 100), m.unit)
 	}
-	if len(r.errs) > 0 {
-		fmt.Printf("\nerrors:\n")
-		for _, msg := range slices.Sorted(maps.Keys(r.errs)) {
-			fmt.Printf("  %6d  %s\n", r.errs[msg], msg)
-		}
+}
+
+func (r *results) printErrors() {
+	if len(r.errs) == 0 {
+		return
 	}
-	fmt.Println()
+	fmt.Printf("\nerrors:\n")
+	for _, msg := range slices.Sorted(maps.Keys(r.errs)) {
+		fmt.Printf("  %6d  %s\n", r.errs[msg], msg)
+	}
 }
