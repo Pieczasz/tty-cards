@@ -44,10 +44,13 @@ for _ in $(seq 60); do
 done
 docker exec "$name" pg_isready -q -h 127.0.0.1 -U postgres || die "the drill database never came up"
 
-sql() { docker exec "$name" psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d drill -c "$1"; }
+docker exec "$name" psql -Xq -v ON_ERROR_STOP=1 -U postgres -d drill \
+	-c 'CREATE ROLE drill_app LOGIN; ALTER DATABASE drill OWNER TO drill_app'
 
-sql 'CREATE ROLE drill_app NOSUPERUSER; ALTER DATABASE drill OWNER TO drill_app'
-docker exec -i "$name" pg_restore --exit-on-error --no-owner --role=drill_app -U postgres -d drill <"$work/db.dump" ||
+# Logged in as that role from here on, never as the superuser with --role: a dump can
+# carry code, and code can undo a SET ROLE.
+sql() { docker exec "$name" psql -XAtq -v ON_ERROR_STOP=1 -U drill_app -d drill -c "$1"; }
+docker exec -i "$name" pg_restore --exit-on-error --no-owner -U drill_app -d drill <"$work/db.dump" ||
 	die "pg_restore failed"
 stray=$(sql "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tableowner <> 'drill_app'")
 [ "$stray" -eq 0 ] || die "$stray restored tables are not owned by the restoring role"
