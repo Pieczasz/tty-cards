@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -314,6 +315,23 @@ func throwawayIdentity(user string) (*ssh.ClientConfig, error) {
 	}, nil
 }
 
+// ClientConfig.Timeout bounds only the TCP connect, not the handshake.
+func dial(addr string, cfg *ssh.ClientConfig) (*ssh.Client, error) {
+	dialer := net.Dialer{Timeout: cfg.Timeout}
+	conn, err := dialer.DialContext(context.Background(), "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("connect: %w", err)
+	}
+	_ = conn.SetDeadline(time.Now().Add(cfg.Timeout))
+	c, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	if err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("handshake: %w", err)
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return ssh.NewClient(c, chans, reqs), nil
+}
+
 func (r *results) openSession(i int, size termSize) (*session, error) {
 	cfg, err := throwawayIdentity(fmt.Sprintf("%s_%04d", r.prefix, i))
 	if err != nil {
@@ -321,7 +339,7 @@ func (r *results) openSession(i int, size termSize) (*session, error) {
 	}
 
 	dialStart := time.Now()
-	conn, err := ssh.Dial("tcp", r.addr, cfg)
+	conn, err := dial(r.addr, cfg)
 	if err != nil {
 		return nil, dialError(err)
 	}
