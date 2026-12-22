@@ -10,7 +10,7 @@ that code actually does.
 The controller for the personal data described here is:
 
 **Bartlomiej Piekarz**, a private individual based in the Netherlands.
-Email for privacy requests and anything else in this policy: **bartekp854@gmail.com**.
+Email for privacy requests and anything else in this policy: **privacy@tty.cards**.
 
 This is a personal, non-commercial project run by one person. There is no company
 behind it and no data protection officer, because processing at this scale does not
@@ -32,7 +32,7 @@ will be provided.
 | Your IP address | In memory only | Rate limiting, so one network cannot flood the server | One window: 1 second for SSH logins and sessions, 1 hour for new-account registration, 60 seconds for the API |
 | Which accounts have a live session right now | In memory only | The connection cap, and letting you reconnect to your seat | Until you disconnect |
 | Server logs and traces (your network on every connect and disconnect - an IPv4 address in full, an IPv6 address reduced to its /64 prefix, and the full address in either case when a connection is refused - SSH client version, player id (a random UUID), lobby codes; traces carry the player id, not the address or the username) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours; the newest 30 MB of each service's raw output stays on the server until newer output replaces it (section 4.4) |
-| Backups of the database (everything above stored in it) | Archive files on the server, and an encrypted copy with a storage provider in the EU | Restoring the service after a disk failure or a mistake | 14 days |
+| Backups of the database (everything above stored in it) | Archive files on the server, and an encrypted copy stored in the EU by Cloudflare (section 7) | Restoring the service after a disk failure or a mistake | 14 days |
 
 We do not store your email address, your real name, your SSH private key, your
 passwords (there are none), your chat messages (there is no chat), or any payment
@@ -166,11 +166,11 @@ We do not sell personal data, and we do not share it for advertising. It reaches
   database, and the log, trace and metric stores, in a data centre in Germany, inside
   the EU. Acting as a processor under Contabo's data processing agreement.
 - **GitHub, Inc.** - hosts the static website (GitHub Pages) and the source code.
-- **Cloudflare, Inc.** - DNS and CDN in front of the website.
-
-- **An off-site backup storage provider** inside the EU - holds the encrypted
-  database backups described in section 9. The archives are encrypted on the server
-  before upload, and the provider does not hold the key.
+- **Cloudflare, Inc.** - DNS and CDN in front of the website; forwards the email you
+  send to `privacy@tty.cards`; and stores the off-site database backups described in
+  section 9, in a storage bucket restricted to the EU. The archives are encrypted on the
+  server before upload, and Cloudflare does not hold the key.
+- **Google** - hosts the mailbox that email is forwarded to, under its own privacy policy.
 
 The database, the logs and the traces all run on that one server. No third-party
 analytics or monitoring service receives them.
@@ -182,9 +182,9 @@ analytics or monitoring service receives them.
 GitHub and Cloudflare are US companies and may process the request data described in
 section 3 outside the EEA. Both offer data processing terms incorporating the European
 Commission's **Standard Contractual Clauses**, which is the transfer mechanism we rely
-on, alongside their own supplementary measures. No game data - accounts, matches,
-ratings, logs - is transferred to them. It stays in the EU: on the server in Germany,
-and as encrypted backups with the EU storage provider in section 7.
+on, alongside their own supplementary measures. Game data - accounts, matches, ratings,
+logs - stays in the EU: on the server in Germany, and as backups in Cloudflare's EU
+storage, which Cloudflare holds only in encrypted form.
 
 ---
 
@@ -248,7 +248,7 @@ it was in the backup, and we cannot tell which accounts those are. If that happe
 yours, delete it again or write to us.
 
 **If you can no longer log in** - key lost, account already unreachable - email
-**bartekp854@gmail.com** and say what you want done. The same address is the
+**privacy@tty.cards** and say what you want done. The same address is the
 route for every other right in this section: access, rectification, restriction,
 portability, objection. To prove that an account is yours, sign a short message we
 send you with the same SSH key - that is the only credential the account has.
