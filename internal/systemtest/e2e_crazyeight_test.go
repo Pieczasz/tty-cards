@@ -18,14 +18,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const crazyEightsSlug = "crazy_eights"
-
-func crazyEightsSeatCap(maxPlayers int) int {
-	if maxPlayers > 6 {
-		return 6
-	}
-	return maxPlayers
-}
+const (
+	crazyEightsSlug     = "crazy_eights"
+	maxCrazyEightsSeats = 6
+)
 
 func crazyEightsModule(t *testing.T) game.Module {
 	t.Helper()
@@ -52,19 +48,6 @@ func startCrazyEights(
 		}
 	})
 	return manager, l, engine, players, rec
-}
-
-func advanceByTimeout(t *testing.T, engine *game.Engine, steps int) {
-	t.Helper()
-	for range steps {
-		require.False(t, engine.IsFinished(), "ended before %d auto-play steps", steps)
-		id := engine.CurrentPlayerID()
-		require.NotEmpty(t, id)
-		var act game.Action
-		engine.WithState(func(s *game.State) { act = s.Rules.TimeoutAction(s) })
-		require.NotNil(t, act)
-		require.NoError(t, engine.SubmitAction(id, act))
-	}
 }
 
 func assertCrazyEightsDeck(t *testing.T, engine *game.Engine) {
@@ -126,7 +109,7 @@ func finishCrazyEights(t *testing.T, manager *lobby.Manager, engine *game.Engine
 func TestCrazyEights_CasualMinAndMaxSeats(t *testing.T) {
 	t.Parallel()
 	mod := crazyEightsModule(t)
-	for _, n := range []int{mod.MinPlayers, crazyEightsSeatCap(mod.MaxPlayers)} {
+	for _, n := range []int{mod.MinPlayers, min(mod.MaxPlayers, maxCrazyEightsSeats)} {
 		t.Run(fmt.Sprintf("%d_seats", n), func(t *testing.T) {
 			t.Parallel()
 			manager, _, engine, players, _ := startCrazyEights(t, false, n)
@@ -139,10 +122,10 @@ func TestCrazyEights_CasualMinAndMaxSeats(t *testing.T) {
 func TestCrazyEights_RankedMidGameLeaveFinalizes(t *testing.T) {
 	t.Parallel()
 	mod := crazyEightsModule(t)
-	require.GreaterOrEqual(t, crazyEightsSeatCap(mod.MaxPlayers), 4)
+	require.GreaterOrEqual(t, min(mod.MaxPlayers, maxCrazyEightsSeats), 4)
 	manager, l, engine, players, repo := startCrazyEights(t, true, 4)
 
-	advanceByTimeout(t, engine, 2)
+	clockSteps(t, engine, 2)
 	leaver := players[1]
 	require.False(t, l.Snapshot().IsLeader(leaver))
 	manager.LeaveLobby(leaver)
@@ -156,14 +139,7 @@ func TestCrazyEights_RankedMidGameLeaveFinalizes(t *testing.T) {
 
 	stayed := []*game.Player{players[0], players[2], players[3]}
 	assertStandingsCover(t, engine, stayed)
-	var leaverStanding game.Standing
-	for _, s := range engine.Standings() {
-		if s.Player != nil && s.Player.ID == leaver.ID {
-			leaverStanding = s
-		}
-	}
-	require.NotNil(t, leaverStanding.Player, "a player who left still places")
-	assert.True(t, leaverStanding.Left)
+	requireLeft(t, engine, leaver.ID)
 
 	repo.awaitFinalize(t)
 	require.True(t, manager.WaitForFinalizers(5*time.Second))
@@ -184,11 +160,7 @@ func TestCrazyEights_ForeignActionDoesNotStick(t *testing.T) {
 	require.False(t, engine.IsFinished())
 	assertCrazyEightsDeck(t, engine)
 
-	off := players[0]
-	if off.ID == onTurn {
-		off = players[1]
-	}
-	require.Error(t, engine.SubmitAction(off.ID, poker.ActionFold{}))
+	require.Error(t, engine.SubmitAction(otherSeatID(players, onTurn), poker.ActionFold{}))
 	require.Error(t, engine.SubmitAction("not-a-seat", poker.ActionFold{}))
 	require.Equal(t, onTurn, engine.CurrentPlayerID(), "a refused move must not advance the turn")
 
@@ -235,32 +207,32 @@ func TestCrazyEights_ConcurrentWrongSeatSpam(t *testing.T) {
 func TestCrazyEights_DisconnectAndLeaveConservesDeck(t *testing.T) {
 	t.Parallel()
 	mod := crazyEightsModule(t)
-	n := crazyEightsSeatCap(mod.MaxPlayers)
+	n := min(mod.MaxPlayers, maxCrazyEightsSeats)
 	require.GreaterOrEqual(t, n, 4)
 	manager, l, engine, players, _ := startCrazyEights(t, false, n)
 	assertCrazyEightsDeck(t, engine)
 
-	gone := map[string]*game.Player{}
+	gone := map[string]bool{}
 	for point, idx := range []int{1, 2, 3} {
-		advanceByTimeout(t, engine, 2)
+		clockSteps(t, engine, 2)
 		p := players[idx]
 		if point%2 == 0 {
 			manager.DisconnectPlayer(t.Context(), p)
 			require.Truef(t, l.HasPlayer(p), "point %d: a dropped session keeps the seat", point)
 			assertCrazyEightsDeck(t, engine)
-			advanceByTimeout(t, engine, 1)
+			clockSteps(t, engine, 1)
 			require.True(t, l.HasPlayer(p), "grace has not given the seat up")
 		}
 		manager.LeaveLobby(p)
 		require.Falsef(t, l.HasPlayer(p), "point %d: leaving drops the seat", point)
 		assertCrazyEightsDeck(t, engine)
 		require.False(t, engine.IsFinished())
-		gone[p.ID] = p
+		gone[p.ID] = true
 	}
 
 	stayed := make([]*game.Player, 0, len(players)-len(gone))
 	for _, p := range players {
-		if _, left := gone[p.ID]; !left {
+		if !gone[p.ID] {
 			stayed = append(stayed, p)
 		}
 	}
@@ -268,15 +240,8 @@ func TestCrazyEights_DisconnectAndLeaveConservesDeck(t *testing.T) {
 	require.Equal(t, game.EndReasonWin, engine.EndReason())
 	assertCrazyEightsDeck(t, engine)
 	assertStandingsCover(t, engine, stayed)
-	for _, p := range gone {
-		var standing game.Standing
-		for _, s := range engine.Standings() {
-			if s.Player != nil && s.Player.ID == p.ID {
-				standing = s
-			}
-		}
-		require.NotNilf(t, standing.Player, "%s left and must still place", p.Name)
-		assert.Truef(t, standing.Left, "%s left", p.Name)
+	for id := range gone {
+		requireLeft(t, engine, id)
 	}
 	require.True(t, manager.WaitForFinalizers(5*time.Second))
 }
@@ -284,7 +249,7 @@ func TestCrazyEights_DisconnectAndLeaveConservesDeck(t *testing.T) {
 func TestCrazyEights_RepeatedFullMatches(t *testing.T) {
 	t.Parallel()
 	mod := crazyEightsModule(t)
-	capSeats := crazyEightsSeatCap(mod.MaxPlayers)
+	capSeats := min(mod.MaxPlayers, maxCrazyEightsSeats)
 	span := capSeats - mod.MinPlayers + 1
 	require.Positive(t, span)
 	for i := range 5 {

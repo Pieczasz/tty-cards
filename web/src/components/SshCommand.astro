@@ -1,18 +1,13 @@
 ---
 interface Props {
-  cmd?: string;
   size?: "hero" | "inline";
   typewriter?: boolean;
   class?: string;
 }
 
-const {
-  cmd = "ssh tty.cards",
-  size = "inline",
-  typewriter = false,
-  class: className,
-} = Astro.props;
+const { size = "inline", typewriter = false, class: className } = Astro.props;
 
+const cmd = "ssh tty.cards";
 const lineSize = size === "hero" ? "text-display font-bold" : "text-body";
 
 const PROMPT_AND_CURSOR_CELLS = 4;
@@ -53,7 +48,7 @@ const widthOnceTyped = `${cmd.length + PROMPT_AND_CURSOR_CELLS}ch`;
   const MS_COPIED_HOLDS = 1400;
 
   const announcer = document.createElement("span");
-  announcer.className = "sr-hidden";
+  announcer.className = "sr-only";
   announcer.setAttribute("aria-live", "polite");
   document.body.appendChild(announcer);
 

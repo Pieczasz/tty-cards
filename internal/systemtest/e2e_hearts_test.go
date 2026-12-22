@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/db"
@@ -29,7 +28,6 @@ import (
 const (
 	heartsSlug       = "hearts"
 	heartsGame       = "Hearts"
-	heartsClockSteps = 5000
 	heartsTarget     = 100
 	heartsHandPoints = 26
 )
@@ -115,21 +113,13 @@ func heartsManager(t *testing.T, repo db.MatchRepository) *lobby.Manager {
 	return lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
 }
 
-func keepLobby(t *testing.T, manager *lobby.Manager, l *lobby.Lobby) {
-	t.Helper()
-	t.Cleanup(func() {
-		manager.RemoveLobby(l.Code())
-		require.True(t, manager.WaitForFinalizers(15*time.Second))
-	})
-}
-
 func TestHearts_CasualClockMatches(t *testing.T) {
 	t.Parallel()
 
 	repo := newHeartsRepo()
 	manager := heartsManager(t, repo)
 	l, engine, players := startFilledLobby(t, manager, heartsSlug, 4, false)
-	keepLobby(t, manager, l)
+	removeAtCleanup(t, manager, l.Code())
 	events := subscribeLobby(t, l, players[0].ID)
 
 	require.False(t, l.Snapshot().Ranked)
@@ -167,7 +157,7 @@ func TestHearts_RankedMatchFinalizesOnce(t *testing.T) {
 	repo := newHeartsRepo()
 	manager := heartsManager(t, repo)
 	l, engine, players := startFilledLobby(t, manager, heartsSlug, 4, true)
-	keepLobby(t, manager, l)
+	removeAtCleanup(t, manager, l.Code())
 	require.True(t, l.Snapshot().Ranked)
 
 	playOutByClock(t, engine)
@@ -219,7 +209,7 @@ func TestHearts_ForeignActionAndWrongSeatSpam(t *testing.T) {
 
 	manager := heartsManager(t, newHeartsRepo())
 	l, engine, players := startFilledLobby(t, manager, heartsSlug, 4, false)
-	keepLobby(t, manager, l)
+	removeAtCleanup(t, manager, l.Code())
 
 	current := engine.CurrentPlayerID()
 	require.NotEmpty(t, current)
@@ -254,11 +244,7 @@ func TestHearts_ForeignActionAndWrongSeatSpam(t *testing.T) {
 	require.Equal(t, before, heartsProgress(t, engine), "refused moves must not change the hand")
 	require.False(t, engine.IsFinished())
 
-	id := engine.CurrentPlayerID()
-	var act game.Action
-	engine.WithState(func(s *game.State) { act = s.Rules.TimeoutAction(s) })
-	require.NotNil(t, act)
-	require.NoError(t, engine.SubmitAction(id, act), "the seat on turn can still play after the spam")
+	clockStep(t, engine)
 	require.False(t, engine.IsFinished())
 }
 
@@ -282,7 +268,7 @@ func TestHearts_CreateLobbyRequiresFourPlayers(t *testing.T) {
 
 	l, err := manager.CreateLobby(leader, lobby.WithCardGame(heartsSlug), lobby.WithMaxPlayers(4))
 	require.NoError(t, err)
-	keepLobby(t, manager, l)
+	removeAtCleanup(t, manager, l.Code())
 	assertFourSeatTable(t, l)
 
 	require.NoError(t, l.SetMaxPlayers(leader, 4))
@@ -302,13 +288,13 @@ func TestHearts_CreateLobbyRequiresFourPlayers(t *testing.T) {
 	other := newPlayer(testutil.UID(6), "blair")
 	byDefault, err := manager.CreateLobby(other, lobby.WithCardGame(heartsSlug))
 	require.NoError(t, err)
-	keepLobby(t, manager, byDefault)
+	removeAtCleanup(t, manager, byDefault.Code())
 	assertFourSeatTable(t, byDefault)
 
 	unset := newPlayer(testutil.UID(7), "casey")
 	clamped, err := manager.CreateLobby(unset, lobby.WithCardGame(heartsSlug), lobby.WithMaxPlayers(0))
 	require.NoError(t, err)
-	keepLobby(t, manager, clamped)
+	removeAtCleanup(t, manager, clamped.Code())
 	assertFourSeatTable(t, clamped)
 }
 
@@ -322,7 +308,7 @@ func leaveHeartsDuring(
 	repo := newHeartsRepo()
 	manager := heartsManager(t, repo)
 	l, engine, players := startFilledLobby(t, manager, heartsSlug, 4, true)
-	keepLobby(t, manager, l)
+	removeAtCleanup(t, manager, l.Code())
 	require.True(t, l.Snapshot().Ranked)
 
 	playHeartsUntil(t, engine, ready)
@@ -391,19 +377,14 @@ func leaveHeartsDuring(
 
 func playHeartsUntil(t *testing.T, engine *game.Engine, ready func(*hearts.State) bool) {
 	t.Helper()
-	for step := range heartsClockSteps {
+	for step := range clockPlayOutSteps {
 		var hit bool
 		engine.WithState(func(s *game.State) { hit = ready(heartsState(t, s)) })
 		if hit {
 			return
 		}
 		require.Falsef(t, engine.IsFinished(), "match ended at step %d before the phase under test", step)
-		id := engine.CurrentPlayerID()
-		require.NotEmpty(t, id, "step %d", step)
-		var act game.Action
-		engine.WithState(func(s *game.State) { act = s.Rules.TimeoutAction(s) })
-		require.NotNilf(t, act, "step %d: TimeoutAction returned nil", step)
-		require.NoErrorf(t, engine.SubmitAction(id, act), "step %d: %s", step, act.Name())
+		clockStep(t, engine)
 	}
 	t.Fatal("hearts phase not reached")
 }
