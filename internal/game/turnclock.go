@@ -101,7 +101,8 @@ func (e *Engine) expireTurn(generation uint64) (idle string) {
 	}
 	e.clock.chargeMissOncePerTurn(current.ID)
 	if e.clock.missed[current.ID] >= MaxMissedTurns {
-		return e.takeIdleSeatLocked(current.ID)
+		e.takeIdleSeatLocked(current.ID)
+		return current.ID
 	}
 	if e.autoPlayLocked(current) {
 		return current.ID
@@ -136,18 +137,15 @@ func (e *Engine) autoPlayLocked(current *Player) (removed bool) {
 }
 
 func (e *Engine) takeSeatWithNoSafeMoveLocked(playerID string) {
-	e.state.Logger().Warn("rules returned no safe timeout move; taking the seat",
-		"player_id", playerID, "phase", e.state.Phase)
-	e.clock.missed[playerID] = MaxMissedTurns
+	e.state.Logger().Warn("rules returned no safe timeout move; taking the seat", "player_id", playerID)
 	e.takeIdleSeatLocked(playerID)
 }
 
-func (e *Engine) takeIdleSeatLocked(playerID string) string {
+func (e *Engine) takeIdleSeatLocked(playerID string) {
 	e.state.Logger().Info("removing idle player",
 		"player_id", playerID, "missed_turns", e.clock.missed[playerID])
 	e.broadcaster.Broadcast(Event{Type: EventPlayerIdle, PlayerID: playerID})
 	e.removePlayerLocked(playerID)
-	return playerID
 }
 
 // Must be deferred directly under the lock: recover returns nil when called any deeper.
@@ -156,14 +154,15 @@ func (e *Engine) recoverRulesPanic(err *error) {
 	if r == nil {
 		return
 	}
-	e.endOnRulesPanicLocked(r)
+	e.logRulesPanic(r)
+	e.endGameLocked(nil, EndReasonRulesError)
 	if err != nil {
 		*err = errRulesPanicked
 	}
 }
 
-func (e *Engine) endOnRulesPanicLocked(r any) {
+// Called from the deferred recover itself: once that returns, the stack no longer shows the rules' frames.
+func (e *Engine) logRulesPanic(r any) {
 	e.state.Logger().Error("rules panicked; ending the table as a rules error",
 		"panic", r, "stack", string(debug.Stack()))
-	e.endGameLocked(nil, EndReasonRulesError)
 }

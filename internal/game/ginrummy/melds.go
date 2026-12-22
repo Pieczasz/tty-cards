@@ -148,9 +148,14 @@ func setMasks(cards []deck.Card) []uint16 {
 	}
 	var out []uint16
 	for _, idxs := range byRank {
-		for size := minMeldSize; size <= min(len(idxs), maxSetSize); size++ {
-			for _, combo := range combinations(idxs, size) {
-				out = append(out, maskOf(combo))
+		if len(idxs) < minMeldSize {
+			continue
+		}
+		whole := maskOf(idxs)
+		out = append(out, whole)
+		if len(idxs) == maxSetSize {
+			for _, i := range idxs {
+				out = append(out, whole&^(1<<i))
 			}
 		}
 	}
@@ -192,22 +197,6 @@ func subRunMasks(consecutive []int) []uint16 {
 			out = append(out, maskOf(consecutive[i:j]))
 		}
 	}
-	return out
-}
-
-func combinations(items []int, k int) [][]int {
-	var out [][]int
-	var walk func(start int, cur []int)
-	walk = func(start int, cur []int) {
-		if len(cur) == k {
-			out = append(out, slices.Clone(cur))
-			return
-		}
-		for i := start; i < len(items); i++ {
-			walk(i+1, append(cur, items[i]))
-		}
-	}
-	walk(0, nil)
 	return out
 }
 

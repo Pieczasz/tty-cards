@@ -1,8 +1,11 @@
 package game
 
 import (
+	"bytes"
+	"log/slog"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -122,4 +125,17 @@ func TestOnTurnTimeout_IdleHookPanicDoesNotEscape(t *testing.T) {
 	engine.mu.Unlock()
 
 	require.NotPanics(t, func() { fireTurnTimeout(t, engine) })
+}
+
+func TestEngine_RemovePlayer_TheLoggedStackShowsTheRulesThatPanicked(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	engine := NewEngine(&leavePanicRules{&timeoutRules{}}, []*Player{{ID: "a"}, {ID: "b"}, {ID: "c"}},
+		WithTurnTimeout(time.Hour), WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+	t.Cleanup(engine.Close)
+	require.NoError(t, engine.Start())
+
+	engine.RemovePlayer("a")
+
+	assert.Contains(t, logs.String(), "leavePanicRules).OnPlayerLeave")
 }
