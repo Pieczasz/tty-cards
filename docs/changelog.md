@@ -299,6 +299,8 @@ unnoticed for so long.
 
 ### Changed - configuration and metrics (operators)
 
+- **`GoroutineGrowth` no longer fires on a healthy server.** A session runs 17 to 19
+  goroutines and the alert allowed 12, so about 30 players set it off.
 - **One game's leaderboard reads only that game.** With few ranked players in it,
   the query walked every rating of every game: 350-400 ms against 463,000 ratings,
   now 5 ms.
