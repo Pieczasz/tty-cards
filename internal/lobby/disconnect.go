@@ -136,7 +136,7 @@ func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
 	return seatHeld
 }
 
-// Inside the drain the hold stays: a rated forfeit would hit a player the closed listener keeps out.
+// Inside the drain the hold stays: giving it up would be a rated forfeit for a player the closed listener keeps out.
 func (m *Manager) expireLeaveGen(p *game.Player, gen uint64) {
 	defer m.recoverGoroutine("disconnect grace")
 	if p == nil || m.watchers.Closed() {
