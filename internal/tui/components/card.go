@@ -290,7 +290,7 @@ func rankLabel(rank deck.Rank) string {
 const miniRankWidth = 2
 
 func padLeft(s string, width int) string {
-	return strings.Repeat(" ", max(width-lg.Width(s), 0)) + s
+	return strings.Repeat(" ", max(width-styles.Width(s), 0)) + s
 }
 
 func EmptyCardSlot(t *styles.Theme) string {

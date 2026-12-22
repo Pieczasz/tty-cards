@@ -77,7 +77,7 @@ func (m *model) hasRowsForArtSeats(zones gameview.TableZones[seat], table tableP
 
 func (m *model) fits(p tableParts) bool {
 	mid := max(lg.Height(p.left), lg.Height(p.center), lg.Height(p.right))
-	middleWidth := 2*max(lg.Width(p.left), lg.Width(p.right)) + lg.Width(p.center)
+	middleWidth := 2*max(styles.Width(p.left), styles.Width(p.right)) + styles.Width(p.center)
 	return lg.Height(p.top)+mid+lg.Height(p.hero) <= m.Global.Height &&
-		max(lg.Width(p.top), middleWidth, lg.Width(p.hero)) <= m.Global.Width
+		max(styles.Width(p.top), middleWidth, styles.Width(p.hero)) <= m.Global.Width
 }

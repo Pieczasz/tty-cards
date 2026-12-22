@@ -71,7 +71,7 @@ func (m *model) renderCenter(compact bool) string {
 	street := t.Accented.Render(fmt.Sprintf("%s | hand %d/%d", m.street, m.handNumber, m.handsTotal))
 	betLine := t.Muted.Render(fmt.Sprintf("bet %d | to call %d", m.currentBet, m.toCall))
 
-	return styles.JoinVertical(lg.Center, board, "", potLine, m.renderPotDetail(lg.Width(board)), street, betLine)
+	return styles.JoinVertical(lg.Center, board, "", potLine, m.renderPotDetail(styles.Width(board)), street, betLine)
 }
 
 func (m *model) renderPotDetail(width int) string {

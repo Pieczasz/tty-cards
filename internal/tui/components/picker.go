@@ -77,7 +77,7 @@ func (p GridPicker) cellStyle(t *styles.Theme, i int) lg.Style {
 func widestLabel(labels []string) int {
 	widest := 0
 	for _, l := range labels {
-		widest = max(widest, lg.Width(l))
+		widest = max(widest, styles.Width(l))
 	}
 	return widest
 }

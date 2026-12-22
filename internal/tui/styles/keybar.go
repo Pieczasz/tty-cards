@@ -5,8 +5,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-
-	lg "charm.land/lipgloss/v2"
 )
 
 type Hint struct {
@@ -35,9 +33,9 @@ func barWidth(hints []Hint) int {
 	width := 0
 	for i, h := range hints {
 		if i > 0 {
-			width += lg.Width(hintSeparator)
+			width += Width(hintSeparator)
 		}
-		width += lg.Width(h.plain())
+		width += Width(h.plain())
 	}
 	return width
 }

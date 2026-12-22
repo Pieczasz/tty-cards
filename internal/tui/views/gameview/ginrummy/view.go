@@ -326,7 +326,7 @@ func (m *model) inlineRow(label, cards string) string {
 		cards = "-"
 	}
 	labelled := m.Global.Palette().Muted.Render(label+": ") + cards
-	if lg.Width(labelled) <= gameview.HandOverWidth(m.Global) {
+	if styles.Width(labelled) <= gameview.HandOverWidth(m.Global) {
 		return labelled
 	}
 	return m.Global.Palette().Muted.Render(label+":") + "\n" + cards

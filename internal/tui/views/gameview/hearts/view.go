@@ -219,5 +219,5 @@ func (m *model) lastTrickCell(playerID string) string {
 	if playerID == m.trickTaker {
 		cell += m.Global.Palette().Muted.Render(trickTakerMark)
 	}
-	return cell + styles.PadTruncate("", trickColumnWidth-lg.Width(cell))
+	return cell + styles.PadTruncate("", trickColumnWidth-styles.Width(cell))
 }

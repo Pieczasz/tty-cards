@@ -93,15 +93,18 @@ func closedLine(line string) bool {
 }
 
 func sgrAt(s string) (params string, n int, ok bool) {
-	end := strings.IndexByte(s, 'm')
-	if end < 2 || s[1] != '[' {
+	if !strings.HasPrefix(s, "\x1b[") {
 		return "", 0, false
 	}
-	params = s[2:end]
-	if strings.Trim(params, "0123456789;:") != "" {
-		return "", 0, false
+	for i := 2; i < len(s); i++ {
+		if s[i] == 'm' {
+			return s[2:i], i + 1, true
+		}
+		if s[i] < '0' || s[i] > ';' {
+			return "", 0, false
+		}
 	}
-	return params, end + 1, true
+	return "", 0, false
 }
 
 func borderPiece(s string, fg color.Color) string {

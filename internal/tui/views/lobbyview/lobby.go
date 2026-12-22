@@ -351,7 +351,7 @@ func (m *model) renderForm(isLeader bool, innerWidth, maxHeight int) string {
 	rows := m.renderPlayerList(isLeader)
 	focus := m.rosterFocus(isLeader)
 
-	if lg.Width(settingsStack)+styles.ColumnGap+lg.Width(styles.JoinVertical(lg.Left, rows...)) > innerWidth {
+	if styles.Width(settingsStack)+styles.ColumnGap+styles.Width(styles.JoinVertical(lg.Left, rows...)) > innerWidth {
 		gap := min(max(maxHeight-settingsRows-len(rows), 0), stackedGap)
 		players := styles.JoinVertical(lg.Left, capRoster(rows, maxHeight-settingsRows-gap, focus)...)
 		settingsCol := lg.NewStyle().Align(lg.Left).Render(settingsStack)
@@ -416,9 +416,9 @@ func (m *model) renderPlayerList(isLeader bool) []string {
 }
 
 func (m *model) rosterNameWidth() int {
-	width := lg.Width(m.snap.Leader.Player.DisplayName())
+	width := styles.Width(m.snap.Leader.Player.DisplayName())
 	for _, g := range m.snap.Guests {
-		width = max(width, lg.Width(g.Player.DisplayName()))
+		width = max(width, styles.Width(g.Player.DisplayName()))
 	}
 	return width
 }

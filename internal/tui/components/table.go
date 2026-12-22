@@ -4,8 +4,6 @@ import (
 	"strings"
 
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
-
-	lg "charm.land/lipgloss/v2"
 )
 
 type Column struct {
@@ -18,7 +16,7 @@ func (c Column) Fit(value string) string {
 	if !c.Right {
 		return styles.PadTruncate(value, c.Width)
 	}
-	if gap := c.Width - lg.Width(value); gap >= 0 {
+	if gap := c.Width - styles.Width(value); gap >= 0 {
 		return strings.Repeat(" ", gap) + value
 	}
 	return styles.PadTruncate(value, c.Width)
@@ -33,7 +31,7 @@ type Table struct {
 }
 
 func (tb Table) Width() int {
-	width := lg.Width(tb.Lead)
+	width := styles.Width(tb.Lead)
 	for i, c := range tb.Cols {
 		if i > 0 {
 			width += len(colSep)
@@ -65,7 +63,7 @@ func (tb Table) Header(t *styles.Theme) string {
 		titles = append(titles, c.Fit(c.Title))
 	}
 	head := t.SectionHeading.Render(tb.Lead + strings.Join(titles, colSep))
-	return head + "\n" + t.Dim.Render(tb.Lead+strings.Repeat("-", tb.Width()-lg.Width(tb.Lead)))
+	return head + "\n" + t.Dim.Render(tb.Lead+strings.Repeat("-", tb.Width()-styles.Width(tb.Lead)))
 }
 
 func (tb Table) Render(t *styles.Theme, rows []string) string {

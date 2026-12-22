@@ -68,7 +68,7 @@ func forfeitReason(standings []shedStanding, width int) string {
 		}
 	}
 	named := strings.Join(leavers, ", ") + " left the table."
-	if len(leavers) == 0 || lg.Width(named) > width {
+	if len(leavers) == 0 || styles.Width(named) > width {
 		return "The other players left the table."
 	}
 	return named

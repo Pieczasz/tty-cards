@@ -164,7 +164,7 @@ func cachedFigure(text, font string) figureBanner {
 func renderFigure(text, font string) figureBanner {
 	// Strict mode log.Fatals on a non-ASCII rune, taking every session down with it.
 	art := strings.TrimRight(figure.NewFigure(text, font, false).String(), "\r\n")
-	return figureBanner{art: art, width: lg.Width(art), height: lg.Height(art)}
+	return figureBanner{art: art, width: Width(art), height: lg.Height(art)}
 }
 
 func (t *Theme) RenderMainLayout(width, height int, header, content, footer string) string {

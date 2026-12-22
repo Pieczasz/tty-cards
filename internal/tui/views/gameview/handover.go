@@ -62,7 +62,7 @@ func RenderHandOver(g router.GlobalContext, h HandOver) string {
 
 func HandOverFits(g router.GlobalContext, h HandOver) bool {
 	s := layHandOver(g, h)
-	headline := lg.Width(styles.JoinVertical(lg.Left, h.headerLines(g.Palette())...))
+	headline := styles.Width(styles.JoinVertical(lg.Left, h.headerLines(g.Palette())...))
 	return headline <= HandOverWidth(g) && s.contentFits()
 }
 
@@ -86,7 +86,7 @@ func layHandOver(g router.GlobalContext, h HandOver) handOverScreen {
 }
 
 func (s handOverScreen) contentFits() bool {
-	return lg.Width(s.content) <= HandOverWidth(s.global) && lg.Height(s.content) <= s.room()
+	return styles.Width(s.content) <= HandOverWidth(s.global) && lg.Height(s.content) <= s.room()
 }
 
 func (s handOverScreen) render() string {
@@ -141,7 +141,7 @@ func (h *HandOver) headerLines(t *styles.Theme) []string {
 func handOverHeader(t *styles.Theme, h HandOver, width int) string {
 	lines := h.headerLines(t)
 	for i, line := range lines {
-		if lg.Width(line) > width {
+		if styles.Width(line) > width {
 			lines[i] = lg.NewStyle().Width(width).Align(lg.Center).Render(line)
 		}
 	}
