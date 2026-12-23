@@ -1,6 +1,7 @@
 package shed
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -329,5 +330,17 @@ func TestStock_IsShuffledWheneverSeenCardsGoBack(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.NotEqual(t, cards[:half], state.Deck.Cards()[:half], "the set-aside cards went back in order")
+	})
+
+	t.Run("the hand of a player who left", func(t *testing.T) {
+		t.Parallel()
+		cards := deck.Standard()
+		state := shedState(cards[:26], nil)
+		state.Players = []*game.Player{{ID: "leaver", Cards: slices.Clone(cards[26:])}}
+
+		returnHandToStock(state, "leaver")
+
+		assert.ElementsMatch(t, cards, state.Deck.Cards())
+		assert.NotEqual(t, cards[26:], state.Deck.Cards()[26:], "the next draws are the cards the leaver held")
 	})
 }

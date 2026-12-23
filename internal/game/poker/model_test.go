@@ -292,9 +292,17 @@ func newModelMatch(t *testing.T, luck *rand.Rand) *modelMatch {
 			seat := extra.Seats[p.ID]
 			mm.seats = append(mm.seats, &modelSeat{id: p.ID, stack: int(seat.Chips + seat.Bet)})
 		}
+		t.Logf("dealer p%d, chips before the blinds %v", extra.DealerIndex, mm.stacks())
 		mm.deal(extra.DealerIndex)
 	})
 	return mm
+}
+
+func (mm *modelMatch) stacks() (all []int) {
+	for _, seat := range mm.seats {
+		all = append(all, seat.stack)
+	}
+	return all
 }
 
 func (mm *modelMatch) dealUnevenStacks(s *game.State, extra *State) {
@@ -331,6 +339,7 @@ func (mm *modelMatch) compare(s *game.State, extra *State) {
 	if mm.handOver && mm.settled < mm.hand {
 		mm.settled = mm.hand
 		mm.showdown(func(id string) int {
+			mm.t.Logf("hand %d: %s shows %v on %v", mm.hand, id, cardsOf(s, id), extra.Table)
 			return bestOfFive(slices.Concat(cardsOf(s, id), extra.Table))
 		})
 		mm.closeHand()
@@ -359,6 +368,7 @@ func cardsOf(s *game.State, id string) []deck.Card {
 func (mm *modelMatch) removeSomebody() {
 	here := mm.seatsWhere(func(s *modelSeat) bool { return !s.left })
 	leaver := here[mm.luck.IntN(len(here))]
+	mm.t.Logf("hand %d street %d: %s leaves", mm.hand, mm.street, leaver.id)
 	mm.leave(slices.Index(mm.seats, leaver))
 	mm.engine.RemovePlayer(leaver.id)
 }
@@ -377,6 +387,7 @@ func (mm *modelMatch) move() {
 	legal := slices.DeleteFunc(moves, func(a game.Action) bool { return !mm.allows(a) })
 	require.NotEmpty(mm.t, legal)
 	chosen := legal[mm.luck.IntN(len(legal))]
+	mm.t.Logf("hand %d street %d: %s plays %#v", mm.hand, mm.street, mm.engine.CurrentPlayerID(), chosen)
 	require.NoError(mm.t, mm.engine.SubmitAction(mm.engine.CurrentPlayerID(), chosen))
 	mm.play(chosen)
 }
