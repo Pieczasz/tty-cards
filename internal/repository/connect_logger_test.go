@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -90,4 +92,19 @@ func TestGormLogger_KeepsBoundValuesOutOfTheSQL(t *testing.T) {
 	sql, params := l.ParamsFilter(t.Context(), "SELECT * FROM public_keys WHERE fingerprint = $1", "SHA256:abc")
 	assert.Equal(t, "SELECT * FROM public_keys WHERE fingerprint = $1", sql)
 	assert.Empty(t, params)
+}
+
+func TestGormLogger_WritesAConnectErrorAsText(t *testing.T) {
+	t.Parallel()
+	l, records := captureLogs(t, false)
+	_, refused := pgconn.Connect(t.Context(), "postgres://player@127.0.0.1:1/cards?sslmode=disable")
+	require.Error(t, refused)
+
+	l.Error(t.Context(), "failed to initialize database, got error %v", refused)
+
+	got := records()
+	require.Len(t, got, 1)
+	assert.Equal(t, "ERROR", got[0]["level"])
+	assert.Contains(t, got[0]["msg"], "failed to initialize database, got error failed to connect to")
+	assert.NotContains(t, fmt.Sprint(got[0]), "!ERROR")
 }
