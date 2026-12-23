@@ -53,7 +53,7 @@ func (c *turnClock) endTurn() {
 }
 
 func (c *turnClock) chargeMissOncePerTurn(playerID string) {
-	if c.missCharged {
+	if c.missCharged || c.held[playerID] {
 		return
 	}
 	c.missed[playerID]++
@@ -100,7 +100,7 @@ func (e *Engine) expireTurn(generation uint64) (idle string) {
 		return ""
 	}
 	e.clock.chargeMissOncePerTurn(current.ID)
-	if e.clock.missed[current.ID] >= MaxMissedTurns {
+	if e.clock.missed[current.ID] >= MaxMissedTurns && !e.clock.held[current.ID] {
 		e.takeIdleSeatLocked(current.ID)
 		return current.ID
 	}
