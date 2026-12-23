@@ -4,8 +4,9 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
-	"strconv"
 	"testing"
+
+	"github.com/Pieczasz/tty-cards/internal/testutil"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,8 +18,8 @@ func serverEnv(t *testing.T, collector string) {
 	for key, value := range map[string]string{
 		"ENV":                         "development",
 		"SERVER_HOST":                 "127.0.0.1",
-		"SERVER_PORT":                 freePort(t),
-		"API_PORT":                    freePort(t),
+		"SERVER_PORT":                 testutil.FreePort(t),
+		"API_PORT":                    testutil.FreePort(t),
 		"PROXY_PROTOCOL":              "false",
 		"SSH_KEY_PATH":                filepath.Join(t.TempDir(), "host_key"),
 		"OTEL_EXPORTER_OTLP_ENDPOINT": "http://" + collector,
@@ -26,15 +27,6 @@ func serverEnv(t *testing.T, collector string) {
 	} {
 		t.Setenv(key, value)
 	}
-}
-
-func freePort(t *testing.T) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := listener.Addr().(*net.TCPAddr).Port
-	require.NoError(t, listener.Close())
-	return strconv.Itoa(port)
 }
 
 func fakeCollector(t *testing.T) string {
@@ -62,7 +54,7 @@ func TestRun_BootFailuresAreReturned(t *testing.T) {
 		},
 		{
 			name:    "database unreachable",
-			env:     map[string]string{"DB_HOST": "127.0.0.1", "DB_PORT": freePort(t)},
+			env:     map[string]string{"DB_HOST": "127.0.0.1", "DB_PORT": testutil.FreePort(t)},
 			wantErr: "setup database",
 		},
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/config"
+	"github.com/Pieczasz/tty-cards/internal/testutil"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -96,7 +97,7 @@ func (h *holdingServer) Serve(l net.Listener) error {
 func TestServe_HoldsTwiceAsManyConnectionsAsSessionsAndNoMore(t *testing.T) {
 	t.Parallel()
 	const sessions, held = 2, 4
-	port, err := strconv.Atoi(freePort(t))
+	port, err := strconv.Atoi(testutil.FreePort(t))
 	require.NoError(t, err)
 	server := &holdingServer{serveErr: make(chan error), accepted: make(chan net.Conn, 2*held)}
 	signals, served := make(chan os.Signal, 1), make(chan error, 1)
