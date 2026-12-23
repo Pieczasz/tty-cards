@@ -2,6 +2,7 @@ package ginrummy
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -118,28 +119,25 @@ func (m *model) renderScoreboard() string {
 		Rows:     m.scoreRows(),
 		Hints:    m.NextHandHints(),
 	}
-	h.ApplyMatchEnd(m.Base.EndReason, m.matchComplete, m.Base.Phase, m.Base.WinnerName, m.leaverNames())
+	h.ApplyMatchEnd(m.Base, m.matchComplete)
 	if m.Base.EndReason == game.EndReasonForfeit {
-		h.Subtitle = m.Global.Palette().WarningText.Render(strings.Join(m.leaverNames(), ", ") + " left the table")
+		h.Subtitle = m.Global.Palette().WarningText.Render(m.Base.LeaverNames() + " left the table")
 		return gameview.RenderHandOver(m.Global, h)
 	}
 	return m.renderWithHandCards(h)
 }
 
 func (m *model) scoreRows() []string {
-	rows := make([]string, 0, len(m.Base.Seats)+len(m.leavers))
-	for _, seat := range m.Base.Seats {
-		rows = append(rows, m.scoreRow(seat.ID, seat.Name))
-	}
-	for _, l := range m.leavers {
-		rows = append(rows, m.scoreRow(l.id, l.name))
+	rows := make([]string, 0, len(m.Base.Seats)+len(m.Base.Left))
+	for _, seat := range slices.Concat(m.Base.Seats, m.Base.Left) {
+		rows = append(rows, m.scoreRow(seat))
 	}
 	return rows
 }
 
-func (m *model) scoreRow(id, name string) string {
+func (m *model) scoreRow(seat game.PlayerSnapshot) string {
 	return m.Global.Palette().Muted.Render(fmt.Sprintf("%s  %9d",
-		styles.PadTruncate(name, nameColumnWidth), m.cumulativeScores[id]))
+		styles.PadTruncate(seat.Name, nameColumnWidth), m.cumulativeScores[seat.ID]))
 }
 
 func (m *model) renderWithHandCards(h gameview.HandOver) string {

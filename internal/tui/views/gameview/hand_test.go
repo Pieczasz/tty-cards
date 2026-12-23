@@ -272,9 +272,9 @@ func TestRenderPiles_ShowsTheStockBesideTheDiscard(t *testing.T) {
 
 func TestInterruptedTitle_NamesWhoLeft(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "MATCH ENDED EARLY", interruptedTitle(nil))
-	assert.Equal(t, "MATCH ENDED EARLY - dave left the table", interruptedTitle([]string{"dave"}))
-	assert.Equal(t, "MATCH ENDED EARLY - carol, dave left the table", interruptedTitle([]string{"carol", "dave"}))
+	assert.Equal(t, "MATCH ENDED EARLY", interruptedTitle(""))
+	assert.Equal(t, "MATCH ENDED EARLY - dave left the table", interruptedTitle("dave"))
+	assert.Equal(t, "MATCH ENDED EARLY - carol, dave left the table", interruptedTitle(BaseState{Left: []game.PlayerSnapshot{{Name: "carol"}, {Name: "dave"}}}.LeaverNames()))
 }
 
 func TestRenderHand_TheCursorIsMarkedApartFromTheStagedCards(t *testing.T) {

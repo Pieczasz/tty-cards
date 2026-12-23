@@ -21,10 +21,7 @@ type table struct {
 	matchComplete    bool
 	endedOnHandLimit bool
 	lastHandResult   *logic.HandResult
-	leavers          []leaver
 }
-
-type leaver struct{ id, name string }
 
 type model struct {
 	gameview.Session
@@ -47,27 +44,16 @@ func (m *model) syncState() {
 }
 
 func readTable(state *game.State) table {
-	t := table{leavers: make([]leaver, 0, len(state.LeftPlayers))}
-	for _, p := range state.LeftPlayers {
-		t.leavers = append(t.leavers, leaver{id: p.ID, name: p.Name})
-	}
 	s, ok := state.Extra.(*logic.State)
 	if !ok {
-		return t
+		return table{}
 	}
-	t.phase = s.Phase
-	t.handNumber = s.HandNumber
-	t.cumulativeScores = maps.Clone(s.CumulativeScores)
-	t.matchComplete = s.MatchComplete
-	t.endedOnHandLimit = s.EndedOnHandLimit()
-	t.lastHandResult = s.LastHandResult.Clone()
-	return t
-}
-
-func (m *model) leaverNames() []string {
-	names := make([]string, 0, len(m.leavers))
-	for _, l := range m.leavers {
-		names = append(names, l.name)
+	return table{
+		phase:            s.Phase,
+		handNumber:       s.HandNumber,
+		cumulativeScores: maps.Clone(s.CumulativeScores),
+		matchComplete:    s.MatchComplete,
+		endedOnHandLimit: s.EndedOnHandLimit(),
+		lastHandResult:   s.LastHandResult.Clone(),
 	}
-	return names
 }

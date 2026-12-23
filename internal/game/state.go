@@ -70,6 +70,7 @@ type StateSnapshot struct {
 	TopDiscard        deck.Card
 	DeckSize          int
 	Players           []PlayerSnapshot
+	Left              []PlayerSnapshot
 	WinnerName        string
 	EndReason         EndReason
 }

@@ -94,12 +94,11 @@ func TestView_InterruptedMatchDoesNotNameAWinner(t *testing.T) {
 		Global: router.GlobalContext{Theme: styles.NewTheme(true), Width: 80, Height: 24},
 		Base: gameview.BaseState{
 			Phase: game.Finished, EndReason: game.EndReasonInterrupted, WinnerName: "alice",
-			Seats: aliceAndBob[:1],
+			Seats: aliceAndBob[:1], Left: aliceAndBob[1:],
 		},
 		phase:            logic.PhaseHandOver,
 		handNumber:       2,
 		matchComplete:    true,
-		leavers:          []leaver{{id: "2", name: "bob"}},
 		cumulativeScores: map[string]int{"1": 0, "2": 0},
 	}
 
@@ -160,7 +159,7 @@ func TestView_FitsTheTerminal(t *testing.T) {
 			m.Base.EndReason = game.EndReasonForfeit
 			m.Base.WinnerName = "alice"
 			m.Base.Seats = m.Base.Seats[:1]
-			m.leavers = []leaver{{id: "2", name: "bob"}}
+			m.Base.Left = []game.PlayerSnapshot{{ID: "2", Name: "bob"}}
 		},
 		"the hand limit": func(m *model) {
 			m.matchComplete = true
@@ -414,7 +413,7 @@ func TestView_ForfeitAfterAHandDropsTheHandsCards(t *testing.T) {
 			m.Base.EndReason = game.EndReasonForfeit
 			m.Base.WinnerName = "alice"
 			m.Base.Seats = m.Base.Seats[:1]
-			m.leavers = []leaver{{id: "2", name: "bob"}}
+			m.Base.Left = []game.PlayerSnapshot{{ID: "2", Name: "bob"}}
 
 			out := tuitest.StripANSI(m.View().Content)
 			assert.Contains(t, out, "bob left the table")

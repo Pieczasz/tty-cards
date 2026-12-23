@@ -2,6 +2,7 @@ package gameview
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -15,6 +16,7 @@ type BaseState struct {
 	TopDiscard deck.Card
 	Seats      []game.PlayerSnapshot
 	Opponents  []game.PlayerSnapshot
+	Left       []game.PlayerSnapshot
 	DeckSize   int
 	// Display names are not unique: decide turns on CurrentPlayerID, never on the name.
 	CurrentPlayerName string
@@ -37,6 +39,7 @@ func syncBaseState(bound *game.BoundEngine, fn func(*game.State)) BaseState {
 		TopDiscard:        snap.TopDiscard,
 		Seats:             snap.Players,
 		Opponents:         opponentsFrom(snap.Players, heroID),
+		Left:              snap.Left,
 		DeckSize:          snap.DeckSize,
 		CurrentPlayerName: snap.CurrentPlayerName,
 		CurrentPlayerID:   snap.CurrentPlayerID,
@@ -52,6 +55,14 @@ func opponentsFrom(seats []game.PlayerSnapshot, heroID string) []game.PlayerSnap
 		return slices.Clone(seats)
 	}
 	return slices.Concat(seats[hero+1:], seats[:hero])
+}
+
+func (b BaseState) LeaverNames() string {
+	names := make([]string, len(b.Left))
+	for i, leaver := range b.Left {
+		names[i] = leaver.Name
+	}
+	return strings.Join(names, ", ")
 }
 
 func (b BaseState) SeatNames() map[string]string {

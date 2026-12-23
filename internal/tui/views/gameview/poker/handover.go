@@ -15,7 +15,7 @@ import (
 
 func (m *model) renderHandOver() string {
 	h := gameview.HandOver{Hints: m.handOverHint()}
-	h.ApplyMatchEnd(m.Base.EndReason, m.matchComplete, m.Base.Phase, m.Base.WinnerName, nil)
+	h.ApplyMatchEnd(m.Base, m.matchComplete)
 	if m.Base.EndReason == game.EndReasonWin && len(m.coWinners) > 1 {
 		h.Title = m.tieTitle()
 	}
