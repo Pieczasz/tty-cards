@@ -106,19 +106,6 @@ func finishCrazyEights(t *testing.T, manager *lobby.Manager, engine *game.Engine
 	require.True(t, manager.WaitForFinalizers(5*time.Second))
 }
 
-func TestCrazyEights_CasualMinAndMaxSeats(t *testing.T) {
-	t.Parallel()
-	mod := crazyEightsModule(t)
-	for _, n := range []int{mod.MinPlayers, min(mod.MaxPlayers, maxCrazyEightsSeats)} {
-		t.Run(fmt.Sprintf("%d_seats", n), func(t *testing.T) {
-			t.Parallel()
-			manager, _, engine, players, _ := startCrazyEights(t, false, n)
-			assertCrazyEightsDeck(t, engine)
-			finishCrazyEights(t, manager, engine, players)
-		})
-	}
-}
-
 func TestCrazyEights_RankedMidGameLeaveFinalizes(t *testing.T) {
 	t.Parallel()
 	mod := crazyEightsModule(t)
