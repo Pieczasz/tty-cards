@@ -50,8 +50,9 @@ game.
   lets a player see another player's hand, act as another player, take a seat
   that is not theirs, or move rating they did not earn. Also one session holding
   memory past its bound: the terminal is clamped to 120x40 (about 1.3 MiB a
-  session) and stdin is budgeted (`internal/ssh/input.go`: 1 KiB/s after a 16 KiB
-  burst, 32 KiB held by the input decoder, a paste included), so a single
+  session; up to 250x80 while the server has room) and stdin is budgeted
+  (`internal/ssh/input.go`: 1 KiB/s after a 16 KiB burst, 32 KiB unread and 32 KiB
+  held by the input decoder, a paste included), so a single
   connection that grows the process is a finding even though volume DoS is not.
 - **The stats API** (`internal/httpapi`) - it is read-only and unauthenticated on
   purpose. In scope: anything that turns it into a write path, leaks per-user
