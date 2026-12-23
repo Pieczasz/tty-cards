@@ -1,11 +1,13 @@
 package gameview
 
 import (
+	"errors"
 	"strconv"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
+	"github.com/Pieczasz/tty-cards/internal/game/crazyeight"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
@@ -184,6 +186,20 @@ func TestShedTable_SyncClosesThePickerOffTurn(t *testing.T) {
 	assert.False(t, tbl.Picker.Open)
 }
 
+func TestShedTable_SyncKeepsThePickerOnTurn(t *testing.T) {
+	t.Parallel()
+	engine, session := startedSession(t)
+	if onTurn := engine.CurrentPlayerID(); onTurn != session.HeroID() {
+		require.NoError(t, engine.SubmitAction(onTurn, crazyeight.ActionDrawCard{}))
+	}
+	tbl := ShedTable{Session: session}
+	tbl.Picker.Show()
+
+	tbl.Sync(nil)
+	require.True(t, tbl.Base.MyTurn)
+	assert.True(t, tbl.Picker.Open, "a refresh mid-turn must not close the picker")
+}
+
 func TestShedTable_RenderTableShowsThePickerInPlaceOfThePile(t *testing.T) {
 	t.Parallel()
 	tbl := shedTableAt(100, 40)
@@ -198,6 +214,19 @@ func TestShedTable_RenderTableShowsThePickerInPlaceOfThePile(t *testing.T) {
 
 	tbl.Base.Phase = game.Finished
 	assert.Contains(t, tbl.RenderTable("THE PILE").Content, "MATCH COMPLETE")
+
+	tbl.Base.Phase = game.Waiting
+	assert.Contains(t, tbl.RenderTable("THE PILE").Content, "Waiting for the game to start")
+}
+
+func TestShedTable_ShowsTheLastRejectedActionAndStillFits(t *testing.T) {
+	t.Parallel()
+	tbl := shedTableAt(styles.MinWidth, styles.MinHeight)
+	tbl.ActionErr = errors.New("that card does not match the suit")
+
+	out := tbl.RenderTable("").Content
+	assert.Contains(t, out, "does not match")
+	assert.LessOrEqual(t, lg.Height(out), styles.MinHeight)
 }
 
 func TestShedTable_OffTurnHintsOfferNoPlayKeys(t *testing.T) {

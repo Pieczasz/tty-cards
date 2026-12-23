@@ -1,7 +1,6 @@
 package uno
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -94,30 +93,6 @@ func TestView_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-func TestView_WaitingAndFinishedScreens(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name  string
-		phase game.Phase
-		want  string
-	}{
-		{name: "waiting for the table to start", phase: game.Waiting, want: "Waiting for the game to start"},
-		{name: "the game is over", phase: game.Finished, want: "MATCH"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			m := viewAt(80, 24, "bob")
-			m.Base.Phase = tc.phase
-			m.Base.WinnerName = "bob"
-
-			out := m.View().Content
-			assert.Contains(t, out, tc.want)
-			assert.LessOrEqual(t, lg.Height(out), 24)
-		})
-	}
-}
-
 func TestRenderCenterTable_NamesTheColourAndTheDirection(t *testing.T) {
 	t.Parallel()
 
@@ -202,17 +177,6 @@ func TestView_KeepsThePileAndThePickerWhole(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestView_ShowsTheLastRejectedActionAndStillFits(t *testing.T) {
-	t.Parallel()
-
-	m := viewAt(styles.MinWidth, styles.MinHeight, "bob")
-	m.ActionErr = errors.New("that card does not match the colour")
-
-	out := m.View().Content
-	assert.Contains(t, out, "does not match")
-	assert.LessOrEqual(t, lg.Height(out), styles.MinHeight)
 }
 
 func TestView_DrawsUnoCardsNotPlayingCards(t *testing.T) {
