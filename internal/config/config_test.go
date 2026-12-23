@@ -346,6 +346,76 @@ func TestResolveEnv_MalformedDotEnvFailsTheBoot(t *testing.T) {
 	require.ErrorContains(t, err, ".env")
 }
 
+func TestResolveEnv_DotEnvErrorNamesTheLineAndNoSecret(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		line    string
+	}{
+		{
+			name:    "a bad name, whose tail the parser would quote",
+			content: "DB_NAME=x\nDB-PORT=1\nDB_PASSWORD=hunter2-db\nGRAFANA_ADMIN_PASSWORD=hunter2-grafana\n",
+			line:    "line 2",
+		},
+		{
+			name:    "an unclosed quote around the secret itself",
+			content: "# comment\n\nDB_PASSWORD=\"hunter2-db\n",
+			line:    "line 3",
+		},
+		{
+			name:    "a name without a value, after a quoted value of two lines",
+			content: "MOTD=\"one\ntwo\"\nDB_PASSWORD hunter2-db\nDB_NAME=x\n",
+			line:    "line 3",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte(tt.content), 0o600))
+			t.Chdir(dir)
+			t.Setenv("ENV", "development")
+
+			_, err := config.Load()
+			require.ErrorContains(t, err, "load .env: "+tt.line)
+			assert.NotContains(t, err.Error(), "hunter2")
+		})
+	}
+}
+
+func TestResolveEnv_DotEnvValueWithoutANameFailsTheBoot(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("=hunter2\n"), 0o600))
+	t.Chdir(dir)
+	t.Setenv("ENV", "development")
+
+	_, err := config.Load()
+	require.ErrorContains(t, err, "load .env: a value has no name")
+	assert.NotContains(t, err.Error(), "hunter2")
+}
+
+func TestResolveEnv_UnreadableDotEnvFailsTheBoot(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".env"), 0o700))
+	t.Chdir(dir)
+	t.Setenv("ENV", "development")
+
+	_, err := config.Load()
+	require.ErrorContains(t, err, "load .env: ")
+}
+
+func TestResolveEnv_ProcessEnvironmentWinsOverDotEnv(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("DB_NAME=from_dotenv\n"), 0o600))
+	t.Chdir(dir)
+	t.Setenv("ENV", "development")
+	t.Setenv("DB_NAME", "from_process")
+
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "from_process", cfg.DBName)
+}
+
 func TestResolveEnv_UnknownIsAnError(t *testing.T) {
 	for _, env := range []string{"wat", "prod", "Production"} {
 		t.Run(env, func(t *testing.T) {
