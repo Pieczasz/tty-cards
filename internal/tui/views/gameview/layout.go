@@ -206,7 +206,8 @@ func seatLabel(t *styles.Theme, o game.PlayerSnapshot, isCurrentTurn bool, width
 	if isCurrentTurn {
 		nameStyle = t.TurnName
 	}
-	return nameStyle.Render(styles.Truncate(o.Name, width-nameStyle.GetHorizontalFrameSize())), t.Muted.Render("[" + CardCount(o.HandSize) + "]")
+	shown := styles.Truncate(o.Name, width-nameStyle.GetHorizontalFrameSize())
+	return nameStyle.Render(shown), t.Muted.Render("[" + CardCount(o.HandSize) + "]")
 }
 
 func CardCount(n int) string {
