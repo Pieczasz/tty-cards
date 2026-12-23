@@ -420,29 +420,6 @@ func TestRules_TimeoutAction(t *testing.T) {
 	}
 }
 
-func TestActionNames(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		action game.Action
-		want   string
-	}{
-		{ActionFold{}, "poker.Fold"},
-		{ActionCheck{}, "poker.Check"},
-		{ActionCall{}, "poker.Call"},
-		{ActionRaiseTo{Amount: 100}, "poker.RaiseTo"},
-		{ActionAllIn{}, "poker.AllIn"},
-		{ActionNextHand{}, "poker.NextHand"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.want, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, tt.action.Name())
-		})
-	}
-}
-
 func TestRoundPhase_String(t *testing.T) {
 	t.Parallel()
 

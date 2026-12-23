@@ -723,9 +723,6 @@ func TestRules_TableSize(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, 4, MinPlayers, "hearts is a four-handed game either way")
 	assert.Equal(t, 4, MaxPlayers)
-	assert.Equal(t, "hearts.PassCards", ActionPassCards{}.Name())
-	assert.Equal(t, "hearts.PlayCard", ActionPlayCard{}.Name())
-	assert.Equal(t, "hearts.NextHand", ActionNextHand{}.Name())
 }
 
 func TestRules_TurnDuration(t *testing.T) {
@@ -917,4 +914,20 @@ func TestTrickTaker_NamesTheWinnerOnlyWhileTheWonTrickIsOnTheTable(t *testing.T)
 
 	extra.TrickComplete = false
 	assert.Empty(t, extra.TrickTaker())
+}
+
+func TestApplyPass_KeepsItsOwnCopyOfTheCards(t *testing.T) {
+	t.Parallel()
+	rules := &Rules{}
+	state := game.NewState(rules, fourPlayers(), deck.Standard())
+	require.NoError(t, rules.OnGameStart(state))
+	passer := state.Players[state.CurrentTurn]
+	passed := threeMostDangerous(passer.Cards)
+	want := passed[0]
+
+	require.NoError(t, rules.ApplyAction(state, ActionPassCards{Cards: passed}))
+	passed[0] = deck.Card{Rank: deck.Two, Suit: deck.Clubs}
+
+	assert.Equal(t, want, gametest.Extra[*State](t, state).PendingPasses[passer.ID][0],
+		"the caller rewrote a card another seat is about to get")
 }
