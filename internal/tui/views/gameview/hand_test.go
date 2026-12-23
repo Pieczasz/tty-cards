@@ -258,7 +258,7 @@ func BenchmarkRenderBands(b *testing.B) {
 func TestRenderPiles_ShowsTheStockBesideTheDiscard(t *testing.T) {
 	t.Parallel()
 	th := styles.NewTheme(true)
-	discard := components.RenderCard(th, deck.Card{Rank: deck.Four, Suit: deck.Diamonds}, false)
+	discard := components.RenderCard(th, deck.Card{Rank: deck.Four, Suit: deck.Diamonds})
 
 	full := RenderPiles(th, 31, discard)
 	assert.Contains(t, tuitest.StripANSI(full), "stock 31")
