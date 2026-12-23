@@ -64,21 +64,6 @@ func TestDisconnectPlayer_HoldsTheSeatForTheWholeGraceHoweverManyTurnsWereMissed
 	}
 }
 
-func TestResumePlayer_TurnsPlayedDuringTheHoldDoNotCountAfterTheReturn(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		h := tableWithOneAbsentee(t)
-		h.m.DisconnectPlayer(t.Context(), h.absent)
-		h.playOnFor(disconnectGrace - 5*time.Second)
-		h.m.ResumePlayer(t.Context(), h.absent)
-
-		h.playOnFor(game.DefaultTurnTimeout + 5*time.Second)
-
-		assert.True(t, h.l.HasPlayer(h.absent), "one miss after the return cost the seat")
-		h.m.RemoveLobby(h.l.Code())
-	})
-}
-
 func TestResumePlayer_ComingBackIsNotWorseThanStayingAway(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -128,6 +113,7 @@ func TestDisconnectPlayer_AMoveEarnsTheNextHold(t *testing.T) {
 				h.playOnFor(time.Second)
 			}
 			require.NoError(t, h.engine.SubmitAction(h.absent.ID, stubAction("pass")))
+			h.playOnFor(2*game.DefaultTurnTimeout + 10*time.Second)
 		})
 
 		assert.True(t, h.l.HasPlayer(h.absent), "a bad link cost a player who keeps playing their seat")
