@@ -10,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"pgregory.net/rapid"
 )
 
 func createTestState() *game.State {
@@ -78,13 +77,6 @@ func TestRules_ValidateAction_PlayCard(t *testing.T) {
 		state := createTestState()
 		err := rules.ValidateAction(state, ActionPlayCard{Card: deck.Card{Rank: deck.Five, Suit: ColorBlue}})
 		require.ErrorContains(t, err, "card doesn't match")
-	})
-
-	t.Run("card not in hand", func(t *testing.T) {
-		t.Parallel()
-		state := createTestState()
-		err := rules.ValidateAction(state, ActionPlayCard{Card: deck.Card{Rank: deck.Nine, Suit: ColorRed}})
-		require.ErrorContains(t, err, "you don't have that card")
 	})
 }
 
@@ -316,42 +308,6 @@ func TestRules_ApplyAction_WildDrawFour(t *testing.T) {
 	assert.Equal(t, 2, *state.OverrideNextTurn)
 }
 
-func TestRules_DrawCard_Reshuffle(t *testing.T) {
-	t.Parallel()
-	rules := &Rules{}
-
-	t.Run("empty deck reshuffles and conserves", func(t *testing.T) {
-		t.Parallel()
-		state := createTestState()
-		state.Deck = deck.New([]deck.Card{})
-		state.Discard = deck.New([]deck.Card{
-			{Rank: deck.Three, Suit: ColorRed},
-			{Rank: deck.Four, Suit: ColorBlue},
-			{Rank: deck.Five, Suit: ColorGreen},
-			{Rank: deck.Six, Suit: ColorYellow},
-		})
-		handBefore := len(state.Players[0].Cards)
-		totalBefore := gametest.CardsInPlay(state)
-
-		rules.ApplyAction(state, ActionDrawCard{})
-
-		assert.Len(t, state.Players[0].Cards, handBefore+1)
-		assert.Equal(t, 1, state.Discard.Size())
-		assert.Equal(t, totalBefore, gametest.CardsInPlay(state))
-	})
-
-	t.Run("exhausted board is a pass", func(t *testing.T) {
-		t.Parallel()
-		state := createTestState()
-		extra := gametest.Extra[*State](t, state)
-		state.Deck = deck.New(nil)
-		state.Discard = deck.New([]deck.Card{{Rank: deck.Three, Suit: ColorRed}})
-
-		rules.ApplyAction(state, ActionDrawCard{})
-		assert.Equal(t, 1, extra.Passes)
-	})
-}
-
 func TestRules_OnGameStart_NeverOpensOnAWild(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -376,22 +332,6 @@ func TestRules_OnGameStart_NeverOpensOnAWild(t *testing.T) {
 		"the skipped wilds go back into the stock")
 }
 
-func TestRules_DrawCard_SuccessfulDrawClearsThePassCount(t *testing.T) {
-	t.Parallel()
-	rules := &Rules{}
-	state := suite.Table(t, 3, 3)
-	extra := gametest.Extra[*State](t, state)
-	extra.Passes = 1
-	stockBefore := state.Deck.Size()
-
-	rules.ApplyAction(state, ActionDrawCard{})
-
-	assert.Zero(t, extra.Passes, "a card was drawn, so the hand is not stalled")
-	assert.Len(t, state.Players[0].Cards, 4)
-	assert.Equal(t, stockBefore-1, state.Deck.Size())
-	assert.False(t, rules.CheckWinCondition(state))
-}
-
 func TestRules_Init(t *testing.T) {
 	t.Parallel()
 	rules := &Rules{}
@@ -406,73 +346,6 @@ func TestRules_Init(t *testing.T) {
 		assert.Len(t, state.Players[1].Cards, 7)
 		assert.Equal(t, 108, gametest.CardsInPlay(state))
 	})
-
-	t.Run("opening wild redrawn", func(t *testing.T) {
-		t.Parallel()
-		players := []*game.Player{{ID: "a"}, {ID: "b"}}
-		stock := []deck.Card{
-			{Rank: deck.Five, Suit: ColorGreen},
-			{Rank: deck.Two, Suit: ColorRed},
-			{Rank: Wild, Suit: ColorWild},
-		}
-		state := game.NewState(rules, players, stock)
-		topOfStock, _ := state.Deck.Peek()
-		require.True(t, IsWild(topOfStock))
-		require.NoError(t, openTable(state))
-
-		extra := gametest.Extra[*State](t, state)
-		top, ok := state.Discard.Peek()
-		require.True(t, ok)
-		assert.False(t, IsWild(top))
-		assert.Equal(t, top.Suit, extra.CurrentColor)
-		assert.Equal(t, int8(1), extra.Direction)
-	})
-}
-
-func TestSmoke_FullHandConservesTheDeck(t *testing.T) {
-	t.Parallel()
-	rules := &Rules{}
-	players := []*game.Player{{ID: "a"}, {ID: "b"}, {ID: "c"}}
-	engine := game.NewEngine(rules, players)
-	require.NoError(t, engine.Start())
-	t.Cleanup(engine.Close)
-
-	countCards := func() int {
-		var total int
-		engine.WithState(func(s *game.State) { total = gametest.CardsInPlay(s) })
-		return total
-	}
-	const wantCards = 108
-	require.Equal(t, wantCards, countCards())
-
-	for step := range 400 {
-		if engine.IsFinished() {
-			break
-		}
-		id := engine.CurrentPlayerID()
-		var choice *deck.Card
-		engine.WithState(func(s *game.State) {
-			hand := s.Players[s.CurrentTurn].Cards
-			for _, card := range hand {
-				act := ActionPlayCard{Card: card, ChosenSuit: ColorRed}
-				if rules.ValidateAction(s, act) == nil {
-					c := card
-					choice = &c
-					return
-				}
-			}
-		})
-
-		var err error
-		if choice != nil {
-			err = engine.SubmitAction(id, ActionPlayCard{Card: *choice, ChosenSuit: ColorRed})
-		} else {
-			err = engine.SubmitAction(id, ActionDrawCard{})
-		}
-		require.NoError(t, err, "step %d by %s", step, id)
-		require.Equal(t, wantCards, countCards(), "cards changed at step %d", step)
-	}
-	assert.Equal(t, wantCards, countCards())
 }
 
 func TestRules_AfterPlayerRemoved_HonorsDirection(t *testing.T) {
@@ -514,69 +387,6 @@ func TestRules_AfterPlayerRemoved_HonorsDirection(t *testing.T) {
 			assert.Equal(t, tt.wantTurn, engine.CurrentPlayerID())
 		})
 	}
-}
-
-func TestRules_CardConservation(t *testing.T) {
-	t.Parallel()
-	rules := &Rules{}
-
-	rapid.Check(t, func(rt *rapid.T) {
-		players := []*game.Player{{ID: "p1"}, {ID: "p2"}, {ID: "p3"}}
-		engine := game.NewEngine(rules, players)
-		require.NoError(rt, engine.Start())
-		defer engine.Close()
-
-		total := func() int {
-			var n int
-			engine.WithState(func(s *game.State) {
-				n = gametest.CardsInPlay(s)
-				for _, p := range s.LeftPlayers {
-					n += len(p.Cards)
-				}
-			})
-			return n
-		}
-		const wantCards = 108
-		require.Equal(rt, wantCards, total())
-
-		leaveAt := rapid.IntRange(1, 40).Draw(rt, "leaveAt")
-		for step := range 60 {
-			if engine.IsFinished() {
-				break
-			}
-			if step == leaveAt {
-				engine.RemovePlayer(engine.CurrentPlayerID())
-				require.Equal(rt, wantCards, total(), "a leave at step %d lost cards", step)
-				continue
-			}
-
-			id := engine.CurrentPlayerID()
-			color := rapid.SampledFrom([]deck.Suit{ColorRed, ColorYellow, ColorGreen, ColorBlue}).
-				Draw(rt, "color")
-			var playable []deck.Card
-			engine.WithState(func(s *game.State) {
-				for _, card := range s.Players[s.CurrentTurn].Cards {
-					if rules.ValidateAction(s, ActionPlayCard{Card: card, ChosenSuit: color}) == nil {
-						playable = append(playable, card)
-					}
-				}
-			})
-
-			var err error
-			if len(playable) > 0 {
-				pick := rapid.SampledFrom(playable).Draw(rt, "card")
-				err = engine.SubmitAction(id, ActionPlayCard{Card: pick, ChosenSuit: color})
-			} else {
-				err = engine.SubmitAction(id, ActionDrawCard{})
-			}
-			require.NoError(rt, err, "step %d", step)
-
-			require.Equal(rt, wantCards, total(), "cards changed at step %d", step)
-			engine.WithState(func(s *game.State) {
-				require.GreaterOrEqual(rt, s.Discard.Size(), 1, "the card in play never leaves the pile")
-			})
-		}
-	})
 }
 
 func TestRules_TableSize(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"pgregory.net/rapid"
 )
 
 type ShedRules interface {
@@ -87,6 +88,10 @@ func RunShed(t *testing.T, s Shed) {
 		{"an empty table is not a deadlock", emptyTableIsNotADeadlock},
 		{"a draw needs no discard", drawNeedsNoDiscard},
 		{"the timeout move draws", timeoutDraws},
+		{"a card has to be in the hand", cardHasToBeHeld},
+		{"a draw takes one card and clears the passes", drawTakesOneCard},
+		{"a draw from an exhausted board is a pass", exhaustedDrawIsAPass},
+		{"no card is lost or made", cardsAreConserved},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -207,4 +212,77 @@ func timeoutDraws(t *testing.T, s Shed) {
 	state := s.Table(t, 3, 3)
 	assert.Equal(t, s.Draw, s.Rules.TimeoutAction(state))
 	assert.NoError(t, s.Rules.ValidateAction(state, s.Rules.TimeoutAction(state)))
+}
+
+func cardHasToBeHeld(t *testing.T, s Shed) {
+	state := s.Table(t, 0, 3)
+	top, _ := state.Discard.Peek()
+
+	require.ErrorContains(t, s.Rules.ValidateAction(state, s.Play(top, deck.NoSuit)), "you don't have that card")
+}
+
+func drawTakesOneCard(t *testing.T, s Shed) {
+	state := s.Table(t, 3, 3)
+	counter, stockBefore := s.ShedState(state.Extra), state.Deck.Size()
+	counter.Passes = 1
+
+	require.NoError(t, s.Rules.ApplyAction(state, s.Draw))
+
+	assert.Zero(t, counter.Passes, "a card was drawn, so the hand is not stalled")
+	assert.Len(t, state.Players[0].Cards, 4)
+	assert.Equal(t, stockBefore-1, state.Deck.Size())
+	if next := state.OverrideNextTurn; next != nil {
+		assert.Equal(t, 1, *next, "a draw passes the turn to the next seat, not past it")
+	}
+}
+
+func exhaustedDrawIsAPass(t *testing.T, s Shed) {
+	state := s.Table(t, 3, 3)
+	state.Deck = deck.New(nil)
+
+	for range state.Players {
+		assert.False(t, s.Rules.CheckWinCondition(state))
+		require.NoError(t, s.Rules.ValidateAction(state, s.Draw))
+		require.NoError(t, s.Rules.ApplyAction(state, s.Draw))
+	}
+
+	assert.True(t, s.Rules.CheckWinCondition(state), "a deadlocked board must end the hand")
+}
+
+func cardsAreConserved(t *testing.T, s Shed) {
+	const steps, latestLeave = 300, 40
+	rapid.Check(t, func(rt *rapid.T) {
+		engine := game.NewEngine(s.Rules, []*game.Player{{ID: "p1"}, {ID: "p2"}, {ID: "p3"}})
+		require.NoError(rt, engine.Start())
+		defer engine.Close()
+
+		leaveAt := rapid.IntRange(1, latestLeave).Draw(rt, "leaveAt")
+		for step := 0; step < steps && !engine.IsFinished(); step++ {
+			if id := engine.CurrentPlayerID(); step == leaveAt {
+				engine.RemovePlayer(id)
+			} else {
+				require.NoError(rt, engine.SubmitAction(id, s.playOrDraw(rt, engine)), "step %d", step)
+			}
+			engine.WithState(func(state *game.State) {
+				require.Equal(rt, len(s.Deck()), CardsInPlay(state), "cards changed at step %d", step)
+				require.False(rt, state.Discard.IsEmpty(), "the card in play never leaves the pile")
+			})
+		}
+	})
+}
+
+func (s Shed) playOrDraw(t *rapid.T, engine *game.Engine) game.Action {
+	suit := rapid.SampledFrom([]deck.Suit{deck.Spades, deck.Hearts, deck.Diamonds, deck.Clubs}).Draw(t, "suit")
+	var plays []game.Action
+	engine.WithState(func(state *game.State) {
+		for _, card := range state.Players[state.CurrentTurn].Cards {
+			if play := s.Play(card, suit); s.Rules.ValidateAction(state, play) == nil {
+				plays = append(plays, play)
+			}
+		}
+	})
+	if len(plays) == 0 {
+		return s.Draw
+	}
+	return rapid.SampledFrom(plays).Draw(t, "play")
 }
