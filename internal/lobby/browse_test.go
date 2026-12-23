@@ -253,3 +253,15 @@ func TestPublicLobbies_StaleScanDoesNotReplaceANewerOne(t *testing.T) {
 	require.Equal(t, []*Lobby{fresh}, m.browse.lobbies,
 		"an older scan must not replace the list a newer scan already published")
 }
+
+func TestSetPrivate_OpeningATableListsItAtOnce(t *testing.T) {
+	t.Parallel()
+	m, l := newTestLobby(t, 2)
+	leader := l.Snapshot().Leader.Player
+	require.NoError(t, l.SetPrivate(leader, true))
+	require.Empty(t, m.BrowseLobbies(nil, BrowseFilter{}), "fills the browse cache")
+
+	require.NoError(t, l.SetPrivate(leader, false))
+
+	assert.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1, "a table just made public waited out the cache")
+}

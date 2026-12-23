@@ -78,3 +78,71 @@ func TestResumePlayer_TurnsMissedAfterTheReturnCountAgain(t *testing.T) {
 		h.m.RemoveLobby(h.l.Code())
 	})
 }
+
+func TestDisconnectPlayer_AMatchEndingElsewhereLeavesTheHoldAlone(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m, playing, _, dropped := startedGame(t)
+		host, opponent := mockPlayer("p3", testutil.UID(3)), mockPlayer("p4", testutil.UID(4))
+		finishing, err := m.CreateLobby(host, WithMaxPlayers(2), WithCardGame("mock"))
+		require.NoError(t, err)
+		require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), finishing.Code(), opponent)))
+		require.NoError(t, m.ToggleReady(host))
+		require.NoError(t, m.ToggleReady(opponent))
+		m.DisconnectPlayer(t.Context(), dropped)
+
+		endHand(finishing.ActiveGame(), stubWin)
+		synctest.Wait()
+
+		require.Nil(t, finishing.ActiveGame(), "the other table is over")
+		assert.True(t, playing.HasPlayer(dropped), "a match ending elsewhere forfeited a player inside their grace")
+		assert.True(t, pendingGrace(m, dropped.ID))
+	})
+}
+
+func TestDisconnectPlayer_APanicWhenTheGraceRunsOutDoesNotEndTheProcess(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m, table, _, guest := startedGame(t)
+		m.DisconnectPlayer(t.Context(), guest)
+		seatAt := func(l *Lobby) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			m.playerLobby[guest.ID] = l
+		}
+		seatAt(&Lobby{leader: guest})
+
+		time.Sleep(disconnectGrace)
+		synctest.Wait()
+
+		seatAt(table)
+	})
+}
+
+func TestSubscriptions_EndWithTheSeat(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a kicked guest", func(t *testing.T) {
+		t.Parallel()
+		m, l := newTestLobby(t, 2)
+		guest := mockPlayer("p2", testutil.UID(2))
+		require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), guest)))
+		_, err := l.Subscribe(guest.ID)
+		require.NoError(t, err)
+
+		require.NoError(t, m.Kick(l.Snapshot().Leader.Player, guest))
+
+		assert.Zero(t, l.broadcaster.Len(), "the kicked guest still holds one of the table's feeds")
+	})
+
+	t.Run("a dropped player whose seat is held", func(t *testing.T) {
+		t.Parallel()
+		m, l, _, guest := startedGame(t)
+		_, err := l.Subscribe(guest.ID)
+		require.NoError(t, err)
+
+		m.DisconnectPlayer(t.Context(), guest)
+
+		assert.Zero(t, l.broadcaster.Len(), "a session that is gone still holds one of the table's feeds")
+	})
+}
