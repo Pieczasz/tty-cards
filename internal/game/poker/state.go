@@ -35,8 +35,6 @@ func (s *Seat) resetForHand() {
 
 type State struct {
 	DealerIndex int
-	SBIndex     int
-	BBIndex     int
 
 	Pool       uint
 	CurrentBet uint
