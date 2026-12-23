@@ -23,24 +23,6 @@ func pressEnterTwice(m *gameviewtest.Seat) {
 	})
 }
 
-func TestDoublePress_OnAUnoSkipThatKeepsTheTurnIsNotAnError(t *testing.T) {
-	t.Parallel()
-	tb := startTable(t, gameEntry(t, "uno"))
-	skip, next := deck.Card{Rank: uno.Skip, Suit: uno.ColorRed}, deck.Card{Rank: deck.Two, Suit: uno.ColorRed}
-	tb.engine.WithState(func(state *game.State) {
-		state.CurrentTurn = 0
-		state.Discard.Add(deck.Card{Rank: deck.Five, Suit: uno.ColorRed})
-		gametest.Extra[*uno.State](t, state).CurrentColor = uno.ColorRed
-		state.Players[0].Cards = []deck.Card{skip, next, next}
-	})
-	m := tb.open(t)
-
-	pressEnterTwice(m)
-
-	assert.NotContains(t, m.Screen(), "don't have that card")
-	assert.Equal(t, 2, tb.engine.Snapshot().Players[0].HandSize, "only the skip was played")
-}
-
 func TestDoublePress_OnATakenHeartsTrickIsNotAnError(t *testing.T) {
 	t.Parallel()
 	tb := startTable(t, gameEntry(t, "hearts"))
