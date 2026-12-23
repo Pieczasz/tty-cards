@@ -43,8 +43,10 @@ func (m *model) View() tea.View {
 	minimalSeat := gameview.IsCompact(m.Global.Width, m.Global.Height)
 	top := gameview.RenderOpponentTop(m.Global.Palette(), m.Base, m.Global.Width, minimalSeat)
 
-	return tea.NewView(gameview.RenderBands(m.Global,
-		top, m.renderPlayerSection(), m.keyHints(), m.renderMiddleLayer))
+	rows, _ := m.handLayout()
+	hero := m.RenderHero(components.FrenchPack, nil, rows)
+
+	return tea.NewView(gameview.RenderBands(m.Global, top, hero, m.keyHints(), m.renderMiddleLayer))
 }
 
 func (m *model) showsScoreboard() bool {
@@ -100,15 +102,6 @@ func (m *model) renderDeadwood() string {
 		hand, when = deck.RemoveOne(hand, discard), " after this discard"
 	}
 	return m.Global.Palette().Dim.Render(fmt.Sprintf("deadwood %d%s", logic.Deadwood(hand), when))
-}
-
-func (m *model) renderPlayerSection() string {
-	statusView := gameview.RenderStatus(m.Global.Palette(), m.Base.CurrentPlayerName, m.Base.MyTurn, m.Base.TurnRemaining)
-	rows, _ := m.handLayout()
-	hand := gameview.Hand{Cards: m.Base.Hand, Cursor: m.Selected}
-	handView := gameview.RenderHand(m.Global.Palette(), hand, gameview.HandWidth(m.Global.Width), rows)
-
-	return gameview.RenderHeroBand(m.Global.Palette(), m.ActionErr, statusView, handView)
 }
 
 func (m *model) renderScoreboard() string {
