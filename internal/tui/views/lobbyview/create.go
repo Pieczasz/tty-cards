@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
@@ -149,21 +150,29 @@ const (
 	noRowCursor = "  "
 )
 
-func renderOption(t *styles.Theme, selected bool, label, value string) string {
-	cursor := noRowCursor
+func renderOption(t *styles.Theme, selected bool, label, value string, otherValues ...string) string {
+	cursor, room := noRowCursor, roomForWidest(value, otherValues)
 	if selected {
 		cursor = rowCursor
 		label = t.PlayerItemSelected.Render(label)
 		value = t.PlayerItemSelected.Render(value)
 	}
-	return fmt.Sprintf("%s%s: < %s >", cursor, label, value)
+	return fmt.Sprintf("%s%s: < %s >%s", cursor, label, value, room)
+}
+
+func roomForWidest(value string, others []string) string {
+	widest := styles.Width(value)
+	for _, other := range others {
+		widest = max(widest, styles.Width(other))
+	}
+	return strings.Repeat(" ", widest-styles.Width(value))
 }
 
 func visibilityLabel(private bool) string {
 	if private {
 		return "Private"
 	}
-	return "Public "
+	return "Public"
 }
 
 func modeLabel(ranked bool) string {
@@ -198,9 +207,9 @@ func (m *createModel) renderForm() string {
 	t := m.global.Palette()
 	on := func(row int) bool { return m.cursor == row }
 	return styles.JoinVertical(lg.Left,
-		renderOption(t, on(createCursorGame), "Game", m.gameName()),
+		renderOption(t, on(createCursorGame), "Game", m.gameName(), m.gameNames()...),
 		renderOption(t, on(createCursorPlayers), "Max Players", strconv.Itoa(m.maxPlayers)),
-		renderOption(t, on(createCursorVisibility), "Visibility", visibilityLabel(m.isPrivate)),
+		renderOption(t, on(createCursorVisibility), "Visibility", visibilityLabel(m.isPrivate), visibilityLabel(!m.isPrivate)),
 		renderOption(t, on(createCursorMode), "Mode", modeLabel(m.isRanked)),
 		"",
 		m.renderSubmit(),
@@ -212,6 +221,14 @@ func (m *createModel) gameName() string {
 		return name
 	}
 	return "none available"
+}
+
+func (m *createModel) gameNames() []string {
+	names := make([]string, len(m.gameOptions))
+	for i, option := range m.gameOptions {
+		names[i] = option.Name
+	}
+	return names
 }
 
 func (m *createModel) renderSubmit() string {

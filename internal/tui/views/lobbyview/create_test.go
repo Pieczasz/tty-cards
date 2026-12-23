@@ -2,6 +2,7 @@ package lobbyview
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -380,10 +381,34 @@ func TestCreateView_TheFooterNamesTheArrows(t *testing.T) {
 		"enter is offered only where it creates")
 }
 
-func TestSettingLabels_KeepOneWidth(t *testing.T) {
+func TestSettingLabels(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, "Ranked", modeLabel(true))
-	assert.Len(t, visibilityLabel(false), len(visibilityLabel(true)))
+	assert.Equal(t, "Private", visibilityLabel(true))
+	assert.Equal(t, "Public", visibilityLabel(false), "no gap before the arrow")
 	assert.Len(t, modeLabel(false), len(modeLabel(true)))
+}
+
+func TestCreate_ChangingAChoiceMovesNothing(t *testing.T) {
+	t.Parallel()
+	for _, row := range []int{createCursorGame, createCursorPlayers, createCursorVisibility, createCursorMode} {
+		m := newCreateModel(t)
+		m.cursor = row
+		before := columnOf(t, m, "Visibility")
+
+		m.Update(tuitest.Key("l"))
+		assert.Equal(t, before, columnOf(t, m, "Visibility"), "row %d", row)
+	}
+}
+
+func columnOf(t *testing.T, m tea.Model, label string) int {
+	t.Helper()
+	for line := range strings.Lines(tuitest.StripANSI(m.View().Content)) {
+		if column := strings.Index(line, label); column >= 0 {
+			return column
+		}
+	}
+	require.Failf(t, "not on the screen", "%q", label)
+	return 0
 }

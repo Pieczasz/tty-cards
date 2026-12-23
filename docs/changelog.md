@@ -473,6 +473,8 @@ unnoticed for so long.
   colour is never the only sign.
 - Choosing three cards to pass in Hearts no longer pushes the hand off the edge, and
   cards you had chosen are let go if the clock passes for you.
+- Changing the game or the visibility no longer moves the lobby form sideways, and "Public"
+  has no gap before its arrow.
 - A pasted lobby code is trimmed, upper-cased and replaces what was typed, and a refused
   join clears on the next key.
 - A second enter before the table answers is no longer shown as a refused move.
