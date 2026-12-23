@@ -46,15 +46,9 @@ func (m *model) closeRaisePrompt(key string) bool {
 
 func (m *model) handleTableKey(key string) {
 	switch key {
-	case "f":
-		if m.canFold() {
-			m.submit(logic.ActionFold{})
-		}
-	case "c":
-		if m.canCheck() {
-			m.submit(logic.ActionCheck{})
-		} else if m.canCall() {
-			m.submitOrAsk(logic.ActionCall{}, m.wholeStack(m.currentBet))
+	case "f", "c":
+		if !m.raising {
+			m.answerTheBet(key)
 		}
 	case "a":
 		m.askBeforeGoingAllIn()
@@ -68,6 +62,17 @@ func (m *model) handleTableKey(key string) {
 		m.stepRaise(+1)
 	case "enter":
 		m.confirm()
+	}
+}
+
+func (m *model) answerTheBet(key string) {
+	switch {
+	case key == "f" && m.canFold():
+		m.submit(logic.ActionFold{})
+	case key == "c" && m.canCheck():
+		m.submit(logic.ActionCheck{})
+	case key == "c" && m.canCall():
+		m.submitOrAsk(logic.ActionCall{}, m.wholeStack(m.currentBet))
 	}
 }
 
