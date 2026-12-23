@@ -11,17 +11,16 @@ type rect struct {
 }
 
 const (
-	boxBorder    = 1
-	boxPadX      = 2
-	boxPadY      = 1
-	maxBoxHeight = 40
-	footerRows   = 2
-	maxBanner    = 6
-	minColumn    = 3
-	maxColumn    = 10
-	trophyRows   = 9
-	trophyCols   = 11
-	labelRows    = 2
+	boxBorder  = 1
+	boxPadX    = 2
+	boxPadY    = 1
+	footerRows = 2
+	maxBanner  = 6
+	minColumn  = 3
+	maxColumn  = 10
+	trophyRows = 9
+	trophyCols = 11
+	labelRows  = 2
 )
 
 type scene struct {
@@ -49,7 +48,7 @@ type plan struct {
 
 func frameBox(w, h int) rect {
 	bw := styles.InnerWidth(w) + 2*(boxBorder+boxPadX)
-	bh := max(min(h-2, maxBoxHeight), 0)
+	_, bh := styles.BoxSize(w, h)
 	return rect{x: max(w-bw, 0) / 2, y: max(h-bh, 0) / 2, w: bw, h: bh}
 }
 
