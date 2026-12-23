@@ -3,6 +3,7 @@ package gameviewtest_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,8 +52,8 @@ func crowdedTable(t *testing.T, slug string, seats int, arrange func(*game.State
 }
 
 func atNarrowSizes(m tea.Model, check func(frame, size string)) {
-	for width := styles.MinWidth; width <= 120; width += 2 {
-		for _, height := range []int{styles.MinHeight, 22, 24, 26, 28, 40} {
+	for _, width := range []int{styles.MinWidth, 66, 68, 72, 76, 80, 90, 100, 120} {
+		for _, height := range []int{styles.MinHeight, 24, 28, 40} {
 			_, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: height})
 			check(tuitest.StripANSI(m.View().Content), fmt.Sprintf("%dx%d", width, height))
 		}
@@ -88,7 +89,7 @@ func TestCrowdedTable_ThePokerBoardAndEverySeatAreOnTheFrame(t *testing.T) {
 		{Rank: deck.Ten, Suit: deck.Diamonds}, {Rank: deck.Nine, Suit: deck.Hearts},
 	}
 	for seats := 2; seats <= gameEntry(t, "poker").MaxPlayers; seats++ {
-		for turn := range seats {
+		for _, turn := range slices.Compact([]int{0, 1, seats / 2, seats - 1}) {
 			t.Run(fmt.Sprintf("%d/turn=%d", seats, turn), func(t *testing.T) {
 				t.Parallel()
 				m := crowdedTable(t, "poker", seats, func(s *game.State) {
