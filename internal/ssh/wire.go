@@ -31,6 +31,13 @@ func (c *throttledConn) Read(p []byte) (int, error) {
 	return n, err //nolint:wrapcheck // x/crypto needs io.EOF as itself
 }
 
+// A peer that stops reading its socket holds up every writer, also the replies and window updates stallWriter never sees.
+func (c *throttledConn) Write(p []byte) (int, error) {
+	stalled := time.AfterFunc(writeStall, func() { _ = c.Close() })
+	defer stalled.Stop()
+	return c.Conn.Write(p) //nolint:wrapcheck // a pass-through
+}
+
 // Without the library's finite-field and P-384/P-521 exchanges: a client may ask for a new one at any time, at up to 10ms of CPU each.
 func cheapKeyExchanges(ssh.Context) *gossh.ServerConfig {
 	return &gossh.ServerConfig{KeyExchanges: []string{

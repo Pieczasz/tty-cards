@@ -70,6 +70,22 @@ func TestCloseSessionless_SlowsAConnectionThatFloods(t *testing.T) {
 	}
 }
 
+func TestThrottledConn_ClosesAConnectionWhosePeerStopsReading(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		server, peer := net.Pipe()
+		conn := throttleReads(server)
+		began := time.Now()
+
+		_, err := conn.Write([]byte("a reply nobody reads"))
+
+		require.ErrorIs(t, err, io.ErrClosedPipe)
+		assert.Equal(t, writeStall, time.Since(began))
+		_, err = peer.Read(make([]byte, 1))
+		assert.ErrorIs(t, err, io.EOF)
+	})
+}
+
 func TestThrottledConn_NoReadSleepsLongPastAClose(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
