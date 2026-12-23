@@ -478,13 +478,6 @@ func TestView_NoCountdownBetweenHands(t *testing.T) {
 	}
 }
 
-func TestInit_ArmsBothTheFeedAndTheClock(t *testing.T) {
-	t.Parallel()
-	_, m := startedTable(t)
-
-	assert.NotNil(t, m.Init())
-}
-
 func TestRenderHandOver_AChoppedPotNamesBothWinners(t *testing.T) {
 	t.Parallel()
 	engine, m := startedTable(t)

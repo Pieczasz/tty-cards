@@ -94,6 +94,13 @@ func TestSession_Listen_UnsubscribeBeforeRunDoesNotBlock(t *testing.T) {
 	assert.NotNil(t, cmd())
 }
 
+func TestSession_InitArmsBothTheFeedAndTheClock(t *testing.T) {
+	t.Parallel()
+
+	var s Session
+	assert.Len(t, s.Init()(), 2)
+}
+
 func TestSession_IdleRemoved_OnlyForThisPlayersSeat(t *testing.T) {
 	t.Parallel()
 
