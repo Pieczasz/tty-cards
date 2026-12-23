@@ -7,10 +7,9 @@ interface Card {
 interface Props {
   cards: Card[];
   flavour?: "eights" | "poker" | "uno" | "hearts" | "gin";
-  class?: string;
 }
 
-const { cards, flavour, class: className } = Astro.props;
+const { cards, flavour } = Astro.props;
 const SUIT_NAMES = {
   "♠": "spades",
   "♥": "hearts",
@@ -35,7 +34,7 @@ const fanWidth = `${CARD_W + (cards.length - 1) * (CARD_W - OVERLAP)}ch`;
 ---
 
 <div
-  class:list={["fan flex shrink-0 items-start py-[0.5ch]", className]}
+  class="fan flex shrink-0 items-start py-[0.5ch]"
   style={`width:${fanWidth}`}
   data-deal
   data-flavour={flavour}
