@@ -24,7 +24,7 @@ func padHorizontal(width int, pos lg.Position, s string) string {
 			sb.WriteByte('\n')
 		}
 		short := width - b.widths[i]
-		left := leftPadding(short, pos)
+		left := paddingBefore(short, pos)
 		sb.WriteString(spaces(left))
 		sb.WriteString(line)
 		sb.WriteString(spaces(short - left))
@@ -32,12 +32,12 @@ func padHorizontal(width int, pos lg.Position, s string) string {
 	return sb.String()
 }
 
-// Left and Right are lipgloss's own special cases, opposite to what the centre formula gives them.
-func leftPadding(total int, pos lg.Position) int {
+// The two ends are lipgloss's own special cases, opposite to what the centre formula gives them.
+func paddingBefore(total int, pos lg.Position) int {
 	switch pos {
-	case lg.Left:
+	case lg.Left: // and lg.Top
 		return 0
-	case lg.Right:
+	case lg.Right: // and lg.Bottom
 		return total
 	default:
 		return total - int(math.Round(float64(total)*float64(pos)))
@@ -59,43 +59,23 @@ func spaces(n int) string {
 }
 
 func padVertical(height int, pos lg.Position, s string) string {
-	contentHeight := strings.Count(s, "\n") + 1
-	gap := height - contentHeight
+	gap := height - strings.Count(s, "\n") - 1
 	if gap <= 0 {
 		return s
 	}
-
-	width := Width(s)
-	empty := spaces(width)
+	empty := spaces(Width(s))
+	above := paddingBefore(gap, pos)
 
 	var b strings.Builder
-	b.Grow(len(s) + gap*(width+1))
-
-	switch pos {
-	case lg.Top:
-		b.WriteString(s)
-		for range gap {
-			b.WriteByte('\n')
-			b.WriteString(empty)
-		}
-	case lg.Bottom:
-		for range gap {
-			b.WriteString(empty)
-			b.WriteByte('\n')
-		}
-		b.WriteString(s)
-	default:
-		split := int(math.Round(float64(gap) * float64(pos)))
-		top := gap - split
-		for range top {
-			b.WriteString(empty)
-			b.WriteByte('\n')
-		}
-		b.WriteString(s)
-		for range gap - top {
-			b.WriteByte('\n')
-			b.WriteString(empty)
-		}
+	b.Grow(len(s) + gap*(len(empty)+1))
+	for range above {
+		b.WriteString(empty)
+		b.WriteByte('\n')
+	}
+	b.WriteString(s)
+	for range gap - above {
+		b.WriteByte('\n')
+		b.WriteString(empty)
 	}
 	return b.String()
 }
