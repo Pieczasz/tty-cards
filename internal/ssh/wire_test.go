@@ -485,6 +485,23 @@ func TestNewServer_PacesTheInputOfASession(t *testing.T) {
 	assert.IsType(t, &pacedReader{}, running.input.r)
 }
 
+// goleak finds what a session left behind once the package's tests are over.
+func TestNewServer_KeysTypedAtTheHangUpAreLetGo(t *testing.T) {
+	t.Parallel()
+	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(114), Username: "typist"})
+	for range 5 {
+		client := dialInProcess(t, addr, "typist")
+		s := newSession(t, client)
+		in, err := s.StdinPipe()
+		require.NoError(t, err)
+		require.NoError(t, s.RequestPty("xterm", 40, 80, gossh.TerminalModes{}))
+		require.NoError(t, s.Shell())
+		_, err = in.Write([]byte(strings.Repeat("j", 200)))
+		require.NoError(t, err)
+		require.NoError(t, client.Close())
+	}
+}
+
 func loggedFor(logs *logSink, message, clientVersion string) bool {
 	for _, r := range logs.snapshot() {
 		found := false
