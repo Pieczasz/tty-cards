@@ -67,7 +67,7 @@ func (c *turnClock) hold(playerID string) {
 	}
 }
 
-func (c *turnClock) release(playerID string) {
+func (c *turnClock) endHold(playerID string) {
 	if !c.held[playerID] {
 		return
 	}

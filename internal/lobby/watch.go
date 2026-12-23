@@ -80,7 +80,7 @@ func (m *Manager) releaseFinishedGame(l *Lobby) {
 		return
 	}
 	finished.Close()
-	m.releaseHeldSeats(l)
+	m.giveUpHeldSeats(l)
 	if bc != nil {
 		bc.Broadcast(Event{Type: EventPlayersUpdated})
 	}
