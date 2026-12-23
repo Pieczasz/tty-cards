@@ -2,11 +2,13 @@ package profile
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
+	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 
 	"uuid"
@@ -69,4 +71,25 @@ func TestUpdate_TheProfileKeyOnALoadedProfileQueriesNothing(t *testing.T) {
 	require.NotNil(t, cmd)
 	assert.Equal(t, router.ChangeViewMsg{ViewName: router.RouteProfile}, cmd(),
 		"the router drops a navigation to the screen it is showing")
+}
+
+func TestView_OnlyAFailedLoadOffersTheRetry(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		msg    profileLoadedMsg
+		offers bool
+	}{
+		"the profile failed":      {msg: profileLoadedMsg{err: errQuery}, offers: true},
+		"only the history failed": {msg: profileLoadedMsg{user: alice(), historyErr: errQuery}, offers: true},
+		"loaded":                  {msg: profileLoadedMsg{user: alice()}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := loaded(t, tc.msg)
+			m.global.Width, m.global.Height = styles.MinWidth, styles.MinHeight
+
+			assert.Equal(t, tc.offers, strings.Contains(tuitest.StripANSI(m.View().Content), "p retry"))
+		})
+	}
 }
