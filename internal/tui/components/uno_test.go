@@ -19,11 +19,11 @@ import (
 var unoColours = []deck.Suit{logic.ColorRed, logic.ColorYellow, logic.ColorGreen, logic.ColorBlue}
 
 var unoFaces = []struct {
-	rank           deck.Rank
-	corner, centre string
+	rank   deck.Rank
+	centre string
 }{
-	{logic.Zero, "0", "0"}, {logic.One, "1", "1"}, {deck.Two, "2", "2"}, {deck.Five, "5", "5"}, {deck.Nine, "9", "9"},
-	{logic.Skip, "SK", "SKIP"}, {logic.Reverse, "RV", "REV"}, {logic.DrawTwo, "+2", "+2"},
+	{logic.Zero, "0"}, {logic.One, "1"}, {deck.Two, "2"}, {deck.Five, "5"}, {deck.Nine, "9"},
+	{logic.Skip, "SKIP"}, {logic.Reverse, "REV"}, {logic.DrawTwo, "+2"},
 }
 
 func background(c color.Color) string {
@@ -55,7 +55,8 @@ func TestRenderUnoCard_IsDrawnInItsColourWithItsFaceAndNoSuit(t *testing.T) {
 
 				lines := strings.Split(plain, "\n")
 				require.Len(t, lines, FaceHeight+3, name)
-				assert.Truef(t, strings.HasPrefix(lines[2], "│"+face.corner), "%s: the corner reads %q", name, lines[2])
+				assert.Truef(t, strings.HasPrefix(lines[2], "│"+UnoText(card)+" "), "%s: the corner reads %q", name, lines[2])
+				assert.Truef(t, strings.HasSuffix(lines[8], " "+UnoText(card)+"│"), "%s: the far corner reads %q", name, lines[8])
 				assert.Containsf(t, plain, face.centre, "%s: the face is missing", name)
 				assert.NotRegexpf(t, "[♠♥♦♣]", plain, "%s: an Uno card has no suit pips", name)
 				assert.Containsf(t, out, background(toneOf(theme, colour)), "%s: the card is not painted its colour", name)
@@ -66,6 +67,18 @@ func TestRenderUnoCard_IsDrawnInItsColourWithItsFaceAndNoSuit(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestRenderUnoCard_NoTwoFacesReadTheSameWithoutColour(t *testing.T) {
+	t.Parallel()
+	theme := styles.NewTheme(true)
+
+	seen := map[string]string{}
+	for _, card := range allUnoCards() {
+		plain := tuitest.StripANSI(RenderPackCard(theme, UnoPack, card, false))
+		assert.Empty(t, seen[plain], "%s is drawn like another card", UnoText(card))
+		seen[plain] = UnoText(card)
 	}
 }
 
@@ -139,7 +152,7 @@ func TestRenderFan_AnUnoFanHasTheFrenchFansShapeAndShowsEveryCorner(t *testing.T
 
 			corners := strings.Split(tuitest.StripANSI(uno), "\n")[1]
 			for _, card := range hand {
-				assert.Contains(t, corners, rankLabel(card.Rank), "tuck %d hides a corner", tuck)
+				assert.Contains(t, corners, "│"+UnoText(card)+" ", "tuck %d hides a corner", tuck)
 			}
 		}
 	}
