@@ -142,6 +142,10 @@ func (m *model) Init() tea.Cmd {
 
 func (m *model) cycleFilter(delta int) (tea.Model, tea.Cmd) {
 	m.filterIndex = components.CycleIndex(m.filterIndex, delta, len(m.filters))
+	return m.reload()
+}
+
+func (m *model) reload() (tea.Model, tea.Cmd) {
 	m.rankings = nil
 	m.err = nil
 	m.page = 0
@@ -214,13 +218,24 @@ func (m *model) handleKey(key string) (tea.Model, tea.Cmd) {
 	case components.KeyUp, "k", components.KeyPageUp:
 		return m.goPage(-1)
 	}
+	if m.err != nil && key == retryHint.Key {
+		return m.reload()
+	}
 	cmd, _ := views.NavigateOn(key)
 	return m, cmd
 }
 
-var boardHints = []styles.Hint{{Key: "←/→", Label: "game"}, {Key: "↑/↓", Label: "page"}}
+var (
+	retryHint  = views.RetryHint(router.RouteLeaderboard)
+	gameHint   = styles.Hint{Key: "←/→", Label: "game"}
+	boardHints = []styles.Hint{gameHint, {Key: "↑/↓", Label: "page"}}
+	errorHints = []styles.Hint{retryHint, gameHint}
+)
 
 func (m *model) actions() []styles.Hint {
+	if m.err != nil {
+		return errorHints
+	}
 	return boardHints
 }
 

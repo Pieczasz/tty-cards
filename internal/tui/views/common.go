@@ -66,6 +66,15 @@ func GlobalRoute(key string) (router.Route, bool) {
 	return "", false
 }
 
+func RetryHint(screen router.Route) styles.Hint {
+	for _, a := range globalActions {
+		if a.route == screen {
+			return styles.Hint{Key: a.key, Label: "retry"}
+		}
+	}
+	return styles.Hint{}
+}
+
 func NavigateOn(key string) (tea.Cmd, bool) {
 	if route, ok := GlobalRoute(key); ok {
 		return router.Navigate(route), true
