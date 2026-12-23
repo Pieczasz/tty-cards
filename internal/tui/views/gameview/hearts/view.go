@@ -60,12 +60,13 @@ func (m *model) keyHints() []styles.Hint {
 }
 
 func (m *model) renderMiddleLayer(height int, minimalSeats bool) string {
-	leftOpponent, rightOpponent := gameview.FitOpponentSides(m.Global.Palette(), m.Base, m.Global.Width, height, minimalSeats)
 	centerStack := styles.JoinVertical(lg.Center,
 		m.renderTrickArea(height),
 		m.renderHeartsBrokenIndicator(),
 		m.renderPassDirection(),
 	)
+	side := gameview.SideRoom(m.Global.Width, styles.Width(centerStack))
+	leftOpponent, rightOpponent := gameview.FitOpponentSides(m.Global.Palette(), m.Base, side, height, minimalSeats)
 
 	return gameview.RenderTableRow(m.Global.Width, height,
 		leftOpponent, styles.MarginTop(1, centerStack), rightOpponent)
