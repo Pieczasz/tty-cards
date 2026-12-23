@@ -171,5 +171,5 @@ func (t *ShedTable) renderOffTable() string {
 
 func (t *ShedTable) renderHero() string {
 	rows, _ := t.handLayout()
-	return t.RenderHero(t.Pack, nil, rows)
+	return t.RenderHero(Hand{Pack: t.Pack}, rows)
 }

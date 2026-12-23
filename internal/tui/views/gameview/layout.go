@@ -23,21 +23,28 @@ func fanFits(maxRows int) bool {
 }
 
 func FansHand(handSize, maxWidth, maxRows int) bool {
-	return handSize > 0 && components.FanTuck(handSize, maxWidth) != 0 && fanFits(maxRows)
+	return handSize > 0 && components.FanTuck(handSize, cursorOnly, maxWidth) != 0 && fanFits(maxRows)
 }
 
+const cursorOnly = 1
+
 type Hand struct {
-	Pack   components.Pack
-	Cards  []deck.Card
-	Cursor int
-	Staged map[int]struct{}
+	Pack       components.Pack
+	Cards      []deck.Card
+	Cursor     int
+	Staged     map[int]struct{}
+	StageLimit int
+}
+
+func (h Hand) raised() int {
+	return max(h.StageLimit, cursorOnly)
 }
 
 func RenderHand(t *styles.Theme, h Hand, maxWidth, maxRows int) string {
 	if len(h.Cards) == 0 {
 		return ""
 	}
-	tuck := components.FanTuck(len(h.Cards), maxWidth)
+	tuck := components.FanTuck(len(h.Cards), h.raised(), maxWidth)
 	if tuck == 0 || !fanFits(maxRows) {
 		return components.RenderStrip(t, h.Pack, h.Cards, h.Staged, h.Cursor, maxWidth, maxRows)
 	}
@@ -220,9 +227,9 @@ func RenderHeroBand(t *styles.Theme, actionErr error, rows ...string) string {
 	return styles.JoinVertical(lg.Center, parts...)
 }
 
-func (s *Session) RenderHero(pack components.Pack, staged map[int]struct{}, rows int) string {
+func (s *Session) RenderHero(hand Hand, rows int) string {
 	t := s.Global.Palette()
-	hand := Hand{Pack: pack, Cards: s.Base.Hand, Cursor: s.Selected, Staged: staged}
+	hand.Cards, hand.Cursor = s.Base.Hand, s.Selected
 	return RenderHeroBand(t, s.ActionErr,
 		RenderStatus(t, s.Base.CurrentPlayerName, s.Base.MyTurn, s.Base.TurnRemaining),
 		RenderHand(t, hand, HandWidth(s.Global.Width), rows))
