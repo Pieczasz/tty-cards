@@ -416,7 +416,7 @@ func TestStartStatsAPI_ServesAndStops(t *testing.T) {
 
 func TestStartStatsAPI_BelievesForwardedForOnlyFromTheTrustedNetworks(t *testing.T) {
 	t.Parallel()
-	port, err := strconv.Atoi(freePort(t))
+	port, err := strconv.Atoi(testutil.FreePort(t))
 	require.NoError(t, err)
 	cfg := &config.Config{
 		ServerHost: "127.0.0.1", APIPort: port, APIRequestsPerMinute: 1, APITrustProxy: true,
