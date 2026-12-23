@@ -2,7 +2,7 @@ package poker
 
 import (
 	"cmp"
-	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -109,15 +109,12 @@ func advanceStreet(state *game.State, extra *State) (dealt bool, err error) {
 
 func dealCommunity(state *game.State, extra *State, n int) error {
 	if _, ok := state.Deck.Draw(); !ok {
-		state.Logger().Error("poker deck empty during burn", "phase", extra.Phase.String(), "hand", extra.HandNumber)
-		return errors.New("deck empty during burn")
+		return fmt.Errorf("hand %d, %s: deck empty during burn", extra.HandNumber, extra.Phase)
 	}
 	for range n {
 		c, ok := state.Deck.Draw()
 		if !ok {
-			state.Logger().Error("poker deck empty during community deal",
-				"phase", extra.Phase.String(), "hand", extra.HandNumber, "want", n)
-			return errors.New("deck empty during community deal")
+			return fmt.Errorf("hand %d, %s: deck empty during community deal", extra.HandNumber, extra.Phase)
 		}
 		extra.Table = append(extra.Table, c)
 	}
