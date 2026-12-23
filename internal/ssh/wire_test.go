@@ -5,8 +5,10 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -118,6 +120,15 @@ func TestNewServer_OffersOnlyCheapKeyExchanges(t *testing.T) {
 type fakeChannel struct {
 	gossh.Channel
 	data, extended *io.PipeReader
+	noWindow       <-chan struct{}
+}
+
+func (c *fakeChannel) Write(p []byte) (int, error) {
+	if c.noWindow != nil {
+		<-c.noWindow
+		return 0, io.EOF
+	}
+	return len(p), nil
 }
 
 func (c *fakeChannel) Read(p []byte) (int, error) { return c.data.Read(p) }
@@ -125,9 +136,13 @@ func (c *fakeChannel) Stderr() io.ReadWriter {
 	return struct {
 		io.Reader
 		io.Writer
-	}{c.extended, io.Discard}
+	}{c.extended, writerFunc(c.Write)}
 }
 func (*fakeChannel) Close() error { return nil }
+
+type writerFunc func(p []byte) (int, error)
+
+func (w writerFunc) Write(p []byte) (int, error) { return w(p) }
 
 type fakeNewChannel struct {
 	gossh.NewChannel
@@ -152,38 +167,132 @@ func (p *fakePeer) hangUp() {
 
 func acceptFake(t *testing.T, conn net.Conn) (gossh.Channel, *fakePeer) {
 	t.Helper()
+	return acceptChannel(t, conn, &fakeChannel{})
+}
+
+func acceptChannel(t *testing.T, conn net.Conn, channel *fakeChannel) (gossh.Channel, *fakePeer) {
+	t.Helper()
 	ctx := newStubSSHContext(conn.RemoteAddr())
 	closeSessionless(time.Minute)(ctx, conn)
 	cs, _ := ctx.Value(ctxKeyConnSessions).(*connSessions)
 	peer := &fakePeer{requests: make(chan *gossh.Request)}
-	channel := &fakeChannel{}
 	channel.data, peer.data = io.Pipe()
 	channel.extended, peer.extended = io.Pipe()
 
 	ch, admitted, err := sessionChannel{
-		NewChannel: &fakeNewChannel{channel: channel, requests: peer.requests}, ctx: ctx, conn: cs,
+		NewChannel: &fakeNewChannel{channel: channel, requests: peer.requests}, ctx: ctx, conn: cs, peer: conn,
 	}.Accept()
 	require.NoError(t, err)
 	go gossh.DiscardRequests(admitted)
 	return ch, peer
 }
 
-func TestSessionChannel_KeepsNothingTheSessionWillNotRead(t *testing.T) {
+func TestSessionChannel_KeepsLittleOfWhatTheSessionDoesNotRead(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ch, peer := acceptFake(t, &floodingConn{closed: make(chan struct{})})
-		defer peer.hangUp()
 		var data, extended int
 		go func() { extended, _ = peer.extended.Write(make([]byte, 1<<20)) }()
 		go func() { data, _ = peer.data.Write(make([]byte, 1<<20)) }()
 
 		synctest.Wait()
 		assert.Equal(t, 1<<20, extended, "extended data, which no session reads, was left queued")
-		assert.Zero(t, data, "input was taken from a session that may still read it")
+		assert.Equal(t, 1<<20, data, "input the session is not reading was left queued")
+
+		peer.hangUp()
+		kept, err := io.ReadAll(ch)
+		require.NoError(t, err)
+		assert.Len(t, kept, maxHeldInput)
+	})
+}
+
+func TestSessionChannel_DeliversInputWholeAndInOrder(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, peer := acceptFake(t, &floodingConn{closed: make(chan struct{})})
+		sent := make([]byte, 5*maxHeldInput)
+		for i := range sent {
+			sent[i] = byte(i / 7)
+		}
+		go func() {
+			for part := range slices.Chunk(sent, 1000) {
+				_, _ = peer.data.Write(part)
+				time.Sleep(time.Millisecond)
+			}
+			peer.hangUp()
+		}()
+
+		got, err := io.ReadAll(iotest.OneByteReader(ch))
+
+		require.NoError(t, err)
+		assert.Equal(t, sent, got)
+	})
+}
+
+func TestSessionChannel_CloseEndsAWaitingReadAndDropsWhatWasHeld(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ch, peer := acceptFake(t, &floodingConn{closed: make(chan struct{})})
+		defer peer.hangUp()
+		ended := make(chan error, 1)
+		go func() {
+			_, err := ch.Read(make([]byte, 1))
+			ended <- err
+		}()
+		synctest.Wait()
 
 		require.NoError(t, ch.Close())
-		synctest.Wait()
-		assert.Equal(t, 1<<20, data, "input to a channel the server closed was left queued")
+
+		require.ErrorIs(t, <-ended, io.EOF)
+		n, err := peer.data.Write(make([]byte, 1<<20))
+		require.NoError(t, err)
+		assert.Equal(t, 1<<20, n, "input to a channel the server closed was left queued")
+		n, err = ch.Read(make([]byte, 1))
+		require.ErrorIs(t, err, io.EOF)
+		assert.Zero(t, n)
+	})
+}
+
+func TestSessionChannel_HangsUpOnAClientThatStopsTakingOutput(t *testing.T) {
+	t.Parallel()
+	for name, output := range map[string]func(gossh.Channel) io.Writer{
+		"frames":  func(ch gossh.Channel) io.Writer { return ch },
+		"notices": func(ch gossh.Channel) io.Writer { return ch.Stderr() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				conn := &floodingConn{closed: make(chan struct{})}
+				ch, peer := acceptChannel(t, conn, &fakeChannel{noWindow: conn.closed})
+				defer peer.hangUp()
+				began := time.Now()
+
+				_, err := output(ch).Write([]byte("never taken"))
+
+				require.ErrorIs(t, err, io.EOF)
+				assert.Equal(t, writeStall, time.Since(began))
+			})
+		})
+	}
+}
+
+func TestSessionChannel_KeepsAClientThatTakesItsOutput(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		conn := &floodingConn{closed: make(chan struct{})}
+		ch, peer := acceptFake(t, conn)
+		defer peer.hangUp()
+		peer.requests <- &gossh.Request{Type: "shell"}
+		_, err := ch.Write([]byte("taken"))
+		require.NoError(t, err)
+
+		time.Sleep(time.Hour)
+
+		select {
+		case <-conn.closed:
+			t.Fatal("a client that reads was hung up on")
+		default:
+		}
 	})
 }
 
@@ -224,7 +333,8 @@ func TestSessionChannel_DrainsInputTheClientSendsAfterItsEOF(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		late, client := io.Pipe()
-		ch := &drainedChannel{Channel: &lateChannel{afterEOF{Reader: late}}, closed: make(chan struct{})}
+		ch := newDrainedChannel(&lateChannel{afterEOF{Reader: late}}, nil, nil)
+		go ch.takeInput()
 		_, err := ch.Read(make([]byte, 1))
 		require.ErrorIs(t, err, io.EOF)
 
