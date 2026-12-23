@@ -76,7 +76,7 @@ otelcol.exporter.prometheus "default" {
 
 // Alloy's /proc and /sys, which on a shared kernel are the host's for CPU, memory,
 // load and disk I/O. Filesystems are this container's mounts, and the alloy-data
-// volume among them is Docker's data disk - the one worth watching. The host's root
+// volume among them is Docker's data disk, the one worth watching. The host's root
 // is deliberately not mounted: this container runs as root, and a read-only bind
 // of / still lets it connect to /var/run/docker.sock and read every volume. Network
 // counters would be this container's own interfaces, so they are off, like NFS.
@@ -102,7 +102,7 @@ prometheus.remote_write "default" {
 }
 
 // Container stdout/stderr into Loki. Without this, everything that bypasses the
-// OTLP log path - panic dumps, the Postgres and nginx logs - exists only in
+// OTLP log path (panic dumps, the Postgres and nginx logs) exists only in
 // `docker logs`. Through docker-socket-proxy, never the socket itself.
 discovery.docker "containers" {
   host = "tcp://docker-socket-proxy:2375"

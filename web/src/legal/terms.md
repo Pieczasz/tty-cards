@@ -45,8 +45,8 @@ Play the games. Specifically, do **not**:
   seats open.
 - **Break the law** with it, or use it to help someone else do so.
 
-Automation that is obviously friendly - a script that opens your terminal, a tool that
-reads the public JSON API politely - is fine. A bot that plays ranked matches is not.
+Automation that is obviously friendly (a script that opens your terminal, a tool that
+reads the public JSON API politely) is fine. A bot that plays ranked matches is not.
 
 If you find a bug or a security hole, report it privately to the operator instead of
 using it.

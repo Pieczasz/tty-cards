@@ -350,7 +350,7 @@ jobs:
         EOF
 
         # Backups: the scripts exist, are executable and pass shellcheck, and the host key
-        # is in the set - backup.sh copies the backend's /data/ssh, which must be the
+        # is in the set: backup.sh copies the backend's /data/ssh, which must be the
         # ssh-keys volume and where SSH_KEY_PATH points.
         # init-app-role.sh too: the postgres image sources an init script that is
         # not executable, and its `exit` would then end the entrypoint.

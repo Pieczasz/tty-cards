@@ -5,8 +5,8 @@ date: 2026-08-05
 draft: false
 ---
 
-All live game state is a struct in memory in one process. No Redis, no actor per
-table, no serialisation between a keypress and the rules that answer it. Postgres
+All live game state is a struct in memory in one process. A keypress
+reaches the rules without going through Redis or being serialised. Postgres
 only hears about a match once it is over.
 
 ## One mutex per table
@@ -36,8 +36,8 @@ check.
 
 The price is one rule, written as the first entry in `docs/decisions.md`: **a `Rules`
 implementation never calls back into the `Engine`.** `sync.Mutex` is not reentrant,
-so calling back deadlocks on the spot. That is the whole concurrency contract, and
-it fits in a sentence.
+so calling back deadlocks on the spot. There is nothing else to
+remember about concurrency there.
 
 Two details keep that safe:
 

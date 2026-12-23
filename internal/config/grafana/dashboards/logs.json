@@ -38,7 +38,7 @@
       "id": 3,
       "type": "logs",
       "title": "Backend stderr (panics, runtime crashes)",
-      "description": "What the backend wrote outside its logger: a Go panic arrives as one entry. Structured records are dropped here - they are in Logs above.",
+      "description": "What the backend wrote outside its logger: a Go panic arrives as one entry. Structured records are dropped here; they are in Logs above.",
       "datasource": {"type": "loki", "uid": "loki"},
       "gridPos": {"h": 12, "w": 24, "x": 0, "y": 24},
       "options": {"showTime": true, "wrapLogMessage": false, "enableLogDetails": true, "dedupStrategy": "none", "sortOrder": "Descending"},

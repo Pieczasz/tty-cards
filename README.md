@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/github/license/Pieczasz/tty-cards)](./LICENSE)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/Pieczasz/tty-cards/test.yml?branch=main)](https://github.com/Pieczasz/tty-cards/actions)
 
-**Multiplayer card games over SSH.** No download, no browser, no sign-up form.
+**Multiplayer card games over SSH.** Nothing to install or sign up for.
 
 ```
 ssh tty.cards
@@ -45,7 +45,7 @@ of the felt.
 Every table is **casual** (history only) or **ranked** (Elo). Create one, share
 its 8-character code or leave it public in the browser, and press Ready.
 
-### House rules worth knowing
+### House rules
 
 Card games have a hundred variants. These are the ones this server plays.
 

@@ -138,7 +138,7 @@ func TestRefusalsAreNamed(t *testing.T) {
 		{name: "other dial error", err: dialError(errors.New("connection refused")), want: "dial/auth: connection refused"},
 		{name: "registration budget", err: endedError("too many new accounts from your network; please try again later\n"), want: "REGISTRATION_LIMIT"},
 		{name: "name taken", err: endedError("that name is taken; try another with ssh -l <name>\n"), want: "-prefix"},
-		{name: "server full", err: endedError("The server is full right now - please try again in a few minutes.\n"), want: "MAX_CONNECTIONS"},
+		{name: "server full", err: endedError("The server is full right now. Please try again in a few minutes.\n"), want: "MAX_CONNECTIONS"},
 		{name: "silent hang-up", err: endedError(""), want: "no message"},
 		{name: "anything else is quoted", err: endedError("\nboom\nmore"), want: "server: boom"},
 	}

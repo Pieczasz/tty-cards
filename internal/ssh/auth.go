@@ -23,7 +23,7 @@ var (
 	errRegistrationFailed   = errors.New("registration failed")
 	errTooManyRegistrations = errors.New("too many new accounts from your network; please try again later")
 	errNameUnavailable      = errors.New("that name is taken; try another with ssh -l <name>")
-	errLoginTimedOut        = errors.New("the server is busy right now - please try again in a moment")
+	errLoginTimedOut        = errors.New("the server is busy right now, please try again in a moment")
 )
 
 const loginTimeout = 5 * time.Second

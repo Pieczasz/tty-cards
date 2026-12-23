@@ -2,7 +2,7 @@
 
 Day one. What the product is, and what to do first.
 
-This document does **not** restate the contracts or the invariants - those are
+This document does **not** restate the contracts or the invariants: those are
 [`architecture.md`](architecture.md). Commands are in the repository [`README.md`](../README.md); environment
 variables and deployment in [`operations.md`](operations.md).
 
@@ -15,16 +15,16 @@ runs `ssh tty.cards`, the server allocates a PTY, and a Bubble Tea program
 renders the whole interface as ANSI text over the SSH channel. There is no web
 client, no game HTTP API and no WebSocket layer.
 
-No download, no browser, no account form: the first connection with your SSH key
+There is nothing to install and no form to fill in: the first connection with your SSH key
 claims your username. That one product decision is why identity is a key
 fingerprint, why anyone can register, and why every anti-farm rule in the rating
-system exists - minting an identity is free.
+system exists: minting an identity is free.
 
 Five games ship: **Crazy Eights**, **No-Limit Texas Hold'em** (a 10-hand match),
 **Uno**, **Hearts** and **Gin Rummy**.
 
 An Astro static marketing site lives in `web/` and is served by the same nginx,
-but it is not part of the Go module - it consumes the read-only JSON in
+but it is not part of the Go module: it consumes the read-only JSON in
 `internal/httpapi`.
 
 ### Three commitments explain most of the code
@@ -45,18 +45,18 @@ Named here so you recognise them on sight, not as an inventory.
 | Pattern | Where |
 |---|---|
 | Elm architecture (Model/Update/View) | every `internal/tui/views/**` model |
-| Fan-out broadcaster (observer) | `internal/broadcaster.Broadcaster[T]` - latest-wins, per-subscriber buffered channel |
+| Fan-out broadcaster (observer) | `internal/broadcaster.Broadcaster[T]`: latest-wins, per-subscriber buffered channel |
 | Strategy | `game.Rules`, implemented by every rules package; the engine calls rules, never the reverse |
 | Factory + single registration point | `internal/catalog.Games` -> `game.Registry` |
-| Functional options | `lobby.Option` (`WithCardGame`, `WithMaxPlayers`, `WithPrivate`, `WithRanked`), `game.EngineOption` (`WithLogger`, `WithOnIdleRemoved`, `WithTurnTimeout` - zero is the clock's off switch) |
-| Facade | `game.BoundEngine` via `game.Bind(engine, playerID)` - nil-safe throughout |
+| Functional options | `lobby.Option` (`WithCardGame`, `WithMaxPlayers`, `WithPrivate`, `WithRanked`), `game.EngineOption` (`WithLogger`, `WithOnIdleRemoved`, `WithTurnTimeout`; zero is the clock's off switch) |
+| Facade | `game.BoundEngine` via `game.Bind(engine, playerID)`, nil-safe throughout |
 | Embedded base type | `gameview.Session` in every game view's model; `shed.State` in the crazy eights and uno `Extra` |
-| Repository | `db.Authenticator` / `db.Profiles` / `db.Leaderboard` (their union is `db.UserRepository`) and `db.MatchRepository`, declared in `internal/db`, implemented in `internal/repository` - each consumer takes the smallest one it calls |
+| Repository | `db.Authenticator` / `db.Profiles` / `db.Leaderboard` (their union is `db.UserRepository`) and `db.MatchRepository`, declared in `internal/db`, implemented in `internal/repository`; each consumer takes the smallest one it calls |
 | Middleware chain | `wish.WithMiddleware` in `internal/ssh/server.go`; `withCORS`/`withRateLimit` in `internal/httpapi` |
 | Generation counter (fencing token) | the engine's `clock.generation`, `SessionTracker` generations |
-| Snapshot / DTO | `game.StateSnapshot`, `game.PlayerSnapshot`, `lobby.BrowseEntry` - built under one lock, rendered lock-free |
+| Snapshot / DTO | `game.StateSnapshot`, `game.PlayerSnapshot`, `lobby.BrowseEntry`, built under one lock, rendered lock-free |
 | Double-checked locking with TTL | `repository.BestPlayers` (5 min, cleared after every ranked write and every deletion) |
-| Dirty-flag cache invalidation | the lobby `browseCache` and its shared `offerChanged` flag + a 2 s TTL - atomic, so a lobby sets it without the manager's lock |
+| Dirty-flag cache invalidation | the lobby `browseCache` and its shared `offerChanged` flag + a 2 s TTL; atomic, so a lobby sets it without the manager's lock |
 | Optional interface (capability probe) | `game.PlayerLeaveHandler`, `TurnDurationHandler`, `router.Closer` |
 | Sentinel errors | `broadcaster.ErrClosed`/`ErrAtCapacity`, `db.ErrUsernameTaken`… |
 
@@ -119,7 +119,7 @@ In order. Each one teaches something the next assumes.
 
 Then pick an issue. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the test conventions
 and the one rule that matters most: **every fix ships a test that fails on the old
-code** - one you have actually watched fail, not one that passes afterwards.
+code**. Watch it fail before you fix anything.
 
 ---
 

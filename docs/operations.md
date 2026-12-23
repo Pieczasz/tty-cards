@@ -529,7 +529,7 @@ What players see:
 - **`proxy` restarts** (an nginx image bump or `nginx.conf` change) drop every SSH
   session at once. Do them when few are playing.
 - **A backend restart** (any code change) refuses new games at once, gives sessions
-  up to 30 s to end, then shows every player "The server is restarting - please
+  up to 30 s to end, then shows every player "The server is restarting. Please
   reconnect in a moment." Matches still unfinished are recorded without a rating
   change. The new backend accepts sessions as soon as it is healthy.
 - **A db restart** (`pg_hba.conf`, a Postgres image bump) makes the backend's

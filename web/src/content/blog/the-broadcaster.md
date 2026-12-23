@@ -6,9 +6,8 @@ draft: false
 ---
 
 When the game needed a way to tell every player at a table that something had
-happened, a library felt like the wrong shape. What the problem wanted was a fan-out
-with a buffer per subscriber and an explicit drop policy. That is small enough to own
-outright.
+happened, a library felt like too much. All I needed was a fan-out with a buffer per
+subscriber and a rule for what to drop, so I wrote it myself.
 
 ## What it is
 
@@ -31,11 +30,11 @@ type Broadcaster[T any] struct {
 `Subscribe()` hands back a `<-chan T` with a 256-slot buffer. `Broadcast(msg)` walks
 the map and sends to each subscriber. `Unsubscribe(ch)` finds the channel, deletes it
 and closes it. The lobby uses it for `lobby.Event` and the game engine for
-`game.Event`: one type, two instantiations. No topics, no routing keys, no acks.
+`game.Event`: one type, two instantiations. There are no topics or acks.
 
 ## What happens when a reader falls behind
 
-The interesting decision is what to do when a subscriber is not draining fast enough.
+I had to decide what to do when a subscriber is not draining fast enough.
 The obvious options are block or drop, and blocking is out: the engine broadcasts
 while it holds its table mutex, so one slow reader would stall the whole table.
 

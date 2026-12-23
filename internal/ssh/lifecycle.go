@@ -37,8 +37,8 @@ func notifySessionPanic(s ssh.Session) {
 }
 
 const (
-	restartNotice     = "The server is restarting - please reconnect in a moment."
-	sessionRateNotice = "Too many sessions from your network - please try again in a minute."
+	restartNotice     = "The server is restarting. Please reconnect in a moment."
+	sessionRateNotice = "Too many sessions from your network. Please try again in a minute."
 )
 
 func sessionLifecycle(deps Deps, reg *sessionRegistry, starts sessionStarts) wish.Middleware {

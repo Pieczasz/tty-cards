@@ -213,7 +213,7 @@ rules:
     languages: [go]
     severity: ERROR
     message: >-
-      Game code logs through State.Logger() - the engine's own lines too - the table
+      Game code logs through State.Logger(), the engine's own lines too: the table
       logger WithLogger set, which carries the lobby code and the game slug. A bare
       slog call drops both, and a line such as "hand 7" no longer says which of a
       thousand tables it is about.

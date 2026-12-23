@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Proves a backup restores, without touching the live stack: the newest archive (or
 # the one named) goes into a throwaway Postgres container of the same image the db
-# service runs, with no network, and is checked there. Run it on a schedule - an
-# untested backup is a hope, not a backup.
+# service runs, with no network, and is checked there. Run it on a schedule:
+# until a backup has been restored once, nobody knows that it works.
 #
 #   scripts/restore-drill.sh [backups/tty-cards-<stamp>.tar]
 #
 # Fails unless: the dump restores with no error, as a role that is not a superuser,
 # the way scripts/restore.sh does it; schema_migrations is clean and no newer than
-# this checkout's migrations; users holds at least DRILL_MIN_USERS rows (1 - an empty
+# this checkout's migrations; users holds at least DRILL_MIN_USERS rows (1, because an empty
 # dump restores cleanly too); and the archive carries the ssh host key.
 set -euo pipefail
 cd "$(dirname "$0")/.."

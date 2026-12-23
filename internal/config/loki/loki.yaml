@@ -32,7 +32,7 @@ schema_config:
         period: 24h
 
 limits_config:
-  # 14 days, enforced by the compactor below - retention_period alone only affects
+  # 14 days, enforced by the compactor below: retention_period alone only affects
   # queries.
   retention_period: 336h
   # One misbehaving container must not fill the disk or this service's memory:
@@ -46,7 +46,7 @@ limits_config:
   reject_old_samples: true
   reject_old_samples_max_age: 168h
   # The application's logs arrive over OTLP. Only these two resource attributes
-  # become index labels - both are fixed per deployment. Everything else a record
+  # become index labels; both are fixed per deployment. Everything else a record
   # carries (trace_id, span_id, player_id, client_net, ...) is structured metadata:
   # queryable, never an index label, so no per-player value can multiply streams.
   otlp_config:

@@ -53,14 +53,14 @@ unnoticed for so long.
   The published privacy policy and terms are `web/src/legal/`.
   `docs/CONTRIBUTING.md` and `docs/SECURITY.md` keep their upper-case names so
   GitHub's own UI still links them.
-- **New: [`docs/decisions.md`](decisions.md)** - the policies a later change
+- **New: [`docs/decisions.md`](decisions.md)**: the policies a later change
   has to keep, from "one mutex per engine" to the rating and proxy rules.
 - `docs/architecture.md` is the canonical design document and is readable top to
   bottom by someone who has never seen the code. `docs/onboarding.md` keeps the
   product story, the annotated tree and local development, and links out for
   everything else instead of repeating it.
 
-### Changed - identity
+### Changed: identity
 
 - **Account ids are UUIDv7.** Postgres 18 generates them with `uuidv7()`; the
   Go side uses the stdlib `uuid` package. Recreate the Postgres volume after a
@@ -72,7 +72,7 @@ unnoticed for so long.
   one of your network's new-account slots. A *taken* name still gets the same
   answer as any other refusal.
 
-### Changed - ratings and payouts
+### Changed: ratings and payouts
 
 - **A match that ends while Postgres restarts is no longer lost.** The write is
   repeated until its 15-second deadline, and never once COMMIT was sent, so it
@@ -83,7 +83,7 @@ unnoticed for so long.
 - **An interrupted match has no winner in the history.** A Hearts match cut short
   by a leave showed "1st place" for whoever was ahead; it is now "unfinished".
   Rows written before this keep their old place.
-- **Poker's rules refuse a fold when checking is free**, not only its key bar.
+- **Poker's rules refuse a fold when checking is free**. Before, only its key bar did.
 - **Every seat is rated against every other seat.** A multi-seat result used to
   pay only neighbours in the finish order, so finishing higher could cost rating.
   Now an even 4-seat table pays about +16 / +5 / -5 / -16. Two-seat results are
@@ -106,7 +106,7 @@ unnoticed for so long.
   just reverse leave order, and rating that paid the last person to quit.
 - **The new-account rule is now per opponent, not per table.** A brand-new
   account (fewer than 5 ranked matches, or under 72 hours old) still pays nothing to an established
-  player - but the established player can still *lose* to one. Previously an alt
+  player, but the established player can still *lose* to one. Previously an alt
   at the table froze the whole result, which turned an anti-farm rule into a
   shield.
 - **The anti-farm cap counts pairs of players, across all five games.** The same
@@ -115,7 +115,7 @@ unnoticed for so long.
   themselves. The old cap counted exact player sets, so rotating a third account
   through the table reset it.
 - **Poker pays out correctly in five situations it previously did not:**
-  - everyone folds to a bet nobody called - the uncalled part comes back;
+  - everyone folds to a bet nobody called: the uncalled part comes back;
   - an orphaned side pot no longer disappears;
   - you can no longer raise more than any opponent can call (the raise is
     refused, rather than staged and handed straight back at showdown);
@@ -126,7 +126,7 @@ unnoticed for so long.
   is now split for the lowest deadwood *after* laying off, which can be the
   difference between a loss and an undercut.
 - **Hearts counts the live hand once** in the standings of a match that ended
-  mid-hand - not twice, and not zero times.
+  mid-hand, where it used to count it twice or leave it out.
 - **Uno gives the last player standing their forfeit win**, including on a
   reversed table where it used to be swallowed.
 - **A Hearts match cut short by a leave only costs the leaver.** Hearts cannot
@@ -170,7 +170,7 @@ unnoticed for so long.
   they logged in again. The next table they sit at, and the join list, now use
   the rating the match wrote.
 
-### Changed - sessions and security
+### Changed: sessions and security
 
 - **A client that stops taking output is hung up on after 10 seconds.** Its session,
   or the refusal it was being told about, used to wait for it, and what it went on
@@ -306,7 +306,7 @@ unnoticed for so long.
 - The stack is sized to fit 5.5 GiB on a 12 GB / 6-core VPS, with a per-service
   limit that adds up (see the header comment in `compose.yaml`).
 
-### Changed - configuration and metrics (operators)
+### Changed: configuration and metrics (operators)
 
 - Every out-of-range setting is named at once at boot, not one per restart.
 - A telemetry outage is logged once per failure to stderr as an error, at any
@@ -375,7 +375,7 @@ unnoticed for so long.
   there booted as development with every fail-closed check off, and `ENV=prod`
   there booted at all. An `ENV` line in `.env` now fails the boot. **Remove it
   from an `.env` copied from an older `.env.example` and export `ENV` instead.**
-- **Every invalid variable is reported at once**, not just the first, and a boot
+- **Every invalid variable is reported at once**, where only the first used to be, and a boot
   failure is printed once instead of twice.
 - **The stats API refuses to start with a missing dependency** instead of
   serving zeros and an empty leaderboard forever.
@@ -407,7 +407,7 @@ unnoticed for so long.
 - `make vulncheck` runs govulncheck locally at the version CI uses; the
   govulncheck and deadcode versions live only in the `Makefile`.
 
-### Changed - tables and lobbies
+### Changed: tables and lobbies
 
 - **A dropped connection really holds the seat for 90 seconds.** Turns the server
   plays for you meanwhile no longer count as missed; the third one used to take the
@@ -465,7 +465,7 @@ unnoticed for so long.
   A-Z and 2-7, so an O or an I in a code is always the letter. Typing a code
   works as before.
 
-### Changed - terminal UI
+### Changed: terminal UI
 
 - **Every seat fits at a crowded table.** Uno and Crazy Eights put the card count under
   a shortened name, and poker keeps the whole board, when the terminal is narrow.
@@ -676,7 +676,7 @@ unnoticed for so long.
 - The lobby's settings and player list stay put when a player readies up or
   stands down. The whole form used to jump four columns sideways each time.
 
-### Fixed - internals worth knowing about
+### Fixed: internals
 
 - A match that finds Postgres out of connections is retried like any lost connection.
 - A failed connection to Postgres is logged as readable text.
@@ -739,7 +739,7 @@ unnoticed for so long.
   or a bot reports an error, not after a fixed minute: on a busy CI runner two
   random-length games under `-race` outlived the minute while still playing, and
   a bot's own error was hidden behind the timeout message.
-- CI additionally builds the Docker image for amd64 and arm64 and validates
+- CI also builds the Docker image for amd64 and arm64 and validates
   `compose.yaml` and `nginx.conf`. Lint is pinned to golangci-lint v2.15.0.
 - Integration tests run on the same digest-pinned postgres image as
   `compose.yaml`, and CI fails when the two differ: a bump of compose's `db`
