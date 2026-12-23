@@ -78,10 +78,9 @@ func (s opponentSeats) sides(height int) (left, right string) {
 	return s.stack(s.zones.Left, OrientationLeft, height), s.stack(s.zones.Right, OrientationRight, height)
 }
 
-func FitOpponentSides(t *styles.Theme, base BaseState, width, height int, compact bool) (left, right string) {
+func FitOpponentSides(t *styles.Theme, base BaseState, side, height int, compact bool) (left, right string) {
 	s := opponentSeatsOf(t, base, compact)
 	left, right = s.sides(height)
-	side := maxSideWidth(width)
 	if max(styles.Width(left), styles.Width(right)) <= side {
 		return left, right
 	}

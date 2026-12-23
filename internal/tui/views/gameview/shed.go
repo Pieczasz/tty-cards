@@ -118,7 +118,7 @@ func (t *ShedTable) fitsBetweenTheSides(width int) bool {
 	if width <= g.Width-2*maxSideWidth(g.Width) {
 		return true
 	}
-	left, right := FitOpponentSides(g.Palette(), t.Base, g.Width, g.Height, IsCompact(g.Width, g.Height))
+	left, right := FitOpponentSides(g.Palette(), t.Base, maxSideWidth(g.Width), g.Height, IsCompact(g.Width, g.Height))
 	return width <= g.Width-2*SideWidth(g.Width, left, right)
 }
 
@@ -139,7 +139,7 @@ func (t *ShedTable) RenderTable(center string) tea.View {
 
 	pickerNeedsTheRow := t.Picker.Open && !t.fitsBetweenTheSides(styles.Width(center))
 	return tea.NewView(RenderBands(g, top, t.renderHero(), t.keyHints(), func(height int) string {
-		left, right := FitOpponentSides(g.Palette(), t.Base, g.Width, height, minimalSeats)
+		left, right := FitOpponentSides(g.Palette(), t.Base, SideRoom(g.Width, styles.Width(center)), height, minimalSeats)
 		if pickerNeedsTheRow {
 			left, right = "", ""
 		}
