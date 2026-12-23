@@ -34,7 +34,7 @@ func sessionProgram(deps Deps, reg *sessionRegistry, registerBudget registration
 		size, tierMoved := st.size.start(&reg.sizes, termSize{pty.Window.Width, pty.Window.Height})
 		program := tea.NewProgram(model, append(bm.MakeOptions(s),
 			tea.WithoutSignalHandler(),
-			tea.WithInput(st.input),
+			tea.WithInput(&typing{keys: st.input, term: pty.Term, send: st.send}),
 			tea.WithWindowSize(size.w, size.h),
 			tea.WithFPS(sessionFPS),
 			tea.WithFilter(st.filter),
