@@ -60,6 +60,27 @@ func (c *turnClock) chargeMissOncePerTurn(playerID string) {
 	c.missCharged = true
 }
 
+// One hold for each move made: reconnecting over and over would keep a seat for good without playing.
+func (c *turnClock) hold(playerID string) {
+	if !c.idleSinceHold[playerID] {
+		c.held[playerID] = true
+	}
+}
+
+func (c *turnClock) release(playerID string) {
+	if !c.held[playerID] {
+		return
+	}
+	delete(c.held, playerID)
+	delete(c.missed, playerID)
+	c.idleSinceHold[playerID] = true
+}
+
+func (c *turnClock) forgetIdling(playerID string) {
+	delete(c.missed, playerID)
+	delete(c.idleSinceHold, playerID)
+}
+
 func (c *turnClock) makeTurnChargeableAgain() {
 	c.missCharged = false
 }
