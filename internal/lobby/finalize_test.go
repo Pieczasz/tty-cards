@@ -3,6 +3,7 @@ package lobby
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -804,12 +805,49 @@ func TestFinalize_SilentDropsAreCountedAndLogged(t *testing.T) {
 			engine := game.NewEngine(tt.rules, tt.seats)
 			t.Cleanup(engine.Close)
 
+			tt.req.playerIDs = []string{"p1", "p2"}
 			m.finalize(finishedGame{tt.req, engine, tt.reason})
 
 			assert.True(t, logged.contains(tt.wantLog), "the drop was silent: %s", logged.String())
+			assert.True(t, logged.contains(`player_ids="[p1 p2]"`), "nobody can tell whose match it was: %s", logged.String())
+			assert.True(t, logged.contains("reason="+tt.reason.String()), "nor how it ended: %s", logged.String())
 			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything)
 			repo.AssertNotCalled(t, "RecordCasualMatch", mock.Anything, mock.Anything, mock.Anything)
 			repo.AssertNotCalled(t, "FinalizeInterruptedMatch", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+//nolint:paralleltest // slog.SetDefault is process-wide, so this cannot share the process
+func TestFinalize_ALostMatchNamesItsPlayersAndIsCounted(t *testing.T) {
+	tests := map[string]struct {
+		breakWrite func(*mock.Call)
+		wantLog    string
+	}{
+		"the write fails": {func(c *mock.Call) { c.Return(assert.AnError) }, "record finished match"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var logged syncBuffer
+			original := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelError})))
+			t.Cleanup(func() { slog.SetDefault(original) })
+			repo := new(MockMatchRepo)
+			tt.breakWrite(repo.On("FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything))
+			m := newTestManager(t, repo)
+			before := counted(t, "ttycards.match.finalize", "outcome", "error")
+
+			playFinishedTable(t, m, "mockgame")
+			require.True(t, m.WaitForFinalizers(2*time.Second))
+
+			var line map[string]any
+			require.NoError(t, json.Unmarshal([]byte(logged.String()), &line), "want one line, got %s", logged.String())
+			assert.Equal(t, tt.wantLog, line["msg"])
+			assert.Equal(t, "mockgame", line["game"])
+			assert.Len(t, line["lobby"], CodeLength)
+			assert.Equal(t, "win", line["reason"])
+			assert.Equal(t, []any{"leader", "guest"}, line["player_ids"])
+			assert.Equal(t, before+1, counted(t, "ttycards.match.finalize", "outcome", "error"))
 		})
 	}
 }
