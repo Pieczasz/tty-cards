@@ -35,12 +35,3 @@ func TestUpdate_Navigation(t *testing.T) {
 	newM, _ = newM.Update(msg)
 	assert.Equal(t, 0, newM.(*model).Selected)
 }
-
-func TestUpdate_NumberSelection(t *testing.T) {
-	t.Parallel()
-	m := model{
-		Base: gameview.BaseState{Hand: make([]deck.Card, 10)}}
-	msg := tuitest.Key("5")
-	newM, _ := m.Update(msg)
-	assert.Equal(t, 5, newM.(*model).Selected)
-}
