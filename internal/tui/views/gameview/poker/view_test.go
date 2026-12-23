@@ -585,12 +585,12 @@ func TestHandOverHint_SaysNothingIsLeftForABustedHero(t *testing.T) {
 	m := tableOf(120, 50, 3)
 	m.handComplete = true
 	m.seats[0].Chips = 0
-	assert.Contains(t, hintText(m.handOverHint()), "out of chips")
+	assert.Contains(t, hintText(m.handOverHints()), "out of chips")
 
 	m.Base.CurrentPlayerName = ""
 	m.seats[0].Chips = 100
 	m.Base.MyTurn = false
-	assert.Contains(t, hintText(m.handOverHint()), "waiting for the next hand")
+	assert.Contains(t, hintText(m.handOverHints()), "waiting for the next hand")
 }
 
 func TestRenderHandOver_ARulesErrorNamesNoWinner(t *testing.T) {

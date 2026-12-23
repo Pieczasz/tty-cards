@@ -91,7 +91,7 @@ func TestGoPage_FetchesWhenTheNextPageIsMissing(t *testing.T) {
 	nm := next.(*model)
 	assert.True(t, nm.loading)
 	assert.NotNil(t, cmd, "moving past the loaded window must request more rows")
-	assert.Equal(t, rows*2, nm.needsFetch(1))
+	assert.Equal(t, rows*2, nm.rowsToFetch(1))
 }
 
 func TestGoPage_DoesNotRefetchAShortLastPage(t *testing.T) {
@@ -138,13 +138,13 @@ func TestRenderRankings_DrawsExactlyOnePage(t *testing.T) {
 	assert.Contains(t, out, "page 2/")
 }
 
-func TestNeedsFetch_CapsAtMax(t *testing.T) {
+func TestRowsToFetch_CapsAtMax(t *testing.T) {
 	t.Parallel()
 	m := board(t, db.MaxLeaderboardRows)
 	rows := m.rowsPerPage()
 	firstPageBeyond := (db.MaxLeaderboardRows + rows - 1) / rows
 	require.GreaterOrEqual(t, firstPageBeyond*rows, len(m.rankings), "the page asked for is past every row held")
-	assert.Equal(t, 0, m.needsFetch(firstPageBeyond),
+	assert.Equal(t, 0, m.rowsToFetch(firstPageBeyond),
 		"a full window does not ask the repository again")
 }
 

@@ -118,15 +118,15 @@ func TestHandOverHint_SaysWhatEscCosts(t *testing.T) {
 	m.handComplete = true
 	m.matchComplete = false
 
-	assert.Contains(t, hintText(m.handOverHint()), "forfeit")
+	assert.Contains(t, hintText(m.handOverHints()), "forfeit")
 
 	chips := m.heroSeat().Chips
 	m.heroSeat().Chips = 0
-	assert.Contains(t, hintText(m.handOverHint()), "leave and keep your place")
+	assert.Contains(t, hintText(m.handOverHints()), "leave and keep your place")
 	m.heroSeat().Chips = chips
 
 	m.matchComplete = true
-	assert.NotContains(t, hintText(m.handOverHint()), "forfeit", "the match is over, esc costs nothing")
+	assert.NotContains(t, hintText(m.handOverHints()), "forfeit", "the match is over, esc costs nothing")
 }
 
 func TestLeaving_AnEliminatedPlayerKeepsTheirPlace(t *testing.T) {
@@ -176,11 +176,11 @@ func TestHandOverHint_NamesTheHandAboutToBeDealt(t *testing.T) {
 	m.handNumber = 1
 
 	m.Base.MyTurn = true
-	assert.Contains(t, hintText(m.handOverHint()), "deal hand 2", "the hero is on the button")
+	assert.Contains(t, hintText(m.handOverHints()), "deal hand 2", "the hero is on the button")
 
 	m.Base.MyTurn = false
 	m.Base.CurrentPlayerName = "bob"
-	assert.Contains(t, hintText(m.handOverHint()), "hand 2", "and bob is when he is")
+	assert.Contains(t, hintText(m.handOverHints()), "hand 2", "and bob is when he is")
 }
 
 func TestHandOverHint_ShortensToWholeWords(t *testing.T) {
@@ -191,7 +191,7 @@ func TestHandOverHint_ShortensToWholeWords(t *testing.T) {
 	for _, chips := range []uint{0, 500} {
 		m.heroSeat().Chips = chips
 		for width := styles.MinWidth; width <= 130; width++ {
-			bar := tuitest.StripANSI(styles.NewTheme(true).KeyBar(width, m.handOverHint()...))
+			bar := tuitest.StripANSI(styles.NewTheme(true).KeyBar(width, m.handOverHints()...))
 			assert.NotRegexp(t, `(?m),$`, bar, "%d chips at %d columns: %s", chips, width, bar)
 		}
 	}
