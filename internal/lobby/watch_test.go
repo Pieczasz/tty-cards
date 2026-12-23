@@ -187,7 +187,7 @@ func TestWatchGame_PanicDoesNotEscape(t *testing.T) {
 	})
 }
 
-func TestExpireLeave_StaleGenerationDoesNotDropTheNewGrace(t *testing.T) {
+func TestExpireHold_StaleGenerationDoesNotDropTheNewGrace(t *testing.T) {
 	t.Parallel()
 	m, l, _, guest := startedGame(t)
 	m.DisconnectPlayer(t.Context(), guest)
@@ -196,7 +196,7 @@ func TestExpireLeave_StaleGenerationDoesNotDropTheNewGrace(t *testing.T) {
 	m.mu.Unlock()
 
 	m.DisconnectPlayer(t.Context(), guest)
-	m.expireLeaveGen(guest, stale)
+	m.expireHold(guest, stale)
 
 	assert.True(t, l.HasPlayer(guest), "a stale grace timer dropped the seat the later drop is holding")
 	assert.True(t, pendingGrace(m, guest.ID))

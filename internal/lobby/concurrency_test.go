@@ -577,7 +577,7 @@ var waysEverySeatLeavesAtOnce = map[string]func(*testing.T, *Manager, []*game.Pl
 		}
 		generations := m.heldSeats(nil)
 		require.Len(t, generations, len(players))
-		atTheSameMoment(players, func(p *game.Player) { m.expireLeaveGen(p, generations[p.ID]) })
+		atTheSameMoment(players, func(p *game.Player) { m.expireHold(p, generations[p.ID]) })
 	},
 	"the drain ends every session": func(t *testing.T, m *Manager, players []*game.Player) {
 		t.Helper()
