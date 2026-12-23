@@ -409,7 +409,7 @@ func (m *model) renderSettings(isLeader bool) string {
 		"  Lobby Code: "+t.LobbyCode.Render(m.snap.Code),
 		noRowCursor+"Game: "+m.snap.GameName,
 		renderOption(t, on(cursorMaxPlayers), "Max Players", strconv.Itoa(m.snap.Limit)),
-		renderOption(t, on(cursorVisibility), "Visibility", visibilityLabel(m.snap.Private)),
+		renderOption(t, on(cursorVisibility), "Visibility", visibilityLabel(m.snap.Private), visibilityLabel(!m.snap.Private)),
 		renderOption(t, on(cursorMode), "Mode", modeLabel(m.snap.Ranked)),
 	)
 }
