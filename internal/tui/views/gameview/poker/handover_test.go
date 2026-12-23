@@ -175,3 +175,21 @@ func TestHandOver_SitsInTheSameBoxAsTheLobby(t *testing.T) {
 		}
 	}
 }
+
+func TestHandOver_DrawsTheLargestBoardThatFits(t *testing.T) {
+	t.Parallel()
+	const miniTen = "[10♠]"
+
+	for _, size := range []struct {
+		width, height int
+		minis         bool
+	}{{120, 50, false}, {80, 24, true}} {
+		m := tableOf(size.width, size.height, 3)
+		m.handComplete = true
+
+		out := tuitest.StripANSI(m.View().Content)
+
+		assert.Contains(t, out, "♠", "%dx%d shows no board:\n%s", size.width, size.height, out)
+		assert.Equal(t, size.minis, strings.Contains(out, miniTen), "%dx%d:\n%s", size.width, size.height, out)
+	}
+}

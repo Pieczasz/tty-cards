@@ -379,3 +379,10 @@ func TestChipConservation_AZeroBaselineIsNotExempt(t *testing.T) {
 
 	require.ErrorIs(t, checkChipConservation(extra), errChipsBroken)
 }
+
+func TestChipConservation_APotNobodyWonEndsTheMatch(t *testing.T) {
+	t.Parallel()
+	extra := &State{Seats: seatsWithChips(map[string]uint{"a": 100, "b": 100}), Pool: 50, handStartChips: 250}
+
+	require.ErrorIs(t, checkChipConservation(extra), errChipsInPot)
+}
