@@ -1,8 +1,6 @@
 package gameview
 
 import (
-	"strings"
-
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
@@ -31,23 +29,23 @@ func MatchOverTitle(winner string) string {
 	return "MATCH COMPLETE - " + winner + " wins"
 }
 
-func interruptedTitle(leavers []string) string {
-	if len(leavers) == 0 {
+func interruptedTitle(leavers string) string {
+	if leavers == "" {
 		return "MATCH ENDED EARLY"
 	}
-	return "MATCH ENDED EARLY - " + strings.Join(leavers, ", ") + " left the table"
+	return "MATCH ENDED EARLY - " + leavers + " left the table"
 }
 
 const rulesErrorTitle = "MATCH ENDED - table error"
 
-func (h *HandOver) ApplyMatchEnd(reason game.EndReason, matchOver bool, phase game.Phase, winner string, leavers []string) {
+func (h *HandOver) ApplyMatchEnd(base BaseState, matchOver bool) {
 	switch {
-	case reason == game.EndReasonInterrupted:
-		h.Title, h.Hints = interruptedTitle(leavers), LobbyHints
-	case reason == game.EndReasonRulesError:
+	case base.EndReason == game.EndReasonInterrupted:
+		h.Title, h.Hints = interruptedTitle(base.LeaverNames()), LobbyHints
+	case base.EndReason == game.EndReasonRulesError:
 		h.Title, h.Hints = rulesErrorTitle, LobbyHints
-	case matchOver || phase == game.Finished:
-		h.Title, h.Hints = MatchOverTitle(winner), LobbyHints
+	case matchOver || base.Phase == game.Finished:
+		h.Title, h.Hints = MatchOverTitle(base.WinnerName), LobbyHints
 	}
 }
 

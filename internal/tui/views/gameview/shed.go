@@ -165,7 +165,7 @@ func (t *ShedTable) renderOffTable() string {
 		return renderShedResult(t.Global, t.Base, t.standings, t.HeroID())
 	}
 	var h HandOver
-	h.ApplyMatchEnd(t.Base.EndReason, true, t.Base.Phase, t.Base.WinnerName, nil)
+	h.ApplyMatchEnd(t.Base, true)
 	return RenderHandOver(t.Global, h)
 }
 

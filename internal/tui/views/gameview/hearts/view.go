@@ -170,7 +170,7 @@ func (m *model) renderScoreboard() string {
 		Rows:     m.scoreboardRows(),
 		Hints:    m.NextHandHints(),
 	}
-	h.ApplyMatchEnd(m.Base.EndReason, m.matchComplete, m.Base.Phase, m.Base.WinnerName, m.leaverNames)
+	h.ApplyMatchEnd(m.Base, m.matchComplete)
 	return gameview.RenderHandOver(m.Global, h)
 }
 

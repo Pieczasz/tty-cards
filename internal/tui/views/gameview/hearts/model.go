@@ -26,7 +26,6 @@ type table struct {
 	handNumber       int
 	passDirection    logic.PassDirection
 	matchComplete    bool
-	leaverNames      []string
 }
 
 type model struct {
@@ -56,25 +55,22 @@ func (m *model) syncState() {
 }
 
 func readTable(state *game.State) table {
-	t := table{leaverNames: make([]string, 0, len(state.LeftPlayers))}
-	for _, p := range state.LeftPlayers {
-		t.leaverNames = append(t.leaverNames, p.Name)
-	}
 	s, ok := state.Extra.(*logic.State)
 	if !ok {
-		return t
+		return table{}
 	}
-	t.phase = s.Phase
-	t.heartsBroken = s.HeartsBroken
-	t.trickCards = maps.Clone(s.TrickCards)
-	t.trickTaker = s.TrickTaker()
-	t.chargedPoints = s.ChargedPoints()
-	t.moonShooter = s.MoonShooter
-	t.cumulativeScores = maps.Clone(s.CumulativeScores)
-	t.handNumber = s.HandNumber
-	t.passDirection = s.PassDirection
-	t.matchComplete = s.MatchComplete
-	return t
+	return table{
+		phase:            s.Phase,
+		heartsBroken:     s.HeartsBroken,
+		trickCards:       maps.Clone(s.TrickCards),
+		trickTaker:       s.TrickTaker(),
+		chargedPoints:    s.ChargedPoints(),
+		moonShooter:      s.MoonShooter,
+		cumulativeScores: maps.Clone(s.CumulativeScores),
+		handNumber:       s.HandNumber,
+		passDirection:    s.PassDirection,
+		matchComplete:    s.MatchComplete,
+	}
 }
 
 func (m *model) prunePassSelection() {

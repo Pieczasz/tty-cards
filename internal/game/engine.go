@@ -456,7 +456,7 @@ func (e *Engine) snapshotLocked() StateSnapshot {
 		snap.CurrentPlayerName = current.DisplayName()
 		snap.CurrentPlayerID = current.ID
 	}
-	snap.Players = seatSnapshots(state.Players)
+	snap.Players, snap.Left = seatSnapshots(state.Players), seatSnapshots(state.LeftPlayers)
 	return snap
 }
 
