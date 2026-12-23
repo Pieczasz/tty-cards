@@ -37,7 +37,7 @@ func unoCentre(rank deck.Rank) string {
 }
 
 func unoFaceCells(card deck.Card) [][]string {
-	corner := rankLabel(card.Rank)
+	corner := UnoText(card)
 	rows := make([][]string, 0, FaceHeight)
 	rows = append(rows, rankRow(corner, false))
 	for _, line := range unoOval {
