@@ -107,11 +107,15 @@ func (m *joinModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	key, isKey := msg.(tea.KeyPressMsg)
+	paste, isPaste := msg.(tea.PasteMsg)
 	switch {
 	case isKey && m.writingCode:
 		return m.handleCodeEntry(key)
 	case isKey:
 		return m.handleBrowsing(key.String())
+	case isPaste && m.writingCode:
+		cmd := m.editCode(tea.PasteMsg{Content: strings.TrimSpace(paste.Content)})
+		return m, cmd
 	case m.writingCode:
 		cmd := m.forwardToCodeInput(msg)
 		return m, cmd
@@ -133,6 +137,13 @@ func (m *joinModel) forwardToCodeInput(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
+func (m *joinModel) editCode(msg tea.Msg) tea.Cmd {
+	cmd := m.forwardToCodeInput(msg)
+	m.textInput.SetValue(strings.ToUpper(m.textInput.Value()))
+	m.err = nil
+	return cmd
+}
+
 func (m *joinModel) handleCodeEntry(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch key.String() {
 	case components.KeyEsc:
@@ -142,11 +153,9 @@ func (m *joinModel) handleCodeEntry(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.err = nil
 		return m, nil
 	case components.KeyEnter:
-		return m.joinByCode(strings.ToUpper(m.textInput.Value()))
+		return m.joinByCode(m.textInput.Value())
 	default:
-		cmd := m.forwardToCodeInput(key)
-		m.textInput.SetValue(strings.ToUpper(m.textInput.Value()))
-		m.err = nil
+		cmd := m.editCode(key)
 		return m, cmd
 	}
 }
