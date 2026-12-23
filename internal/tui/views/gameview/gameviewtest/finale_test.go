@@ -2,6 +2,7 @@ package gameviewtest_test
 
 import (
 	"testing"
+	"testing/synctest"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/db"
@@ -57,26 +58,28 @@ func TestFinale_PlaysOnceWhenTheMatchEndsThenHandsOverToTheResult(t *testing.T) 
 	for _, entry := range catalog.Games {
 		t.Run(entry.Slug, func(t *testing.T) {
 			t.Parallel()
-			tb := startTable(t, entry)
-			m := tb.open(t)
+			synctest.Test(t, func(t *testing.T) {
+				tb := startTable(t, entry)
+				m := tb.open(t)
 
-			m.Watch(func() { tb.end(t) })
-			require.True(t, m.FinaleShowing(), "the end of the match opens the finale")
-			m.Skip(t)
-			settled := m.Screen()
-			assert.Contains(t, settled, "You won "+entry.Name, "the finale names the game as the catalog does")
-			assert.Contains(t, settled, "enter continue")
+				m.Watch(func() { tb.end(t) })
+				require.True(t, m.FinaleShowing(), "the end of the match opens the finale")
+				m.Skip(t)
+				settled := m.Screen()
+				assert.Contains(t, settled, "You won "+entry.Name, "the finale names the game as the catalog does")
+				assert.Contains(t, settled, "enter continue")
 
-			m.Continue(t)
-			assert.Contains(t, m.Screen(), "back to lobby", "the result follows the finale")
+				m.Continue(t)
+				assert.Contains(t, m.Screen(), "back to lobby", "the result follows the finale")
 
-			_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-			assert.False(t, m.FinaleShowing(), "a resize does not replay the finale")
-			assert.Contains(t, m.Screen(), "back to lobby")
+				_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+				assert.False(t, m.FinaleShowing(), "a resize does not replay the finale")
+				assert.Contains(t, m.Screen(), "back to lobby")
 
-			again := tb.open(t)
-			assert.False(t, again.FinaleShowing(), "a reconnect does not replay the finale")
-			assert.Contains(t, again.Screen(), "back to lobby")
+				again := tb.open(t)
+				assert.False(t, again.FinaleShowing(), "a reconnect does not replay the finale")
+				assert.Contains(t, again.Screen(), "back to lobby")
+			})
 		})
 	}
 }
@@ -86,32 +89,34 @@ func TestFinale_TheLastPlayerStandingAfterThreeForfeitsGetsIt(t *testing.T) {
 	for _, slug := range []string{"crazy_eights", "poker", "uno"} {
 		t.Run(slug, func(t *testing.T) {
 			t.Parallel()
-			tb := seat(t, gameEntry(t, slug), 4)
-			m := tb.open(t)
+			synctest.Test(t, func(t *testing.T) {
+				tb := seat(t, gameEntry(t, slug), 4)
+				m := tb.open(t)
 
-			for _, leaver := range []int{2, 3} {
-				m.Watch(func() { tb.engine.RemovePlayer(testutil.SeatID(leaver)) })
-				require.False(t, m.FinaleShowing(), "two players are still at the table")
-			}
-			m.Watch(func() { tb.engine.RemovePlayer(testutil.SeatID(4)) })
-			require.True(t, m.FinaleShowing(), "the last player standing gets the finale")
+				for _, leaver := range []int{2, 3} {
+					m.Watch(func() { tb.engine.RemovePlayer(testutil.SeatID(leaver)) })
+					require.False(t, m.FinaleShowing(), "two players are still at the table")
+				}
+				m.Watch(func() { tb.engine.RemovePlayer(testutil.SeatID(4)) })
+				require.True(t, m.FinaleShowing(), "the last player standing gets the finale")
 
-			frames := 0
-			for m.NextFrame() {
-				frames++
-			}
-			assert.Greater(t, frames, 60, "a win by forfeit gets the whole animation, over three seconds of it")
-			settled := m.Screen()
-			assert.Contains(t, settled, "alice (you)")
-			for _, name := range names[1:4] {
-				assert.Contains(t, settled, name, "a leaver keeps their place")
-			}
-			m.Continue(t)
-			result := m.Screen()
-			assert.Contains(t, result, "back to lobby")
-			for _, name := range names[1:4] {
-				assert.Contains(t, result, name)
-			}
+				frames := 0
+				for m.NextFrame() {
+					frames++
+				}
+				assert.Greater(t, frames, 60, "a win by forfeit gets the whole animation, over three seconds of it")
+				settled := m.Screen()
+				assert.Contains(t, settled, "alice (you)")
+				for _, name := range names[1:4] {
+					assert.Contains(t, settled, name, "a leaver keeps their place")
+				}
+				m.Continue(t)
+				result := m.Screen()
+				assert.Contains(t, result, "back to lobby")
+				for _, name := range names[1:4] {
+					assert.Contains(t, result, name)
+				}
+			})
 		})
 	}
 }
@@ -121,18 +126,20 @@ func TestFinale_AFinishedAnimationWaitsForEnter(t *testing.T) {
 	for _, entry := range catalog.Games {
 		t.Run(entry.Slug, func(t *testing.T) {
 			t.Parallel()
-			tb := startTable(t, entry)
-			m := tb.open(t)
-			m.Watch(func() { tb.end(t) })
-			for m.NextFrame() {
-				require.True(t, m.FinaleShowing(), "nothing but enter ends the finale")
-			}
+			synctest.Test(t, func(t *testing.T) {
+				tb := startTable(t, entry)
+				m := tb.open(t)
+				m.Watch(func() { tb.end(t) })
+				for m.NextFrame() {
+					require.True(t, m.FinaleShowing(), "nothing but enter ends the finale")
+				}
 
-			assert.True(t, m.FinaleShowing())
-			assert.Contains(t, m.Screen(), "enter continue")
-			assert.NotContains(t, m.Screen(), "any key skip")
-			_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-			assert.Contains(t, m.Screen(), "enter continue", "a resize does not leave the last frame")
+				assert.True(t, m.FinaleShowing())
+				assert.Contains(t, m.Screen(), "enter continue")
+				assert.NotContains(t, m.Screen(), "any key skip")
+				_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+				assert.Contains(t, m.Screen(), "enter continue", "a resize does not leave the last frame")
+			})
 		})
 	}
 }
@@ -150,41 +157,47 @@ func TestFinale_ATableCutShortIsNotCelebrated(t *testing.T) {
 
 func TestFinale_EnterOnTheResultStillLeavesForTheLobby(t *testing.T) {
 	t.Parallel()
-	tb := startTable(t, catalog.Games[0])
-	m := tb.open(t)
-	m.Watch(func() { everyoneElseLeaves(t, tb) })
-	m.Continue(t)
+	synctest.Test(t, func(t *testing.T) {
+		tb := startTable(t, catalog.Games[0])
+		m := tb.open(t)
+		m.Watch(func() { everyoneElseLeaves(t, tb) })
+		m.Continue(t)
 
-	_, cmd := m.Update(tuitest.Key("enter"))
-	require.NotNil(t, cmd)
-	change, ok := cmd().(router.ChangeViewMsg)
-	require.True(t, ok)
-	assert.Equal(t, router.RouteLobby, change.ViewName)
+		_, cmd := m.Update(tuitest.Key("enter"))
+		require.NotNil(t, cmd)
+		change, ok := cmd().(router.ChangeViewMsg)
+		require.True(t, ok)
+		assert.Equal(t, router.RouteLobby, change.ViewName)
+	})
 }
 
 func TestFinale_KeysDuringTheFinaleNeverReachTheTable(t *testing.T) {
 	t.Parallel()
-	tb := startTable(t, catalog.Games[0])
-	m := tb.open(t)
-	m.Watch(func() { everyoneElseLeaves(t, tb) })
+	synctest.Test(t, func(t *testing.T) {
+		tb := startTable(t, catalog.Games[0])
+		m := tb.open(t)
+		m.Watch(func() { everyoneElseLeaves(t, tb) })
 
-	m.Skip(t)
-	_, cmd := m.Update(tuitest.Key("left"))
-	assert.Nil(t, cmd, "the table's keys do nothing while the finale is up")
-	assert.True(t, m.FinaleShowing())
+		m.Skip(t)
+		_, cmd := m.Update(tuitest.Key("left"))
+		assert.Nil(t, cmd, "the table's keys do nothing while the finale is up")
+		assert.True(t, m.FinaleShowing())
+	})
 }
 
 func TestFinale_GinForfeitStillEndsOnTheScoreboard(t *testing.T) {
 	t.Parallel()
-	entry := gameEntry(t, "gin_rummy")
-	tb := startTable(t, entry)
-	m := tb.open(t)
-	m.Watch(func() { everyoneElseLeaves(t, tb) })
-	m.Continue(t)
+	synctest.Test(t, func(t *testing.T) {
+		entry := gameEntry(t, "gin_rummy")
+		tb := startTable(t, entry)
+		m := tb.open(t)
+		m.Watch(func() { everyoneElseLeaves(t, tb) })
+		m.Continue(t)
 
-	out := m.Screen()
-	assert.Contains(t, out, "MATCH COMPLETE - alice wins")
-	assert.Regexp(t, `bob\s+0`, out, "the leaver keeps their row on the scoreboard")
+		out := m.Screen()
+		assert.Contains(t, out, "MATCH COMPLETE - alice wins")
+		assert.Regexp(t, `bob\s+0`, out, "the leaver keeps their row on the scoreboard")
+	})
 }
 
 func gameEntry(t *testing.T, slug string) catalog.Entry {
