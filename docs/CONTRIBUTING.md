@@ -109,7 +109,8 @@ Two rules that have each cost a bug:
   `ApplyAction` ends the game as `EndReasonRulesError`, with
   state possibly half-applied and the match recorded unrated.
 
-`AfterPlayerRemoved` returns a `game.LeaveOutcome`. If one seat leaving means the
+`AfterPlayerRemoved` returns a `game.LeaveOutcome` and an error, which ends the match
+unrated as one from `ApplyAction` does. If one seat leaving means the
 match cannot go on (hearts is four-handed or nothing), return
 `game.LeaveInterruptsMatch`: the game then ends `EndReasonInterrupted`, and finalize
 charges only the leavers.

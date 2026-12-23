@@ -1,11 +1,14 @@
 package game
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -63,8 +66,8 @@ func TestEngine_TurnTimeout_CursorOffTheTableIsIgnored(t *testing.T) {
 type interruptingRules struct{ *timeoutRules }
 
 func (*interruptingRules) OnPlayerLeave(*State, string) {}
-func (*interruptingRules) AfterPlayerRemoved(*State, int) LeaveOutcome {
-	return LeaveInterruptsMatch
+func (*interruptingRules) AfterPlayerRemoved(*State, int) (LeaveOutcome, error) {
+	return LeaveInterruptsMatch, nil
 }
 
 func TestEngine_RemovePlayer_InterruptedLeaveIsNotAWin(t *testing.T) {
@@ -77,6 +80,29 @@ func TestEngine_RemovePlayer_InterruptedLeaveIsNotAWin(t *testing.T) {
 
 	assert.True(t, engine.IsFinished())
 	assert.Equal(t, EndReasonInterrupted, endedEvent(t, drainEvents(events)).Reason)
+}
+
+func TestEngine_RemovePlayer_AnErrorAfterTheRemovalEndsTheTable(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	base := setupMockRules()
+	rules := &leaveAwareRules{MockRules: base, err: errors.New("no cards left to run the board")}
+	engine := NewEngine(rules, []*Player{{ID: "a"}, {ID: "b"}, {ID: "c"}},
+		WithTurnTimeout(time.Hour), WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+	t.Cleanup(engine.Close)
+	require.NoError(t, engine.Start())
+
+	engine.RemovePlayer("a")
+
+	assert.Equal(t, EndReasonRulesError, engine.EndReason())
+	assert.True(t, engine.turnDeadline().IsZero(), "a finished table must not auto-play")
+	engine.WithState(func(s *State) {
+		assert.Len(t, s.Players, 2)
+		assert.Len(t, s.LeftPlayers, 1, "the leaver is still recorded")
+	})
+	assert.Contains(t, logs.String(), "no cards left to run the board")
+	assert.NotContains(t, logs.String(), "panicked")
+	base.AssertNotCalled(t, "Standings", mock.Anything)
 }
 
 type sharedFirstRules struct{ *timeoutRules }

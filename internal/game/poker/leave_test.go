@@ -3,6 +3,7 @@ package poker
 import (
 	"testing"
 
+	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 
 	"github.com/stretchr/testify/assert"
@@ -59,6 +60,20 @@ func TestLeave_AllInBeforeTheHandIsDecidedIsStillAForfeit(t *testing.T) {
 	standings := engine.Standings()
 
 	assert.Equal(t, game.Standing{Player: &game.Player{ID: shover}, Place: 3, Left: true}, standings[2])
+}
+
+func TestLeave_WhenTheBoardCannotBeDealtTheTableEndsUnrated(t *testing.T) {
+	t.Parallel()
+	engine := startTable(t, 3)
+	t.Cleanup(engine.Close)
+	for range 2 {
+		require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), ActionCall{}))
+	}
+	engine.WithState(func(state *game.State) { state.Deck = deck.New(nil) })
+
+	engine.RemovePlayer(engine.CurrentPlayerID())
+
+	assert.Equal(t, game.EndReasonRulesError, engine.EndReason())
 }
 
 func bustOneSeat(t *testing.T, engine *game.Engine) string {

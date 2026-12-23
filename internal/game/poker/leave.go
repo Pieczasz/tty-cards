@@ -19,37 +19,32 @@ func (r *Rules) OnPlayerLeave(state *game.State, playerID string) {
 	seat.Acted = true
 }
 
-func (r *Rules) AfterPlayerRemoved(state *game.State, removedIndex int) game.LeaveOutcome {
+func (r *Rules) AfterPlayerRemoved(state *game.State, removedIndex int) (game.LeaveOutcome, error) {
 	extra := game.ExtraOf[State](state)
 	seated := len(state.Players)
 	if seated == 0 {
-		payAllInLeavers(state, extra)
-		return game.LeaveSettled
+		return game.LeaveSettled, payAllInLeavers(state, extra)
 	}
 	extra.DealerIndex = adjustSeatIndex(extra.DealerIndex, removedIndex, seated)
 	if extra.HandComplete() {
-		panicToEndTheTable(finishHand(state, extra))
-		return game.LeaveSettled
+		return game.LeaveSettled, finishHand(state, extra)
 	}
 
 	seatBeforeTheCursor := game.SeatAt(state.CurrentTurn-1, seated)
-	panicToEndTheTable(resolveAfterChange(state, extra, seatBeforeTheCursor))
+	if err := resolveAfterChange(state, extra, seatBeforeTheCursor); err != nil {
+		return game.LeaveSettled, err
+	}
 	if extra.HandComplete() {
-		return game.LeaveSettled
+		return game.LeaveSettled, nil
 	}
-	return game.LeaveKeepsHandOpen
+	return game.LeaveKeepsHandOpen, nil
 }
 
-func payAllInLeavers(state *game.State, extra *State) {
-	if len(contenders(state, extra)) > 0 && !extra.HandComplete() {
-		panicToEndTheTable(resolveAfterChange(state, extra, 0))
+func payAllInLeavers(state *game.State, extra *State) error {
+	if len(contenders(state, extra)) == 0 || extra.HandComplete() {
+		return nil
 	}
-}
-
-func panicToEndTheTable(err error) {
-	if err != nil {
-		panic(err)
-	}
+	return resolveAfterChange(state, extra, 0)
 }
 
 func adjustSeatIndex(seat, removed, nAfter int) int {
