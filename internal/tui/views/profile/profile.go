@@ -112,7 +112,7 @@ func (m *model) load() tea.Cmd {
 	if p == nil || m.loading {
 		return nil
 	}
-	m.loading = true
+	m.loading, m.err, m.historyErr = true, nil, nil
 	return m.global.Load(loadProfile(m.global.RequestContext(), m.global.Profiles, p.UserID))
 }
 
@@ -161,7 +161,7 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.gameFilterIdx = components.CycleIndex(m.gameFilterIdx, 1, len(m.gameFilters))
 	case key == "r":
 		m.resultIdx = components.CycleIndex(m.resultIdx, 1, len(m.resultFilters))
-	case m.failed() && key == retryHint.Key:
+	case (m.failed() || m.loading) && key == retryHint.Key:
 		cmd := m.load()
 		return m, cmd
 	default:
@@ -332,6 +332,9 @@ func (m *model) historyRows(maxItems int) []string {
 	rows := []string{historyTable.Header(m.global.Palette())}
 	if m.historyErr != nil {
 		return append(rows, m.global.Palette().ErrorText.Render("Unable to load match history."))
+	}
+	if m.loading {
+		return append(rows, "Loading match history...")
 	}
 	filtered := m.filteredHistory()
 	if len(filtered) == 0 {
