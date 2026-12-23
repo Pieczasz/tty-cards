@@ -337,20 +337,28 @@ func proxyListener(inner net.Listener, cfg *config.Config) (net.Listener, error)
 	return listener, nil
 }
 
-// EndSessions runs before Close: the restart notice and the terminal restore need the connection.
 func drainServer(stopNewGames, onShutdown func(), server sshServer) {
 	if stopNewGames != nil {
 		stopNewGames()
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), sshDrainTimeout)
-	defer cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		slog.WarnContext(shutdownCtx, "sessions outlasted the drain window; closing them",
-			"error", err, "timeout", sshDrainTimeout)
-	}
+	waitForSessionsToEnd(server)
 	if onShutdown != nil {
 		onShutdown()
 	}
+	endRemainingSessions(server)
+}
+
+func waitForSessionsToEnd(server sshServer) {
+	ctx, cancel := context.WithTimeout(context.Background(), sshDrainTimeout)
+	defer cancel()
+	if err := server.Shutdown(ctx); err != nil {
+		slog.WarnContext(ctx, "sessions outlasted the drain window; closing them",
+			"error", err, "timeout", sshDrainTimeout)
+	}
+}
+
+// EndSessions runs before Close: the restart notice and the terminal restore need the connection.
+func endRemainingSessions(server sshServer) {
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), sessionDrainTimeout)
 	defer cancelWait()
 	quitCtx, cancelQuit := context.WithTimeout(waitCtx, sessionQuitTimeout)
@@ -360,9 +368,8 @@ func drainServer(stopNewGames, onShutdown func(), server sshServer) {
 			"error", err, "timeout", sessionQuitTimeout)
 	}
 	if err := server.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		slog.WarnContext(shutdownCtx, "failed to close ssh server", "error", err)
+		slog.WarnContext(waitCtx, "failed to close ssh server", "error", err)
 	}
-
 	if err := server.WaitSessions(waitCtx); err != nil {
 		slog.WarnContext(waitCtx, "session teardowns outlasted their window; the finalizer drain may wait on their tables",
 			"error", err, "timeout", sessionDrainTimeout)
