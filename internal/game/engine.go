@@ -31,7 +31,7 @@ type Engine struct {
 	endReason     EndReason
 	winner        *Player
 	onIdleRemoved func(playerID string)
-	refused       error
+	nilSeatErr    error
 }
 
 type turnClock struct {
@@ -77,9 +77,9 @@ func FeedCapacity(seats int) int {
 }
 
 func NewEngine(rules Rules, players []*Player, opts ...EngineOption) *Engine {
-	seats, refused := seatCopies(players)
+	seats, nilSeatErr := seatCopies(players)
 	e := &Engine{
-		refused:     refused,
+		nilSeatErr:  nilSeatErr,
 		state:       NewState(rules, seats, nil),
 		broadcaster: broadcaster.New[Event](FeedCapacity(len(players))),
 		clock: turnClock{
@@ -135,8 +135,8 @@ func (e *Engine) whyItCannotStartLocked() error {
 	switch {
 	case e.closed:
 		return errClosed
-	case e.refused != nil:
-		return e.refused
+	case e.nilSeatErr != nil:
+		return e.nilSeatErr
 	case e.state.Phase != Waiting:
 		return errors.New("game already started")
 	case len(e.state.Players) == 0:
@@ -474,7 +474,7 @@ func (e *Engine) snapshotLocked() StateSnapshot {
 		snap.CurrentPlayerName = current.DisplayName()
 		snap.CurrentPlayerID = current.ID
 	}
-	snap.Players, snap.Left = seatSnapshots(state.Players), seatSnapshots(state.LeftPlayers)
+	snap.Players, snap.Leavers = seatSnapshots(state.Players), seatSnapshots(state.LeftPlayers)
 	return snap
 }
 
