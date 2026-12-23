@@ -411,7 +411,8 @@ unnoticed for so long.
 
 - **A dropped connection really holds the seat for 90 seconds.** Turns the server
   plays for you meanwhile no longer count as missed; the third one used to take the
-  seat, sometimes half a minute after the drop, or during a restart.
+  seat, sometimes half a minute after the drop, or during a restart. A link that dies
+  without a word is noticed within a minute, not when TCP gives up on it.
 - **A kicked player cannot rejoin that lobby.** They could come straight back, and
   each return cleared everyone's ready mark.
 - When two of your matches are recorded at the same moment, the table shows the
