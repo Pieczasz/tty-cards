@@ -110,13 +110,13 @@ func TestNewServer_RequiresEveryDependency(t *testing.T) {
 			t.Parallel()
 			deps := full
 			tt.unset(&deps)
-			srv, err := NewServer("127.0.0.1:0", deps)
+			srv, err := NewServer(deps)
 			require.ErrorIs(t, err, ErrMissingDeps)
 			assert.Nil(t, srv)
 		})
 	}
 
-	srv, err := NewServer("127.0.0.1:0", full)
+	srv, err := NewServer(full)
 	require.NoError(t, err)
 	assert.Equal(t, readTimeout, srv.ReadHeaderTimeout, "a slowloris client must be cut off")
 	assert.Equal(t, writeTimeout, srv.WriteTimeout, "a client that never reads the answer must be cut off")

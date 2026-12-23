@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 )
 
-const defaultMaxSubscribers = 64
 const subscriberBuffer = 256
 
 var (
@@ -34,9 +33,6 @@ type subscriber[T any] struct {
 }
 
 func New[T any](maxSubscribers int) *Broadcaster[T] {
-	if maxSubscribers <= 0 {
-		maxSubscribers = defaultMaxSubscribers
-	}
 	return &Broadcaster[T]{
 		subscribers:    make(map[<-chan T]*subscriber[T], maxSubscribers),
 		maxSubscribers: maxSubscribers,

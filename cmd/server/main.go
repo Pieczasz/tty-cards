@@ -217,7 +217,7 @@ func startStatsAPI(
 	health func(ctx context.Context) error,
 ) (func(), <-chan error, error) {
 	addr := net.JoinHostPort(cfg.ServerHost, strconv.Itoa(cfg.APIPort))
-	srv, err := httpapi.NewServer(addr, httpapi.Deps{
+	srv, err := httpapi.NewServer(httpapi.Deps{
 		Sessions:             sessions,
 		Lobbies:              lobbies,
 		Users:                users,
