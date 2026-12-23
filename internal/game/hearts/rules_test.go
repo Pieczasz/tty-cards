@@ -416,8 +416,11 @@ func TestRules_OnPlayerLeave_EndsMatch(t *testing.T) {
 	rules.OnPlayerLeave(state, "p2")
 	assert.True(t, gametest.Extra[*State](t, state).MatchComplete)
 	assert.True(t, rules.CheckWinCondition(state))
-	assert.Equal(t, game.LeaveInterruptsMatch, rules.AfterPlayerRemoved(state, 1),
-		"the match ended on a leave, not on the score")
+
+	outcome, err := rules.AfterPlayerRemoved(state, 1)
+
+	require.NoError(t, err)
+	assert.Equal(t, game.LeaveInterruptsMatch, outcome, "the match ended on a leave, not on the score")
 }
 
 func TestRules_LeaveEndsTheMatchAsInterrupted(t *testing.T) {

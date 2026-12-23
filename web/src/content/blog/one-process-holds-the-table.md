@@ -93,7 +93,7 @@ Removal has an optional hook (`internal/game/rules.go`):
 // internal/game/rules.go
 type PlayerLeaveHandler interface {
 	OnPlayerLeave(state *State, playerID string)
-	AfterPlayerRemoved(state *State, removedIndex int) LeaveOutcome
+	AfterPlayerRemoved(state *State, removedIndex int) (LeaveOutcome, error)
 }
 ```
 
@@ -103,7 +103,8 @@ numbers are still the old ones. `AfterPlayerRemoved` runs once the slice has
 shifted: that is where the button and the blinds move to the new numbering and the
 next actor is picked. Doing either step in the other hook points a marker at the
 wrong player. The returned `LeaveOutcome` tells the engine whether the leave
-settled, left a hand open, or interrupted the whole match.
+settled, left a hand open, or interrupted the whole match. An error ends the table the
+way one from `ApplyAction` does.
 
 The other half lives in the TUI. A view that holds an event subscription has to give
 it back, and the router asks it to through one small interface

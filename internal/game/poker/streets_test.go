@@ -958,8 +958,9 @@ func TestSettleFailure_EndsTheMatch(t *testing.T) {
 		t.Parallel()
 		state, extra := brokenTable()
 
-		assert.Panics(t, func() { (&Rules{}).AfterPlayerRemoved(state, 0) },
-			"a leave reports a deal failure the same way ApplyAction does: the match ends")
+		_, err := (&Rules{}).AfterPlayerRemoved(state, 0)
+
+		require.ErrorContains(t, err, "deck empty", "a leave reports a deal failure the same way ApplyAction does")
 		assert.False(t, extra.HandComplete())
 	})
 }
@@ -1041,8 +1042,10 @@ func TestLeave_TheOnlyPlayerWithChipsBehindStillPaysTheAllIns(t *testing.T) {
 	rules.OnPlayerLeave(state, "c")
 	state.Players = state.Players[:2]
 	state.LeftPlayers = []*game.Player{players[2]}
-	assert.Equal(t, game.LeaveSettled, rules.AfterPlayerRemoved(state, 2), "a closed hand holds nobody")
+	outcome, err := rules.AfterPlayerRemoved(state, 2)
 
+	require.NoError(t, err)
+	assert.Equal(t, game.LeaveSettled, outcome, "a closed hand holds nobody")
 	assert.True(t, extra.HandComplete())
 	assert.Len(t, extra.Table, BoardSize, "the board ran out for the two all-ins")
 	assert.Zero(t, extra.Pool)
@@ -1077,8 +1080,9 @@ func TestLeave_TheLastSeatAbleToBetIsNotAskedToCheckAgainstAllIns(t *testing.T) 
 	rules.OnPlayerLeave(state, "c")
 	state.Players = state.Players[:2]
 	state.LeftPlayers = []*game.Player{players[2]}
-	outcome := rules.AfterPlayerRemoved(state, 2)
+	outcome, err := rules.AfterPlayerRemoved(state, 2)
 
+	require.NoError(t, err)
 	assert.Equal(t, game.LeaveSettled, outcome)
 	assert.True(t, extra.HandComplete(), "b has nobody left to bet against")
 	assert.Len(t, extra.Table, BoardSize)

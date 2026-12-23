@@ -36,7 +36,8 @@ type TurnDurationHandler interface {
 
 type PlayerLeaveHandler interface {
 	OnPlayerLeave(state *State, playerID string)
-	AfterPlayerRemoved(state *State, removedIndex int) LeaveOutcome
+	// An error ends the match unrated, as one from ApplyAction does.
+	AfterPlayerRemoved(state *State, removedIndex int) (LeaveOutcome, error)
 }
 
 type LeaveOutcome uint8

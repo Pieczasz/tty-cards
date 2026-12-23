@@ -319,9 +319,7 @@ func (e *Engine) applyActionLocked(current *Player, action Action) error {
 	err := e.state.Rules.ApplyAction(e.state, action)
 	sameTurnContinues := e.state.takeContinuesTurn()
 	if err != nil {
-		e.state.Logger().Error("rules error ended the table",
-			"error", err, "player_id", current.ID, "action", action.Name())
-		e.endGameLocked(nil, EndReasonRulesError)
+		e.endOnRulesErrorLocked(err, current.ID, action.Name())
 		return fmt.Errorf("apply action: %w", err)
 	}
 	if e.state.Rules.CheckWinCondition(e.state) {
@@ -334,6 +332,11 @@ func (e *Engine) applyActionLocked(current *Player, action Action) error {
 	e.advanceTurnLocked()
 	e.broadcaster.Broadcast(Event{Type: EventTurnAdvanced})
 	return nil
+}
+
+func (e *Engine) endOnRulesErrorLocked(err error, playerID, move string) {
+	e.state.Logger().Error("rules error ended the table", "error", err, "player_id", playerID, "action", move)
+	e.endGameLocked(nil, EndReasonRulesError)
 }
 
 func (e *Engine) finishGameLocked(fallback *Player, reason EndReason) {
@@ -393,7 +396,11 @@ func (e *Engine) removePlayerLocked(playerID string) {
 
 	outcome := LeaveSettled
 	if leaveHandler != nil {
-		outcome = leaveHandler.AfterPlayerRemoved(e.state, seat)
+		var err error
+		if outcome, err = leaveHandler.AfterPlayerRemoved(e.state, seat); err != nil {
+			e.endOnRulesErrorLocked(err, playerID, "leave")
+			return
+		}
 	}
 	e.broadcaster.Broadcast(Event{Type: EventPlayerLeft, PlayerID: playerID})
 	e.settleAfterLeaveLocked(outcome)

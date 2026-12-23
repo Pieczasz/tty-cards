@@ -233,6 +233,7 @@ type leaveAwareRules struct {
 	onLeave      func(state *State, playerID string)
 	afterRemoved func(state *State, removedIndex int)
 	outcome      LeaveOutcome
+	err          error
 }
 
 func (r *leaveAwareRules) OnPlayerLeave(state *State, playerID string) {
@@ -241,11 +242,11 @@ func (r *leaveAwareRules) OnPlayerLeave(state *State, playerID string) {
 	}
 }
 
-func (r *leaveAwareRules) AfterPlayerRemoved(state *State, removedIndex int) LeaveOutcome {
+func (r *leaveAwareRules) AfterPlayerRemoved(state *State, removedIndex int) (LeaveOutcome, error) {
 	if r.afterRemoved != nil {
 		r.afterRemoved(state, removedIndex)
 	}
-	return r.outcome
+	return r.outcome, r.err
 }
 
 func TestEngine_RemovePlayer_BeforeStartRunsNoLeaveHooks(t *testing.T) {

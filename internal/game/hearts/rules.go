@@ -303,6 +303,6 @@ func (r *Rules) OnPlayerLeave(state *game.State, _ string) {
 	game.ExtraOf[State](state).MatchComplete = true
 }
 
-func (r *Rules) AfterPlayerRemoved(_ *game.State, _ int) game.LeaveOutcome {
-	return game.LeaveInterruptsMatch
+func (r *Rules) AfterPlayerRemoved(_ *game.State, _ int) (game.LeaveOutcome, error) {
+	return game.LeaveInterruptsMatch, nil
 }
