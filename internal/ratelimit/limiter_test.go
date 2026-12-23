@@ -243,3 +243,15 @@ func TestSlidingWindow_Refund(t *testing.T) {
 	limiter.Refund("b")
 	assert.Equal(t, 1, limiter.Size(), "a key refunded to nothing is still tracked")
 }
+
+func TestAllow_ACrowdDoesNotMakeItForgetWhoIsOverTheLimit(t *testing.T) {
+	t.Parallel()
+	limiter := ratelimit.New(1, time.Hour)
+	require.True(t, limiter.Allow("spent"))
+
+	for i := range 5000 {
+		require.True(t, limiter.Allow(strconv.Itoa(i)))
+	}
+
+	assert.False(t, limiter.Allow("spent"), "a few thousand other clients bought a new budget")
+}
