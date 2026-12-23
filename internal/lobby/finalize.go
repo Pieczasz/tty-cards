@@ -3,6 +3,7 @@ package lobby
 import (
 	"context"
 	"log/slog"
+	"runtime/debug"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/broadcaster"
@@ -34,19 +35,29 @@ func (over finishedGame) logger() *slog.Logger {
 		"reason", over.reason.String(), "player_ids", over.playerIDs)
 }
 
-func (m *Manager) finalize(over finishedGame) {
-	if m.matchRepo == nil {
+// Has to be deferred directly: recover returns nil when called any deeper.
+func (over finishedGame) recoverLostMatch(ctx context.Context) {
+	r := recover()
+	if r == nil {
 		return
+	}
+	over.logger().ErrorContext(ctx, "panic while recording a finished match", "panic", r, "stack", string(debug.Stack()))
+	observability.MatchFinalize(ctx, "error", over.isRanked)
+}
+
+func (m *Manager) finalize(over finishedGame) (written map[uuid.UUID]db.StoredRating) {
+	if m.matchRepo == nil {
+		return nil
 	}
 	if over.game.Slug == "" {
 		over.logger().ErrorContext(m.appCtx, "finished match dropped; the lobby recorded no game")
 		observability.MatchFinalize(m.appCtx, "dropped", over.isRanked)
-		return
+		return nil
 	}
 	// Detached from the app context: a match ending during the drain must still be written.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.appCtx), finalizeTimeout)
 	defer cancel()
-	m.persist(ctx, over)
+	return m.persist(ctx, over)
 }
 
 func unratedReason(reason game.EndReason, shuttingDown bool) string {
@@ -74,21 +85,21 @@ func (r matchResult) casualSeats() []db.Seat {
 	return r.seats
 }
 
-func (m *Manager) persist(ctx context.Context, over finishedGame) {
+func (m *Manager) persist(ctx context.Context, over finishedGame) (written map[uuid.UUID]db.StoredRating) {
 	res, ok := over.resultToRecord(ctx)
 	if !ok {
 		observability.MatchFinalize(ctx, "dropped", over.isRanked)
-		return
+		return nil
 	}
 	rated := over.isRanked && m.mayRate(ctx, over)
 	written, err := m.recordFinishedMatch(ctx, res, rated)
 	if err != nil {
 		over.logger().ErrorContext(ctx, "record finished match", "error", err, "rated", rated)
 		observability.MatchFinalize(ctx, "error", over.isRanked)
-		return
+		return nil
 	}
 	observability.MatchFinalize(ctx, "ok", over.isRanked)
-	m.refreshRatings(over.game.Slug, written)
+	return written
 }
 
 func (over finishedGame) resultToRecord(ctx context.Context) (matchResult, bool) {

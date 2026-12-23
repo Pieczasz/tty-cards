@@ -824,7 +824,8 @@ func TestFinalize_ALostMatchNamesItsPlayersAndIsCounted(t *testing.T) {
 		breakWrite func(*mock.Call)
 		wantLog    string
 	}{
-		"the write fails": {func(c *mock.Call) { c.Return(assert.AnError) }, "record finished match"},
+		"the write fails":  {func(c *mock.Call) { c.Return(assert.AnError) }, "record finished match"},
+		"the write panics": {func(c *mock.Call) { c.Panic("driver bug") }, "panic while recording a finished match"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
