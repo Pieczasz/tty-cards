@@ -9,7 +9,9 @@ import (
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
+	"github.com/Pieczasz/tty-cards/internal/game/crazyeight"
 	"github.com/Pieczasz/tty-cards/internal/game/gametest"
+	"github.com/Pieczasz/tty-cards/internal/game/hearts"
 	"github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
@@ -109,6 +111,47 @@ func TestCrowdedTable_ThePokerBoardAndEverySeatAreOnTheFrame(t *testing.T) {
 						assert.Contains(t, frame, longName(seat)[:readableName], "%s\n%s", size, frame)
 					}
 					assert.Equal(t, seats, strings.Count(frame, "bet 5000"), "%s\n%s", size, frame)
+				})
+			})
+		}
+	}
+}
+
+func namedTable(t *testing.T, slug string, nameLength int, arrange func(*game.State)) tea.Model {
+	t.Helper()
+	return crowdedTable(t, slug, 4, func(s *game.State) {
+		for i, p := range s.Players {
+			p.Name = strings.Repeat(string(rune('a'+i)), nameLength)
+		}
+		s.CurrentTurn = 0
+		arrange(s)
+	})
+}
+
+func TestTable_TheMiddleIsWholeBesideNamesOfEveryLength(t *testing.T) {
+	t.Parallel()
+	for slug, table := range map[string]struct {
+		middle  []string
+		arrange func(*testing.T, *game.State)
+	}{
+		"hearts": {[]string{"Hearts: not yet broken", "Pass: across", "0/3 chosen"}, func(t *testing.T, s *game.State) {
+			t.Helper()
+			gametest.Extra[*hearts.State](t, s).PassDirection = hearts.PassAcross
+		}},
+		"crazy_eights": {[]string{"Diamonds"}, func(t *testing.T, s *game.State) {
+			t.Helper()
+			gametest.Extra[*crazyeight.State](t, s).CurrentSuit = deck.Diamonds
+		}},
+	} {
+		for nameLength := 3; nameLength <= 16; nameLength++ {
+			t.Run(fmt.Sprintf("%s/%d", slug, nameLength), func(t *testing.T) {
+				t.Parallel()
+				m := namedTable(t, slug, nameLength, func(s *game.State) { table.arrange(t, s) })
+
+				atNarrowSizes(m, func(frame, size string) {
+					for _, words := range table.middle {
+						assert.Contains(t, strings.ReplaceAll(frame, "\u2060", ""), words, "%s\n%s", size, frame)
+					}
 				})
 			})
 		}
