@@ -23,6 +23,8 @@ const (
 	maxEnvRequests           = 32
 	maxEnvBytes              = 8 << 10
 	discardEvery             = time.Second
+	readChunk                = 4 << 10
+	writeStall               = 10 * time.Second
 )
 
 type connSessions struct {
@@ -60,9 +62,9 @@ func closeSessionless(timeout time.Duration) ssh.ConnCallback {
 }
 
 func limitSessionChannels(next ssh.ChannelHandler) ssh.ChannelHandler {
+	warned := ratelimit.New(1, refusalWarnEvery)
 	return func(srv *ssh.Server, conn *gossh.ServerConn, newChan gossh.NewChannel, ctx ssh.Context) {
 		cs, _ := ctx.Value(ctxKeyConnSessions).(*connSessions)
-	warned := ratelimit.New(1, refusalWarnEvery)
 		if cs.opened.Add(1) > maxChannelsPerConnection {
 			// Closed without a refusal: writing one would wait on a client that has stopped reading.
 			_ = conn.Close()
@@ -77,7 +79,7 @@ func limitSessionChannels(next ssh.ChannelHandler) ssh.ChannelHandler {
 			return
 		}
 		defer cs.open.Add(-1)
-		next(srv, conn, sessionChannel{NewChannel: newChan, ctx: ctx, conn: cs}, ctx)
+		next(srv, conn, sessionChannel{NewChannel: newChan, ctx: ctx, conn: cs, peer: conn}, ctx)
 	}
 }
 
@@ -91,6 +93,7 @@ type sessionChannel struct {
 	gossh.NewChannel
 	ctx  ssh.Context
 	conn *connSessions
+	peer io.Closer
 }
 
 func (c sessionChannel) Accept() (gossh.Channel, <-chan *gossh.Request, error) {
@@ -99,42 +102,100 @@ func (c sessionChannel) Accept() (gossh.Channel, <-chan *gossh.Request, error) {
 		return nil, nil, fmt.Errorf("accept session channel: %w", err)
 	}
 	admitted := make(chan *gossh.Request)
-	drained := &drainedChannel{Channel: ch, gate: &requestGate{conn: c.conn}, closed: make(chan struct{})}
+	drained := newDrainedChannel(ch, &requestGate{conn: c.conn}, c.hangUpStalled)
+	go drained.takeInput()
 	go discard(ch.Stderr(), drained.closed)
 	go c.admitRequests(drained, reqs, admitted)
 	return drained, admitted, nil
 }
 
+func (c sessionChannel) hangUpStalled() {
+	slog.InfoContext(c.ctx, "closing ssh connection: the client stopped taking output",
+		"client_net", clientNet(c.ctx.RemoteAddr()), "stalled", writeStall)
+	_ = c.peer.Close()
+}
+
 // x/crypto queues what a client sends until it is read, even after our own close, at up to 100 MiB of heap a channel.
+// So it is read whether or not the session does, and at most maxHeldInput of it is kept.
 type drainedChannel struct {
 	gossh.Channel
-	gate    *requestGate
-	reading sync.Mutex
-	drain   sync.Once
-	closed  chan struct{}
+	gate      *requestGate
+	onStall   func()
+	closed    chan struct{}
+	mu        sync.Mutex
+	changed   *sync.Cond
+	held      []byte
+	inputDone error
 }
 
-// One reader at a time: x/crypto wakes a single waiter at EOF and would park a second one for good.
-func (c *drainedChannel) Read(p []byte) (int, error) {
-	c.reading.Lock()
-	defer c.reading.Unlock()
-	n, err := c.Channel.Read(p)
-	if err != nil {
-		c.discardTheRest()
+func newDrainedChannel(ch gossh.Channel, gate *requestGate, onStall func()) *drainedChannel {
+	c := &drainedChannel{Channel: ch, gate: gate, onStall: onStall, closed: make(chan struct{})}
+	c.changed = sync.NewCond(&c.mu)
+	return c
+}
+
+func (c *drainedChannel) takeInput() {
+	chunk := make([]byte, readChunk)
+	for {
+		n, err := c.Channel.Read(chunk)
+		c.hold(chunk[:n], err)
+		if err != nil {
+			discard(c.Channel, c.closed)
+			return
+		}
 	}
-	return n, err //nolint:wrapcheck // io.EOF has to reach the session as itself
 }
 
-func (c *drainedChannel) discardTheRest() {
-	c.drain.Do(func() { go discard(c, c.closed) })
+func (c *drainedChannel) hold(input []byte, done error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.inputDone != nil {
+		return
+	}
+	c.held = append(c.held, input[:min(len(input), maxHeldInput-len(c.held))]...)
+	c.inputDone = done
+	c.changed.Broadcast()
+}
+
+func (c *drainedChannel) Read(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for len(c.held) == 0 && c.inputDone == nil {
+		c.changed.Wait()
+	}
+	if len(c.held) == 0 {
+		return 0, c.inputDone
+	}
+	n := copy(p, c.held)
+	c.held = append(c.held[:0], c.held[n:]...)
+	return n, nil
+}
+
+func (c *drainedChannel) Write(p []byte) (int, error) {
+	return stallWriter{c.Channel, c.onStall}.Write(p)
+}
+
+func (c *drainedChannel) Stderr() io.ReadWriter {
+	return stallWriter{c.Channel.Stderr(), c.onStall}
+}
+
+// A client that grants no window blocks a write for good, and with it the session's event loop or the refusal it was owed.
+type stallWriter struct {
+	io.ReadWriter
+	onStall func()
+}
+
+func (w stallWriter) Write(p []byte) (int, error) {
+	stalled := time.AfterFunc(writeStall, w.onStall)
+	defer stalled.Stop()
+	return w.ReadWriter.Write(p) //nolint:wrapcheck // a pass-through
 }
 
 // Ends the session itself: a client that never confirms the close would otherwise hold its connection open for good.
 func (c *drainedChannel) Close() error {
 	c.gate.end()
-	err := c.Channel.Close()
-	c.discardTheRest()
-	return err //nolint:wrapcheck // a pass-through
+	c.hold(nil, io.EOF)
+	return c.Channel.Close() //nolint:wrapcheck // a pass-through
 }
 
 // A client may go on sending after its EOF, and x/crypto queues that too: only the channel's close ends it.
