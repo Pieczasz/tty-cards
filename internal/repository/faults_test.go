@@ -192,7 +192,7 @@ func TestFinalizeRetriesATransactionPostgresAborted(t *testing.T) {
 			for seat := range got.rankings {
 				assert.Equal(t, want.rankings[seat].Elo, got.rankings[seat].Elo, "seat %d", seat)
 				assert.Equal(t, uint64(1), got.rankings[seat].MatchesPlayed, "seat %d", seat)
-				assert.Equal(t, got.rankings[seat].Elo, written[got.rankings[seat].UserID], "seat %d: what the retry reported", seat)
+				assert.Equal(t, stored(got.rankings[seat]), written[got.rankings[seat].UserID], "seat %d: what the retry reported", seat)
 			}
 			assert.Len(t, written, len(ids))
 		})

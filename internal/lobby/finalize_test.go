@@ -1019,7 +1019,7 @@ func seated(n uint64) *game.Player {
 func TestFinalize_RefreshesTheSeatedPlayersRatings(t *testing.T) {
 	t.Parallel()
 	leader, guest := seated(1), seated(2)
-	written := map[uuid.UUID]uint32{leader.UserID: 1516, guest.UserID: 1484}
+	written := map[uuid.UUID]db.StoredRating{leader.UserID: {Elo: 1516}, guest.UserID: {Elo: 1484}}
 	repo := new(MockMatchRepo)
 	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), mock.Anything).
 		Return(written, nil)
@@ -1063,8 +1063,8 @@ func TestRefreshRatings_FollowsEachPlayerToTheirCurrentTable(t *testing.T) {
 	quiet, err := there.Subscribe(moved.ID)
 	require.NoError(t, err)
 
-	m.refreshRatings("mockgame", map[uuid.UUID]uint32{stayed.UserID: 1520, moved.UserID: 1480, gone.UserID: 1400})
-	m.refreshRatings("mockgame", map[uuid.UUID]uint32{moved.UserID: 1480})
+	m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{stayed.UserID: {Elo: 1520}, moved.UserID: {Elo: 1480}, gone.UserID: {Elo: 1400}})
+	m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{moved.UserID: {Elo: 1480}})
 
 	assert.Equal(t, uint32(1520), here.Snapshot().Leader.Elo)
 	assert.Equal(t, uint32(1480), there.Snapshot().Leader.Elo)
@@ -1072,11 +1072,24 @@ func TestRefreshRatings_FollowsEachPlayerToTheirCurrentTable(t *testing.T) {
 	assert.Nil(t, m.FindLobbyByPlayer(gone))
 }
 
+func TestRefreshRatings_ALateReplyDoesNotBringBackAnOlderRating(t *testing.T) {
+	t.Parallel()
+	m := newTestManager(t, nil)
+	p := seated(1)
+	l, err := m.CreateLobby(p, WithCardGame("mockgame"))
+	require.NoError(t, err)
+
+	m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{p.UserID: {Elo: 1530, MatchesPlayed: 12}})
+	m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{p.UserID: {Elo: 1516, MatchesPlayed: 11}})
+
+	assert.Equal(t, uint32(1530), l.Snapshot().Leader.Elo)
+}
+
 func TestRefreshRatings_ASeatlessPlayerSitsDownWithTheWrittenRating(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
 	forfeiter, joiner, host := seated(3), seated(4), seated(5)
-	m.refreshRatings("mockgame", map[uuid.UUID]uint32{forfeiter.UserID: 1486, joiner.UserID: 1456})
+	m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{forfeiter.UserID: {Elo: 1486}, joiner.UserID: {Elo: 1456}})
 
 	own, err := m.CreateLobby(forfeiter, WithCardGame("mockgame"))
 	require.NoError(t, err)
@@ -1100,7 +1113,7 @@ func TestDisconnectPlayer_ForgetsTheWrittenRatingsOfASeatlessPlayer(t *testing.T
 	t.Parallel()
 	m := newTestManager(t, nil)
 	p := seated(3)
-	m.refreshRatings("mockgame", map[uuid.UUID]uint32{p.UserID: 1486})
+	m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{p.UserID: {Elo: 1486}})
 	m.mu.RLock()
 	require.NotEmpty(t, m.freshRatings, "the write was not kept for the seatless player")
 	m.mu.RUnlock()
@@ -1130,7 +1143,7 @@ func TestRefreshRatings_DoesNotRaceReadersOfTheOldSeat(t *testing.T) {
 		})
 	}
 	for i := range 200 {
-		m.refreshRatings("mockgame", map[uuid.UUID]uint32{p.UserID: uint32(1500 + i)})
+		m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{p.UserID: {Elo: uint32(1500 + i)}})
 	}
 	wg.Wait()
 	assert.Equal(t, uint32(1699), l.Snapshot().Leader.Elo)

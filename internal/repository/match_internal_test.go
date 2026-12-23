@@ -169,4 +169,4 @@ func TestIsUniqueViolation(t *testing.T) {
 	}
 }
 
-func finalizeErr(_ map[uuid.UUID]uint32, err error) error { return err }
+func finalizeErr(_ map[uuid.UUID]db.StoredRating, err error) error { return err }

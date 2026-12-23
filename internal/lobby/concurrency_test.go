@@ -514,14 +514,14 @@ func (r *countingMatchRepo) RecordCasualMatch(context.Context, db.GameRef, []db.
 
 func (r *countingMatchRepo) FinalizeRankedMatch(
 	context.Context, db.GameRef, []db.Seat,
-) (map[uuid.UUID]uint32, error) {
+) (map[uuid.UUID]db.StoredRating, error) {
 	r.writes.Add(1)
 	return nil, nil
 }
 
 func (r *countingMatchRepo) FinalizeInterruptedMatch(
 	context.Context, db.GameRef, []db.Seat,
-) (map[uuid.UUID]uint32, error) {
+) (map[uuid.UUID]db.StoredRating, error) {
 	r.writes.Add(1)
 	return nil, nil
 }

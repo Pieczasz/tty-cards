@@ -92,6 +92,7 @@ type Write struct {
 	UserID uuid.UUID
 	Elo    uint32
 	Delta  int
+	Played uint64
 }
 
 type Result struct {
@@ -115,7 +116,9 @@ func Rate(t Table) (Result, error) {
 			return Result{}, fmt.Errorf("no ranking row for user %s", seat.UserID)
 		}
 		stored := elo.ToUint32(newRatings[seat.UserID.String()])
-		writes = append(writes, Write{UserID: seat.UserID, Elo: stored, Delta: int(stored) - int(current.Elo)})
+		writes = append(writes, Write{
+			UserID: seat.UserID, Elo: stored, Delta: int(stored) - int(current.Elo), Played: current.MatchesPlayed + 1,
+		})
 	}
 	return Result{Writes: writes, CappedPairs: t.cappedPairs()}, nil
 }

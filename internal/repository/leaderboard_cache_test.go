@@ -164,7 +164,7 @@ func TestUserRepository_BestPlayersShowsARankedResultAtOnce(t *testing.T) {
 			require.NotEmpty(t, best)
 			for _, r := range best {
 				if want, ok := written[r.UserID]; ok {
-					assert.Equal(t, want, r.Elo, "the leaderboard still serves the rating from before the match")
+					assert.Equal(t, want, stored(r), "the leaderboard still serves the rating from before the match")
 				}
 			}
 		})

@@ -47,8 +47,8 @@ func TestFinalizeRankedMatchSkipsAnErasedSeat(t *testing.T) {
 	}
 
 	assert.Greater(t, rankingOf(t, gormDB, second, gameID).Elo, rankingOf(t, gormDB, third, gameID).Elo)
-	assert.Equal(t, map[uuid.UUID]uint32{
-		second: rankingOf(t, gormDB, second, gameID).Elo, third: rankingOf(t, gormDB, third, gameID).Elo,
+	assert.Equal(t, map[uuid.UUID]db.StoredRating{
+		second: stored(rankingOf(t, gormDB, second, gameID)), third: stored(rankingOf(t, gormDB, third, gameID)),
 	}, written, "the finalize reported what it stored")
 	deltas := lastMatchDeltas(t, gormDB)
 	assert.Len(t, deltas, 3)
@@ -128,7 +128,7 @@ func TestFinalizeInterruptedMatchChargesOnlyTheLeaver(t *testing.T) {
 	quit := rankingOf(t, gormDB, leaver, gameID)
 	assert.Less(t, quit.Elo, uint32(1500), "the leaver quit for free")
 	assert.Equal(t, uint64(11), quit.MatchesPlayed, "the leaver's rated loss is a match played")
-	assert.Equal(t, map[uuid.UUID]uint32{leaver: quit.Elo}, written, "only the leaver's row was written")
+	assert.Equal(t, map[uuid.UUID]db.StoredRating{leaver: stored(quit)}, written, "only the leaver's row was written")
 
 	deltas := lastMatchDeltas(t, gormDB)
 	assert.Zero(t, deltas[first])

@@ -114,7 +114,7 @@ func (m *Manager) mayRate(ctx context.Context, over finishedGame) bool {
 	return why == ""
 }
 
-func (m *Manager) refreshRatings(slug string, written map[uuid.UUID]uint32) {
+func (m *Manager) refreshRatings(slug string, written map[uuid.UUID]db.StoredRating) {
 	if len(written) == 0 {
 		return
 	}
@@ -132,12 +132,15 @@ func (m *Manager) refreshRatings(slug string, written map[uuid.UUID]uint32) {
 	}
 }
 
-func (m *Manager) storeFreshRatingsLocked(slug string, written map[uuid.UUID]uint32) (tables map[*Lobby]struct{}) {
+func (m *Manager) storeFreshRatingsLocked(slug string, written map[uuid.UUID]db.StoredRating) (tables map[*Lobby]struct{}) {
 	tables = make(map[*Lobby]struct{}, len(written))
 	for id, rating := range written {
 		key := id.String()
 		if m.freshRatings[key] == nil {
-			m.freshRatings[key] = make(map[string]uint32, 1)
+			m.freshRatings[key] = make(map[string]db.StoredRating, 1)
+		}
+		if rating.MatchesPlayed < m.freshRatings[key][slug].MatchesPlayed {
+			continue
 		}
 		m.freshRatings[key][slug] = rating
 		if l := m.playerLobby[key]; l != nil {
@@ -148,7 +151,7 @@ func (m *Manager) storeFreshRatingsLocked(slug string, written map[uuid.UUID]uin
 }
 
 //nolint:wrapcheck // wrapping it again logged "finalize ranked match: finalize ranked match"
-func (m *Manager) recordFinishedMatch(ctx context.Context, res matchResult, rated bool) (map[uuid.UUID]uint32, error) {
+func (m *Manager) recordFinishedMatch(ctx context.Context, res matchResult, rated bool) (map[uuid.UUID]db.StoredRating, error) {
 	switch {
 	case !rated:
 		return nil, m.matchRepo.RecordCasualMatch(ctx, res.ref, res.casualSeats())
