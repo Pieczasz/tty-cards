@@ -78,7 +78,7 @@ func SoakAmongRandomMoves(t *testing.T, g Game) {
 		engine := g.table(rt, g.drawSeats(rt))
 		defer engine.Close()
 		// rapid's own ranges favour small numbers, and would end most tables within a few moves.
-		luck := rand.New(rand.NewPCG(rapid.Uint64().Draw(rt, "leave seed"), 0)) //nolint:gosec // it has to replay, not to be secret
+		luck := rand.New(rand.NewPCG(rapid.Uint64().Draw(rt, "leave seed"), 0)) //nolint:gosec // G404: not a secret
 
 		for step := 0; step < soakSteps && !engine.IsFinished(); step++ {
 			if leaver, ok := g.drawLeaver(luck, engine); ok {
