@@ -37,6 +37,12 @@ x-defaults: &defaults
   # Threads count against it, and a Go runtime dies when it cannot start one.
   pids_limit: 512
 
+x-sidecar: &sidecar
+  <<: *defaults
+  restart: unless-stopped
+  oom_score_adj: 500
+  cap_drop: [ALL]
+
 services:
   # The backend refuses a plaintext database outside ENV=development, so the bundled
   # Postgres serves TLS with a self-signed certificate made here on first start.
@@ -417,17 +423,14 @@ services:
   # on loopback (below) through an SSH tunnel to the host.
   alloy:
     image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
-    restart: unless-stopped
     mem_limit: 256m
     cpus: 0.4
-    oom_score_adj: 500
-    <<: *defaults
+    <<: *sidecar
     # Dropping NET_RAW and the rest keeps a compromised sidecar from spoofing another
     # service on its network. Alloy runs as root over a data directory the image gives
     # to its alloy user (473, mode 770), so root needs DAC_OVERRIDE to reach it, and
     # nothing more: Docker is reached over TCP through the socket proxy. The other
     # sidecars below run as their own non-root users and need no capability.
-    cap_drop: [ALL]
     cap_add: [DAC_OVERRIDE]
     volumes:
       - ./internal/config/alloy/config.alloy:/etc/alloy/config.alloy:ro
@@ -471,15 +474,12 @@ services:
   # container's environment, DB_PASSWORD among it.
   docker-socket-proxy:
     image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
-    restart: unless-stopped
     mem_limit: 32m
     cpus: 0.1
-    oom_score_adj: 500
-    <<: *defaults
+    <<: *sidecar
     # Root rather than the image's 65534, because the docker group's id differs per
     # host. With no capabilities, root here opens the socket it owns and nothing else.
     user: "0:0"
-    cap_drop: [ALL]
     read_only: true
     command:
       - -listenip=0.0.0.0
@@ -495,12 +495,9 @@ services:
 
   loki:
     image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
-    restart: unless-stopped
     mem_limit: 512m
     cpus: 0.3
-    oom_score_adj: 500
-    <<: *defaults
-    cap_drop: [ALL]
+    <<: *sidecar
     command: -config.file=/etc/loki/loki.yaml
     # Go does not read the cgroup limit, so without this the GC lets the heap grow
     # until the kernel kills it. ~80% of mem_limit; the same holds for tempo.
@@ -517,12 +514,9 @@ services:
 
   tempo:
     image: grafana/tempo:2.10.11@sha256:e9b87299373f864bcab2ec24e7c65a02569128587f7db375fd2f6d7a0cd2a745
-    restart: unless-stopped
     mem_limit: 384m
     cpus: 0.2
-    oom_score_adj: 500
-    <<: *defaults
-    cap_drop: [ALL]
+    <<: *sidecar
     command: -config.file=/etc/tempo/tempo.yaml
     environment:
       - GOMEMLIMIT=307MiB
@@ -535,12 +529,9 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
-    restart: unless-stopped
     mem_limit: 512m
     cpus: 0.3
-    oom_score_adj: 500
-    <<: *defaults
-    cap_drop: [ALL]
+    <<: *sidecar
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --web.enable-remote-write-receiver
@@ -570,12 +561,9 @@ services:
   # setup in docs/SECURITY.md, "Alert delivery").
   alertmanager:
     image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
-    restart: unless-stopped
     mem_limit: 64m
     cpus: 0.1
-    oom_score_adj: 500
-    <<: *defaults
-    cap_drop: [ALL]
+    <<: *sidecar
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
@@ -599,12 +587,9 @@ services:
 
   grafana:
     image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
-    restart: unless-stopped
     mem_limit: 512m
     cpus: 0.2
-    oom_score_adj: 500
-    <<: *defaults
-    cap_drop: [ALL]
+    <<: *sidecar
     volumes:
       - ./internal/config/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ./internal/config/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
