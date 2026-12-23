@@ -527,7 +527,7 @@ func TestUserRepository_UpdateUserActivityWritesNoAssociations(t *testing.T) {
 	repo := repository.NewUserRepository(database)
 	ctx := t.Context()
 
-	user, key, err := repo.RegisterUserWithSSHKey(ctx, "assoc_owner", "assoc_fp")
+	user, _, err := repo.RegisterUserWithSSHKey(ctx, "assoc_owner", "assoc_fp")
 	require.NoError(t, err)
 	game := &db.Game{Slug: "assoc_game", Name: "AssocGame"}
 	require.NoError(t, database.Create(game).Error)
@@ -556,13 +556,11 @@ func TestUserRepository_UpdateUserActivityWritesNoAssociations(t *testing.T) {
 	require.NoError(t, database.Model(&db.User{}).Count(&users).Error)
 	assert.Equal(t, int64(1), games, "logging in inserted a game row")
 	assert.Equal(t, int64(1), users, "logging in inserted a user row")
-	_ = key
 }
 
 type deletionFixture struct {
 	leaver *db.User
 	other  *db.User
-	game   *db.Game
 	match  *db.Match
 }
 
@@ -592,7 +590,7 @@ func seedDeletionFixture(t *testing.T, database *gorm.DB, repo db.UserRepository
 		MatchID: match.ID, UserID: other.ID, Placement: 2, EloDelta: -12,
 	}).Error)
 
-	return deletionFixture{leaver: leaver, other: other, game: game, match: match}
+	return deletionFixture{leaver: leaver, other: other, match: match}
 }
 
 func assertIdentityErased(t *testing.T, database *gorm.DB, f deletionFixture) {

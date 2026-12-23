@@ -78,9 +78,8 @@ func TestEnsureHostKeyPermissions(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		mode    os.FileMode
-		wantErr string
+		name string
+		mode os.FileMode
 	}{
 		{name: "already private", mode: 0o600},
 		{name: "group readable is tightened", mode: 0o640},
@@ -287,7 +286,6 @@ type stubSession struct {
 	addr   net.Addr
 	errOut bytes.Buffer
 	exited int
-	closed bool
 	gone   bool
 }
 
@@ -296,7 +294,7 @@ func (s *stubSession) User() string             { return s.user }
 func (s *stubSession) RemoteAddr() net.Addr     { return s.addr }
 func (s *stubSession) Stderr() io.ReadWriter    { return &s.errOut }
 func (s *stubSession) Exit(code int) error      { s.exited = code; return nil }
-func (s *stubSession) Close() error             { s.closed = true; return nil }
+func (s *stubSession) Close() error             { return nil }
 
 func (s *stubSession) Context() ssh.Context {
 	ctx := newStubSSHContext(s.addr)
