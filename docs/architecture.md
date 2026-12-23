@@ -62,13 +62,13 @@ internal and holds only Alloy and the docker socket proxy.
 | session input | 1 KiB/s after a 16 KiB burst; 32 KiB without a pause; bytes >= 0x80 dropped; read at most every 16ms; signals refused | `ssh.inputGuard`, `ssh.pacedReader` |
 | silent client | asked for a reply every 15s; closed after 40s without one, so the grace starts before a third missed turn | `ssh.hangUpWhenDead` |
 | unread input | always read, at most 32 KiB kept for the session | `ssh.drainedChannel` |
-| session output | a write the client has not taken for 10s closes the connection | `ssh.stallWriter` |
+| session output | a write the client has not taken for 10s closes the connection | `ssh.stallWriter`, `ssh.throttledConn` |
 | terminal messages | 60/s after a burst of 120 (keys, mouse, paste, reports); the excess is dropped | `ssh.sessionState.filter` |
 | window changes | at most one per 100ms, latest wins | `ssh.resizeThrottle` |
 | views built | one per 50ms while the screen changes, always ending on the last state | `ssh.pacedModel` |
 | terminal size | tiers 250x80 down to a 120x40 floor inside a 5M-cell budget | `internal/ssh/termsize.go` |
 | stats API | `API_REQUESTS_PER_MINUTE` per network | `httpapi.withRateLimit` |
-| disconnect grace | 90s mid-game; waiting seats leave immediately | `lobby.DisconnectPlayer` |
+| disconnect grace | 90s mid-game; waiting seats leave immediately; turns missed in it count unless the player has moved since the last one | `lobby.DisconnectPlayer` |
 
 Network limits key on `ratelimit.NetKey` (IPv6 /64). Auth and registration also
 spend `ratelimit.WideKey` (IPv6 /48).
