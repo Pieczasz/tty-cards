@@ -80,13 +80,12 @@ type leaderboardEntry struct {
 	Elo      uint32 `json:"elo"`
 }
 
-func NewServer(addr string, deps Deps) (*http.Server, error) {
+func NewServer(deps Deps) (*http.Server, error) {
 	h, err := newHandler(deps)
 	if err != nil {
 		return nil, err
 	}
 	return &http.Server{
-		Addr:              addr,
 		Handler:           h,
 		ReadHeaderTimeout: readTimeout,
 		ReadTimeout:       readTimeout,
