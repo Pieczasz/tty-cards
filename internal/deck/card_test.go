@@ -19,13 +19,13 @@ func TestAllRanks_ListsEveryRankOnceInOrder(t *testing.T) {
 		}
 	}
 
-	for rank := Ace; rank <= Joker; rank++ {
+	for rank := Ace; rank <= King; rank++ {
 		assert.Truef(t, seen[rank], "AllRanks is missing standard rank %d", rank)
 	}
 	for rank := Zero; rank <= WildDrawFour; rank++ {
 		assert.Truef(t, seen[rank], "AllRanks is missing Uno rank %d", rank)
 	}
-	assert.Len(t, AllRanks, int(Joker-Ace+1)+int(WildDrawFour-Zero+1))
+	assert.Len(t, AllRanks, int(King-Ace+1)+int(WildDrawFour-Zero+1))
 }
 
 func TestZeroRankIsNotACard(t *testing.T) {
@@ -59,7 +59,6 @@ func TestRankValue(t *testing.T) {
 		{name: "ten", rank: Ten, want: 10},
 		{name: "jack", rank: Jack, want: 11},
 		{name: "king", rank: King, want: 13},
-		{name: "the joker does not rank", rank: Joker, want: 0},
 		{name: "uno zero has no ordering", rank: Zero, want: 0},
 		{name: "uno one has no ordering", rank: One, want: 0},
 		{name: "wild draw four has no ordering", rank: WildDrawFour, want: 0},
@@ -177,7 +176,6 @@ func TestRunOrderAndPipValueDivergeOnCourtCards(t *testing.T) {
 		{name: "jack", rank: Jack, wantRun: 11, wantPips: 10},
 		{name: "queen", rank: Queen, wantRun: 12, wantPips: 10},
 		{name: "king", rank: King, wantRun: 13, wantPips: 10},
-		{name: "joker has no run position", rank: Joker, wantRun: 0, wantPips: 0},
 		{name: "uno rank has neither", rank: WildDrawFour, wantRun: 0, wantPips: 0},
 	}
 	for _, tt := range tests {

@@ -50,7 +50,7 @@ func TestSyncState_LoadsHeartsExtra(t *testing.T) {
 
 	assert.Equal(t, 1, m.handNumber)
 	assert.Contains(t, []logic.Phase{logic.PhasePassing, logic.PhaseTrickPlay}, m.phase)
-	assert.Len(t, m.Base.SeatOrder(), 4)
+	assert.Len(t, m.Base.Seats, 4)
 	assert.Equal(t, "alice", m.Base.SeatNames()[testutil.SeatID(1)])
 	assert.False(t, m.heartsBroken)
 }

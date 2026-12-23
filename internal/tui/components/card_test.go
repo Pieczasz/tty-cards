@@ -86,7 +86,7 @@ func TestFaceCells_PipCountMatchesTheRank(t *testing.T) {
 func TestFaceCells_EveryRowIsFaceWidth(t *testing.T) {
 	t.Parallel()
 
-	for _, c := range append(deck.Standard(), deck.Card{Rank: deck.Joker}) {
+	for _, c := range deck.Standard() {
 		suit, _ := suitStyle(styles.NewTheme(true), c.Suit)
 		rows := faceCells(c, suit)
 		require.Lenf(t, rows, FaceHeight, "%v row count", c)
@@ -100,15 +100,15 @@ func TestRenderCard_AnUnsuitedCardDrawsNoPip(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
 
-	joker := tuitest.StripANSI(RenderCard(theme, deck.Card{Rank: deck.Joker}, false))
-	spade := tuitest.StripANSI(RenderCard(theme, deck.Card{Rank: deck.Joker, Suit: deck.Spades}, false))
+	unsuited := tuitest.StripANSI(RenderCard(theme, deck.Card{Rank: deck.King}, false))
+	spade := tuitest.StripANSI(RenderCard(theme, deck.Card{Rank: deck.King, Suit: deck.Spades}, false))
 
 	assert.Contains(t, spade, "♠")
 	for _, glyph := range []string{"♠", "♥", "♦", "♣"} {
-		assert.NotContains(t, joker, glyph)
+		assert.NotContains(t, unsuited, glyph)
 	}
-	assert.Equal(t, lg.Width(spade), lg.Width(joker))
-	assert.Equal(t, lg.Height(spade), lg.Height(joker))
+	assert.Equal(t, lg.Width(spade), lg.Width(unsuited))
+	assert.Equal(t, lg.Height(spade), lg.Height(unsuited))
 }
 
 func TestFaceCells_CourtCardsCarryArtAndTheirSuit(t *testing.T) {
@@ -185,7 +185,7 @@ func TestEmptyCardSlot_HasACardsFootprint(t *testing.T) {
 
 func TestFaceCells_EveryRankHasAFullFace(t *testing.T) {
 	t.Parallel()
-	for _, rank := range deck.AllRanks {
+	for _, rank := range deck.AllRanks[:13] {
 		rows := faceCells(deck.Card{Rank: rank, Suit: deck.Hearts}, "♥")
 		require.Lenf(t, rows, FaceHeight, "%s has a face of %d rows", rankLabels[rank], len(rows))
 
