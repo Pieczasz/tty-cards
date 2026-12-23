@@ -35,6 +35,8 @@ type Session struct {
 	ActionErr error
 	refusedOn string
 
+	moveNotShownYet bool
+
 	PlayedOut    bool
 	confirmLeave bool
 
@@ -101,6 +103,7 @@ func (s *Session) IdleRemoved(ev game.Event) bool {
 // fn sees the live, unredacted state: the caller filters whatever it puts on screen.
 func (s *Session) Sync(fn func(*game.State)) {
 	s.Base = syncBaseState(s.Bound, fn)
+	s.moveNotShownYet = false
 	s.noteFirstSync()
 	if s.refusedOn != "" && s.Base.CurrentPlayerID != s.refusedOn {
 		s.ActionErr, s.refusedOn = nil, ""
@@ -196,7 +199,11 @@ func (s *Session) Submit(action game.Action) error {
 		s.ActionErr = errNotSeated
 		return s.ActionErr
 	}
+	if aSecondPressOfTheSameKey := s.moveNotShownYet; aSecondPressOfTheSameKey {
+		return nil
+	}
 	s.ActionErr, s.refusedOn = s.Bound.Submit(action), ""
+	s.moveNotShownYet = s.ActionErr == nil
 	if s.ActionErr != nil {
 		s.refusedOn = s.Base.CurrentPlayerID
 		// Background, not the session context: a rejection the disconnect caused still counts.
