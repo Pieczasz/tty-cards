@@ -161,22 +161,12 @@ func TestMatch_DealerRotatesOneSeatPerHand(t *testing.T) {
 
 func TestScoreHand_LogsOnceAHandThroughTheTableLogger(t *testing.T) {
 	t.Parallel()
-	rules := &Rules{}
 	sink := &gametest.LogSink{}
-	engine := game.NewEngine(rules, fourPlayers(), game.WithLogger(sink.Logger()))
+	engine := game.NewEngine(&Rules{}, fourPlayers(), game.WithLogger(sink.Logger()))
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
 
-	handOver := func() (over bool) {
-		engine.WithState(func(s *game.State) { over = gametest.Extra[*State](t, s).Phase == PhaseHandOver })
-		return over
-	}
-	for step := 0; !handOver(); step++ {
-		require.Less(t, step, 100, "one hand is four passes and 52 plays")
-		var act game.Action
-		engine.WithState(func(s *game.State) { act = rules.TimeoutAction(s) })
-		require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), act))
-	}
+	playHandByTimeouts(t, engine)
 
 	recs := sink.Records(t)
 	require.NotEmpty(t, recs)
