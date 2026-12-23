@@ -186,7 +186,7 @@ unnoticed for so long.
   Only ASCII input is read; nothing here takes anything else.
 - **A stranger could run the server out of memory.** The ssh library keeps whatever
   a client sends until something reads it, about 100 MB a connection, and a few
-  dozen connections were enough. Unread data is now thrown away, signals are
+  dozen connections were enough. Unread data past 32 KiB is now thrown away, signals are
   refused, and a connection is slowed to 32 KiB a second after its first 256 KiB.
 - **Expensive key exchanges are no longer offered**: a client could ask for one after
   another and keep the CPU busy. Any OpenSSH since 6.5 connects as before; a client
