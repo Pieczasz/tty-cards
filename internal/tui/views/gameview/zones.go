@@ -70,10 +70,6 @@ func (s opponentSeats) topRow(draw func(game.PlayerSnapshot) string) string {
 	return styles.JoinHorizontal(lg.Bottom, parts...)
 }
 
-func RenderOpponentSides(t *styles.Theme, base BaseState, height int, compact bool) (left, right string) {
-	return opponentSeatsOf(t, base, compact).sides(height)
-}
-
 func (s opponentSeats) sides(height int) (left, right string) {
 	return s.stack(s.zones.Left, OrientationLeft, height), s.stack(s.zones.Right, OrientationRight, height)
 }

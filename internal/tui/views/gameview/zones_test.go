@@ -72,7 +72,7 @@ func TestRenderOpponentEdges_ShowsEverySeat(t *testing.T) {
 				})
 			}
 
-			left, right := RenderOpponentSides(theme, base, 40, false)
+			left, right := opponentSeatsOf(theme, base, false).sides(40)
 			top := RenderOpponentTop(theme, base, 200, false)
 			rendered := tuitest.StripANSI(strings.Join([]string{top, left, right}, "\n"))
 
@@ -97,9 +97,9 @@ func TestRenderOpponentEdges_MarksTheSeatOnTurn(t *testing.T) {
 		},
 	}
 
-	turnLeft, _ := RenderOpponentSides(theme, base, 40, false)
+	turnLeft, _ := opponentSeatsOf(theme, base, false).sides(40)
 	base.CurrentPlayerID = "p0"
-	otherLeft, _ := RenderOpponentSides(theme, base, 40, false)
+	otherLeft, _ := opponentSeatsOf(theme, base, false).sides(40)
 
 	require.NotEqual(t, turnLeft, otherLeft,
 		"the highlight has to follow the player ID, not the name they share")
@@ -124,7 +124,7 @@ func TestRenderOpponentSides_FitTheHeightTheyAreGiven(t *testing.T) {
 						})
 					}
 
-					left, right := RenderOpponentSides(theme, base, height, false)
+					left, right := opponentSeatsOf(theme, base, false).sides(height)
 					for name, side := range map[string]string{"left": left, "right": right} {
 						if side == "" {
 							continue
@@ -146,7 +146,7 @@ func TestRenderOpponentSeat_FallsBackToNamesWhenTheArtCannotFit(t *testing.T) {
 		{ID: "p1", Name: "player1", HandSize: 5},
 	}}
 
-	left, _ := RenderOpponentSides(theme, base, 4, false)
+	left, _ := opponentSeatsOf(theme, base, false).sides(4)
 	rendered := tuitest.StripANSI(left)
 	assert.Contains(t, rendered, "player0")
 	assert.Contains(t, rendered, "[5 cards]")
