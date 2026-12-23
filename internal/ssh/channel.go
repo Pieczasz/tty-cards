@@ -31,7 +31,6 @@ type connSessions struct {
 	open     atomic.Int32
 	opened   atomic.Int32
 	handlers atomic.Int32
-	watch    sync.Once
 	idle     *time.Timer
 	timeout  time.Duration
 }
@@ -72,7 +71,6 @@ func limitSessionChannels(next ssh.ChannelHandler) ssh.ChannelHandler {
 			noteRefusal(ctx, warned, "rejected_channel_total", "too many sessions opened on this connection")
 			return
 		}
-		cs.watch.Do(func() { go hangUpWhenDead(ctx, conn) })
 		if cs.open.Add(1) > maxSessionsPerConnection {
 			cs.open.Add(-1)
 			const reason = "too many sessions open on this connection"

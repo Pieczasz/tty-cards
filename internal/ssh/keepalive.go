@@ -5,7 +5,9 @@ import (
 	"log/slog"
 	"time"
 
-	"charm.land/ssh"
+	"github.com/Pieczasz/tty-cards/internal/game"
+	"github.com/Pieczasz/tty-cards/internal/lobby"
+
 	gossh "golang.org/x/crypto/ssh"
 )
 
@@ -16,19 +18,28 @@ const (
 )
 
 // A link that dies without a word otherwise looks alive until TCP gives up on it.
-func hangUpWhenDead(ctx ssh.Context, conn gossh.Conn) {
+// Only mid-game: a waiting seat has no grace, so there a suspended client would lose its table for nothing.
+func (st *sessionState) hangUpWhenDead(conn gossh.Conn, tables *lobby.Manager) {
 	tick := time.NewTicker(keepAliveEvery)
 	defer tick.Stop()
 	for {
 		select {
-		case <-ctx.Done():
+		case <-st.run.Done():
 			return
 		case <-tick.C:
 		}
-		if err := askForAReply(ctx, conn); err != nil {
+		if !midGame(tables, st.player) {
+			continue
+		}
+		if err := askForAReply(st.traceCtx, conn); err != nil {
 			return
 		}
 	}
+}
+
+func midGame(tables *lobby.Manager, p *game.Player) bool {
+	table := tables.FindLobbyByPlayer(p)
+	return table != nil && table.ActiveGame() != nil
 }
 
 func askForAReply(ctx context.Context, conn gossh.Conn) error {
