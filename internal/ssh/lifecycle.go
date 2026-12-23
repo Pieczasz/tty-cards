@@ -72,23 +72,23 @@ func sessionLifecycle(deps Deps, reg *sessionRegistry, starts sessionStarts) wis
 
 type resizingSession struct {
 	ssh.Session
+	pty   ssh.Pty
+	ok    bool
 	winch <-chan ssh.Window
 }
 
-func (s *resizingSession) Pty() (ssh.Pty, <-chan ssh.Window, bool) {
-	pty, _, ok := s.Session.Pty()
-	return pty, s.winch, ok
-}
+// As it was at the start: the library writes a new size into its own copy unlocked, and every later one arrives on winch.
+func (s *resizingSession) Pty() (ssh.Pty, <-chan ssh.Window, bool) { return s.pty, s.winch, s.ok }
 
 func takeWindowChanges(s ssh.Session) ssh.Session {
-	_, in, _ := s.Pty()
+	pty, in, ok := s.Pty()
 	if in == nil {
 		return s
 	}
 	// Never closed: steerProgram selects on it, and a closed channel would feed it zero sizes forever.
 	latest := make(chan ssh.Window, 1)
 	go keepLatest(in, latest)
-	return &resizingSession{Session: s, winch: latest}
+	return &resizingSession{Session: s, pty: pty, ok: ok, winch: latest}
 }
 
 func keepLatest(in <-chan ssh.Window, latest chan ssh.Window) {
