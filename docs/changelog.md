@@ -465,6 +465,16 @@ unnoticed for so long.
 
 ### Changed - terminal UI
 
+- **Every seat fits at a crowded table.** Uno and Crazy Eights put the card count under
+  a shortened name, and poker keeps the whole board, when the terminal is narrow.
+- **Uno's large cards print their colour letter**, `R5` like the compact ones, so the
+  colour is never the only sign.
+- Choosing three cards to pass in Hearts no longer pushes the hand off the edge, and
+  cards you had chosen are let go if the clock passes for you.
+- A pasted lobby code is trimmed and upper-cased, and a refused join clears on the next key.
+- A second enter before the table answers is no longer shown as a refused move.
+- The arrow keys step a poker raise. A leaderboard or profile that did not load says
+  which key retries it.
 - The lobby and join cursors stay on the player or table they were on when the list
   changes, so enter no longer kicks or joins whoever moved onto that row.
 - Ctrl+V on the join screen no longer reads the clipboard of the machine the server
