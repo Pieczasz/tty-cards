@@ -60,7 +60,7 @@ internal and holds only Alloy and the docker socket proxy.
 | login | 5s for the account lookup or registration | `ssh.signIn` |
 | registration | per window: 5 /64, 20 /48, 600 global; refunded if no account is created | `ssh.allowRegistration` |
 | session input | 1 KiB/s after a 16 KiB burst; 32 KiB without a pause; bytes >= 0x80 dropped; read at most every 16ms; signals refused | `ssh.inputGuard`, `ssh.pacedReader` |
-| silent client | asked for a reply every 15s; closed after 40s without one, so the grace starts before a third missed turn | `ssh.hangUpWhenDead` |
+| silent client | mid-game only: asked for a reply every 15s; closed after 40s without one, so the grace starts before a third missed turn | `ssh.sessionState.hangUpWhenDead` |
 | unread input | always read, at most 32 KiB kept for the session | `ssh.drainedChannel` |
 | session output | a write the client has not taken for 10s closes the connection | `ssh.stallWriter`, `ssh.throttledConn` |
 | terminal messages | 60/s after a burst of 120 (keys, mouse, paste, reports); the excess is dropped | `ssh.sessionState.filter` |
