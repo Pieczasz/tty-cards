@@ -79,19 +79,19 @@ func (st *sessionState) displacedBy(err error) bool {
 }
 
 type sessionRegistry struct {
-	states      sync.Map
-	sizes       sizeBudget
-	live        drain.Gate
-	sessionless time.Duration
-	ending      chan struct{}
-	endOnce     sync.Once
+	states             sync.Map
+	sizes              sizeBudget
+	live               drain.Gate
+	sessionlessTimeout time.Duration
+	ending             chan struct{}
+	endOnce            sync.Once
 }
 
 func newSessionRegistry(cells, extra int) *sessionRegistry {
 	reg := &sessionRegistry{
-		sizes:       sizeBudget{cells: cells, extra: extra},
-		sessionless: sessionlessTimeout,
-		ending:      make(chan struct{}),
+		sizes:              sizeBudget{cells: cells, extra: extra},
+		sessionlessTimeout: sessionlessTimeout,
+		ending:             make(chan struct{}),
 	}
 	reg.sizes.tier.Store(topTier)
 	return reg
