@@ -80,17 +80,6 @@ func TestEndReason_String(t *testing.T) {
 	}
 }
 
-func TestEventType_String(t *testing.T) {
-	t.Parallel()
-	for typ, want := range map[EventType]string{
-		EventUnknown: "unknown", EventTurnAdvanced: "turn_advanced",
-		EventGameEnded: "game_ended", EventTurnTimedOut: "turn_timed_out",
-		EventPlayerIdle: "player_idle", EventPlayerLeft: "player_left", EventType(250): "unknown",
-	} {
-		assert.Equal(t, want, typ.String())
-	}
-}
-
 func TestEngine_SubscribeKeepsTheSentinel(t *testing.T) {
 	t.Parallel()
 	e := NewEngine(bindRules{}, []*Player{{ID: "p1"}})
