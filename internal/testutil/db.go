@@ -4,14 +4,19 @@ package testutil
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
+	"net/url"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -27,6 +32,11 @@ const containerStartupTimeout = 60 * time.Second
 const (
 	upMigrations   = "*.up.sql"
 	downMigrations = "*.down.sql"
+)
+
+var (
+	databases   atomic.Int64
+	postgresDSN = sync.OnceValues(startPostgres)
 )
 
 var dockerMissingMarkers = []string{
@@ -104,21 +114,44 @@ func PostgresDSN(t *testing.T) string {
 		t.Skipf("skipping test because Docker provider is not available: %v", err)
 	}
 
-	postgresContainer := startPostgres(t)
-	connStr, err := postgresContainer.ConnectionString(t.Context(), "sslmode=disable")
-	if err != nil {
-		t.Fatalf("get postgres connection string: %v", err)
-	}
-	return connStr
+	server := sharedServer(t)
+	return createDatabase(t, server, fmt.Sprintf("test_%d", databases.Add(1)))
 }
 
-func startPostgres(t *testing.T) *tcpostgres.PostgresContainer {
+func createDatabase(t *testing.T, server, name string) string {
 	t.Helper()
-	postgresContainer, err := tcpostgres.Run(t.Context(),
+	conn, err := pgx.Connect(t.Context(), server)
+	if err != nil {
+		t.Fatalf("connect to postgres: %v", err)
+	}
+	defer func() { _ = conn.Close(t.Context()) }()
+	if _, err := conn.Exec(t.Context(), "CREATE DATABASE "+name); err != nil {
+		t.Fatalf("create database %s: %v", name, err)
+	}
+	dsn, err := url.Parse(server)
+	if err != nil {
+		t.Fatalf("parse postgres connection string: %v", err)
+	}
+	dsn.Path = "/" + name
+	return dsn.String()
+}
+
+// Outlives the test that starts it: Suite stops it, or testcontainers' reaper once the test binary has ended.
+func sharedServer(t *testing.T) string {
+	t.Helper()
+	dsn, err := postgresDSN()
+	requireContainer(t, err)
+	return dsn
+}
+
+func startPostgres() (string, error) {
+	ctx := context.Background()
+	container, err := tcpostgres.Run(ctx,
 		postgresImage,
 		tcpostgres.WithDatabase("test"),
 		tcpostgres.WithUsername("user"),
 		tcpostgres.WithPassword("password"),
+		testcontainers.WithCmdArgs("-c", "max_connections=500"),
 		// The ready log line can precede the host port mapping, and then ConnectionString fails with "port not found".
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").
@@ -127,15 +160,15 @@ func startPostgres(t *testing.T) *tcpostgres.PostgresContainer {
 			wait.ForListeningPort("5432/tcp").WithStartupTimeout(containerStartupTimeout),
 		),
 	)
-	requireContainer(t, err)
-
-	t.Cleanup(func() {
-		// t.Context() is already cancelled by the time cleanups run.
-		if err := postgresContainer.Terminate(context.WithoutCancel(t.Context())); err != nil {
-			t.Errorf("terminate container: %v", err)
-		}
-	})
-	return postgresContainer
+	if err != nil {
+		return "", fmt.Errorf("run postgres: %w", err)
+	}
+	stopPostgres = func() { _ = container.Terminate(ctx) }
+	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		return "", fmt.Errorf("get postgres connection string: %w", err)
+	}
+	return dsn, nil
 }
 
 func migrationsInApplyOrder(t *testing.T, pattern string) []string {

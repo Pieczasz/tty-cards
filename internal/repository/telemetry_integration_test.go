@@ -32,7 +32,7 @@ var (
 func TestMain(m *testing.M) {
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(testSpans)))
 	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(testMetrics)))
-	os.Exit(m.Run())
+	os.Exit(testutil.Suite{M: m}.Run())
 }
 
 func spansIn(traceID trace.TraceID, name string) []sdktrace.ReadOnlySpan {
