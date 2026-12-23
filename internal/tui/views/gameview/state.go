@@ -16,7 +16,7 @@ type BaseState struct {
 	TopDiscard deck.Card
 	Seats      []game.PlayerSnapshot
 	Opponents  []game.PlayerSnapshot
-	Left       []game.PlayerSnapshot
+	Leavers    []game.PlayerSnapshot
 	DeckSize   int
 	// Display names are not unique: decide turns on CurrentPlayerID, never on the name.
 	CurrentPlayerName string
@@ -39,7 +39,7 @@ func syncBaseState(bound *game.BoundEngine, fn func(*game.State)) BaseState {
 		TopDiscard:        snap.TopDiscard,
 		Seats:             snap.Players,
 		Opponents:         opponentsFrom(snap.Players, heroID),
-		Left:              snap.Left,
+		Leavers:           snap.Leavers,
 		DeckSize:          snap.DeckSize,
 		CurrentPlayerName: snap.CurrentPlayerName,
 		CurrentPlayerID:   snap.CurrentPlayerID,
@@ -58,8 +58,8 @@ func opponentsFrom(seats []game.PlayerSnapshot, heroID string) []game.PlayerSnap
 }
 
 func (b BaseState) LeaverNames() string {
-	names := make([]string, len(b.Left))
-	for i, leaver := range b.Left {
+	names := make([]string, len(b.Leavers))
+	for i, leaver := range b.Leavers {
 		names[i] = leaver.Name
 	}
 	return strings.Join(names, ", ")
