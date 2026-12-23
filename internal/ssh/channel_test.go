@@ -563,7 +563,7 @@ func TestNewServer_AFloodOfRefusedChannelsIsOneWarning(t *testing.T) {
 	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(1), Username: "opener"})
 	client := dialInProcess(t, addr, "opener")
 	for range maxSessionsPerConnection {
-		openShell(t, client)
+		openRawSession(t, client)
 	}
 
 	const refused = 5
