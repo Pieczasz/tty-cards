@@ -465,6 +465,27 @@ func TestUserRepository_UserMatchHistory(t *testing.T) {
 	assert.Equal(t, "HistoryGame", history[0].Match.Game.Name)
 }
 
+func TestUserRepository_UserMatchHistoryKeepsTheNewest(t *testing.T) {
+	t.Parallel()
+	database := testutil.SetupTestDB(t)
+	repo := repository.NewUserRepository(database)
+	u, _, err := repo.RegisterUserWithSSHKey(t.Context(), "veteran", "veteran_fp")
+	require.NoError(t, err)
+	game := &db.Game{Slug: "historygame", Name: "HistoryGame"}
+	require.NoError(t, database.Create(game).Error)
+	for delta := 1; delta <= 3; delta++ {
+		match := &db.Match{GameID: game.ID}
+		require.NoError(t, database.Create(match).Error)
+		require.NoError(t, database.Create(&db.MatchParticipant{MatchID: match.ID, UserID: u.ID, Placement: 1, EloDelta: delta}).Error)
+	}
+
+	history, err := repo.UserMatchHistory(t.Context(), u.ID, 2)
+
+	require.NoError(t, err)
+	require.Len(t, history, 2)
+	assert.Equal(t, []int{3, 2}, []int{history[0].EloDelta, history[1].EloDelta}, "the newest matches come first and the oldest is cut")
+}
+
 func TestUserRepository_BestPlayersOrderIsStableAcrossEqualRatings(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)

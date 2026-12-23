@@ -3,6 +3,7 @@
 package repository_test
 
 import (
+	"context"
 	"runtime"
 	"strings"
 	"sync"
@@ -135,6 +136,35 @@ func TestUserRepository_BestPlayersSharesOneQueryPerMiss(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, int32(1), reads.Load(), "concurrent misses each ran their own query")
+}
+
+func TestUserRepository_BestPlayersSurvivesTheFirstCallerLeaving(t *testing.T) {
+	t.Parallel()
+	database := testutil.SetupTestDB(t)
+	repo := repository.NewUserRepository(database)
+	seedLeaderboard(t, database, "one", "two")
+	entered, gate := make(chan struct{}, 1), make(chan struct{})
+	require.NoError(t, database.Callback().Query().Before("gorm:query").Register("test:hold_before", func(tx *gorm.DB) {
+		if tx.Statement.Table == "rankings" {
+			entered <- struct{}{}
+			<-gate
+		}
+	}))
+
+	first, leave := context.WithCancel(t.Context())
+	go func() { _, _ = repo.BestPlayers(first, "", 10) }()
+	<-entered
+	waiter := make(chan error, 1)
+	go func() {
+		_, err := repo.BestPlayers(t.Context(), "", 10)
+		waiter <- err
+	}()
+	awaitFlightWaiters(t, "TestUserRepository_BestPlayersSurvivesTheFirstCallerLeaving", 1)
+
+	leave()
+	close(gate)
+
+	assert.NoError(t, <-waiter, "one player closing the leaderboard failed it for everybody waiting on the same read")
 }
 
 func TestUserRepository_BestPlayersShowsARankedResultAtOnce(t *testing.T) {
