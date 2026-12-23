@@ -32,7 +32,7 @@ func cardArt(t *styles.Theme, f Flavour, back bool) [][]cell {
 		rows, _ := cached.([][]cell)
 		return rows
 	}
-	rendered := components.RenderPackCard(t, f.Pack, f.Trophy, false)
+	rendered := components.RenderPackCard(t, f.Pack, f.Trophy)
 	if back {
 		rendered = components.FaceDownCard(t)
 	}

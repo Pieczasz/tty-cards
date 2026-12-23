@@ -97,7 +97,7 @@ func (m *model) renderBoard(compact bool) string {
 		case i < len(m.board) && compact:
 			slots[i] = components.RenderMiniCard(t, m.board[i])
 		case i < len(m.board):
-			slots[i] = components.RenderCard(t, m.board[i], false)
+			slots[i] = components.RenderCard(t, m.board[i])
 		case compact:
 			slots[i] = components.MiniCardSlot(t)
 		default:
@@ -203,8 +203,8 @@ func (m *model) renderSeatCards(s seat, compact bool) string {
 			components.RenderMiniCard(t, s.Hole[1]))
 	}
 	return styles.JoinHorizontal(lg.Bottom,
-		components.RenderCard(t, s.Hole[0], false),
-		components.RenderCard(t, s.Hole[1], false),
+		components.RenderCard(t, s.Hole[0]),
+		components.RenderCard(t, s.Hole[1]),
 	)
 }
 

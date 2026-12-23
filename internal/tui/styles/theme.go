@@ -53,7 +53,6 @@ type Theme struct {
 	Title              lg.Style
 	Welcome            lg.Style
 	SectionHeading     lg.Style
-	ActionsText        lg.Style
 	LobbyCode          lg.Style
 	HostTag            lg.Style
 	GuestTag           lg.Style
@@ -143,7 +142,6 @@ func (t *Theme) setTextStyles() {
 	t.Title = lg.NewStyle().Bold(true).Foreground(t.Text)
 	t.Welcome = lg.NewStyle().Bold(true).Foreground(t.AccentAlt)
 	t.SectionHeading = lg.NewStyle().Bold(true).Foreground(t.Heading)
-	t.ActionsText = lg.NewStyle().Foreground(t.TextMuted)
 	t.LobbyCode = lg.NewStyle().Bold(true).Foreground(t.Heading)
 	t.HostTag = lg.NewStyle().Bold(true).Foreground(t.Accent)
 	t.GuestTag = lg.NewStyle().Foreground(t.TextMuted)

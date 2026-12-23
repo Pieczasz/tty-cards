@@ -105,7 +105,7 @@ func stripRowsBesidePicker(width, height int) int {
 func (t *ShedTable) RenderPiles(discard deck.Card) string {
 	theme := t.Global.Palette()
 	if _, mini := t.handLayout(); !mini {
-		full := RenderPiles(theme, t.Base.DeckSize, components.RenderPackCard(theme, t.Pack, discard, false))
+		full := RenderPiles(theme, t.Base.DeckSize, components.RenderPackCard(theme, t.Pack, discard))
 		if t.fitsBetweenTheSides(styles.Width(full)) {
 			return full
 		}

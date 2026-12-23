@@ -76,7 +76,7 @@ func (m *model) renderPiles() string {
 	if _, mini := m.handLayout(); mini {
 		return gameview.RenderMiniPiles(t, m.Base.DeckSize, components.RenderMiniCard(t, m.Base.TopDiscard))
 	}
-	return gameview.RenderPiles(t, m.Base.DeckSize, components.RenderCard(t, m.Base.TopDiscard, false))
+	return gameview.RenderPiles(t, m.Base.DeckSize, components.RenderCard(t, m.Base.TopDiscard))
 }
 
 func (m *model) renderMiddleLayer(height int) string {

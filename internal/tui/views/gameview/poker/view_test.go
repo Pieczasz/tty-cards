@@ -129,7 +129,7 @@ func TestRenderSeatCards_ShowsNoBacksForASeatWithNoCards(t *testing.T) {
 func TestBoardAndHolePlaceholdersMatchCardFootprint(t *testing.T) {
 	t.Parallel()
 	th := styles.NewTheme(true)
-	card := components.RenderCard(th, deck.Card{Rank: deck.Ace, Suit: deck.Spades}, false)
+	card := components.RenderCard(th, deck.Card{Rank: deck.Ace, Suit: deck.Spades})
 	empty := components.EmptyCardSlot(th)
 	back := components.FaceDownCard(th)
 

@@ -18,21 +18,12 @@ func TestRenderCard_CacheKeyCoversTheWholePalette(t *testing.T) {
 
 	card := deck.Card{Rank: deck.Queen, Suit: deck.Hearts}
 
-	dark := RenderCard(styles.NewTheme(true), card, false)
-	light := RenderCard(styles.NewTheme(false), card, false)
+	dark := RenderCard(styles.NewTheme(true), card)
+	light := RenderCard(styles.NewTheme(false), card)
 	assert.NotEqual(t, dark, light, "the two modes must not share a cache entry")
 
-	assert.Equal(t, dark, RenderCard(styles.NewTheme(true), card, false))
-	assert.Equal(t, light, RenderCard(styles.NewTheme(false), card, false))
-}
-
-func TestRenderCard_SelectionIsNotCachedOverTheUnselectedCard(t *testing.T) {
-	t.Parallel()
-	theme := styles.NewTheme(true)
-	card := deck.Card{Rank: deck.Ace, Suit: deck.Spades}
-
-	assert.NotEqual(t, RenderCard(theme, card, false), RenderCard(theme, card, true),
-		"a selected card is lifted and recoloured, so it cannot reuse the plain one")
+	assert.Equal(t, dark, RenderCard(styles.NewTheme(true), card))
+	assert.Equal(t, light, RenderCard(styles.NewTheme(false), card))
 }
 
 func TestRenderCard_EveryCardIsDistinct(t *testing.T) {
@@ -41,7 +32,7 @@ func TestRenderCard_EveryCardIsDistinct(t *testing.T) {
 
 	seen := make(map[string]deck.Card)
 	for _, c := range deck.Standard() {
-		rendered := RenderCard(theme, c, false)
+		rendered := RenderCard(theme, c)
 		if previous, clash := seen[rendered]; clash {
 			t.Fatalf("%v and %v render identically", previous, c)
 		}
@@ -55,11 +46,11 @@ func TestRenderCard_HitMatchesMiss(t *testing.T) {
 	theme := styles.NewTheme(true)
 	card := deck.Card{Rank: deck.Seven, Suit: deck.Clubs}
 
-	first := RenderCard(theme, card, false)
+	first := RenderCard(theme, card)
 	for range 5 {
-		assert.Equal(t, first, RenderCard(theme, card, false))
+		assert.Equal(t, first, RenderCard(theme, card))
 	}
-	assert.Equal(t, renderCard(theme, FrenchPack, card, false), first, "the cached value is what the renderer produced")
+	assert.Equal(t, renderCard(theme, FrenchPack, card), first, "the cached value is what the renderer produced")
 }
 
 func TestFaceCells_PipCountMatchesTheRank(t *testing.T) {
@@ -100,8 +91,8 @@ func TestRenderCard_AnUnsuitedCardDrawsNoPip(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
 
-	unsuited := tuitest.StripANSI(RenderCard(theme, deck.Card{Rank: deck.King}, false))
-	spade := tuitest.StripANSI(RenderCard(theme, deck.Card{Rank: deck.King, Suit: deck.Spades}, false))
+	unsuited := tuitest.StripANSI(RenderCard(theme, deck.Card{Rank: deck.King}))
+	spade := tuitest.StripANSI(RenderCard(theme, deck.Card{Rank: deck.King, Suit: deck.Spades}))
 
 	assert.Contains(t, spade, "♠")
 	for _, glyph := range []string{"♠", "♥", "♦", "♣"} {
@@ -177,7 +168,7 @@ func TestRankLabels_CoversAllDeckRanks(t *testing.T) {
 func TestEmptyCardSlot_HasACardsFootprint(t *testing.T) {
 	t.Parallel()
 	th := styles.NewTheme(true)
-	card := RenderCard(th, deck.Card{Rank: deck.Queen, Suit: deck.Spades}, false)
+	card := RenderCard(th, deck.Card{Rank: deck.Queen, Suit: deck.Spades})
 	slot := EmptyCardSlot(th)
 	assert.Equal(t, lg.Width(card), lg.Width(slot))
 	assert.Equal(t, lg.Height(card), lg.Height(slot))
@@ -229,7 +220,7 @@ func TestCards_DrawEverySuitAsOnePlainCodePoint(t *testing.T) {
 	for _, suit := range []deck.Suit{deck.Spades, deck.Hearts, deck.Diamonds, deck.Clubs} {
 		for _, rank := range deck.AllRanks[:13] {
 			c := deck.Card{Rank: rank, Suit: suit}
-			for _, drawn := range []string{RenderCard(theme, c, false), RenderCard(theme, c, true), RenderMiniCard(theme, c)} {
+			for _, drawn := range []string{RenderCard(theme, c), RenderMiniCard(theme, c)} {
 				assert.NotContains(t, drawn, "\ufe0e", "%v: terminals disagree on how wide a selector makes a glyph", c)
 				assert.NotContains(t, drawn, "\ufe0f", "%v", c)
 			}
@@ -244,7 +235,7 @@ func TestCards_NoSuitIsFollowedByAPlainSpace(t *testing.T) {
 	for _, suit := range suits {
 		for _, rank := range deck.AllRanks[:13] {
 			c := deck.Card{Rank: rank, Suit: suit}
-			drawn := RenderCard(theme, c, false) + RenderStrip(theme, FrenchPack, []deck.Card{c, c}, nil, 1, 40, 0)
+			drawn := RenderCard(theme, c) + RenderStrip(theme, FrenchPack, []deck.Card{c, c}, nil, 1, 40, 0)
 			assert.NotRegexp(t, "[♠♥♦♣] ", tuitest.StripANSI(drawn), "%v: Ghostty slides the pip off its column", c)
 		}
 	}
