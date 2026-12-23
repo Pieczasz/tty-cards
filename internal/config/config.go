@@ -86,11 +86,7 @@ func Load() (*Config, error) {
 	r.readDatabase(cfg)
 	r.readTelemetry(cfg)
 	r.readRateLimits(cfg)
-	if r.err != nil {
-		return nil, r.err
-	}
-
-	if err := cfg.Validate(); err != nil {
+	if err := errors.Join(r.err, cfg.Validate()); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
 	return cfg, nil
@@ -157,6 +153,9 @@ func (c *Config) Validate() error {
 		bad bool
 		msg string
 	}{
+		{!isPort(c.ServerPort), "SERVER_PORT must be between 1 and 65535"},
+		{!isPort(c.APIPort), "API_PORT must be between 1 and 65535"},
+		{!isPort(c.DBPort), "DB_PORT must be between 1 and 65535"},
 		{c.RateLimitCount < 1, "RATE_LIMIT_CONNECTIONS must be at least 1"},
 		{c.RateLimitWindow < time.Millisecond, "RATE_LIMIT_WINDOW must be at least 1ms"},
 		{c.APIRequestsPerMinute < 1, "API_REQUESTS_PER_MINUTE must be at least 1"},
@@ -174,15 +173,25 @@ func (c *Config) Validate() error {
 	return errors.Join(errs...)
 }
 
+func isPort(n int) bool { return n >= 1 && n <= 65535 }
+
 func (c *Config) validateDB() error {
+	return errors.Join(c.validateDBPassword(), c.validateDBSSLMode())
+}
+
+func (c *Config) validateDBPassword() error {
 	if c.IsProduction() && c.DBPassword == "" {
 		return errors.New("DB_PASSWORD is required when ENV=production")
 	}
+	if !c.IsDevelopment() && c.DBPassword == exampleDBPassword {
+		return fmt.Errorf("DB_PASSWORD is the .env.example placeholder; set a real password when ENV=%s", c.Env)
+	}
+	return nil
+}
+
+func (c *Config) validateDBSSLMode() error {
 	if c.IsDevelopment() {
 		return nil
-	}
-	if c.DBPassword == exampleDBPassword {
-		return fmt.Errorf("DB_PASSWORD is the .env.example placeholder; set a real password when ENV=%s", c.Env)
 	}
 	switch c.DBSSLMode {
 	case "require", "verify-ca", "verify-full":
@@ -193,16 +202,17 @@ func (c *Config) validateDB() error {
 }
 
 func (c *Config) validateProxy() error {
+	var errs []error
 	for _, prefix := range c.ProxyTrustedCIDRs {
 		if isWholeInternet(prefix) {
-			return fmt.Errorf("PROXY_TRUSTED_CIDRS must not contain %s", prefix)
+			errs = append(errs, fmt.Errorf("PROXY_TRUSTED_CIDRS must not contain %s", prefix))
 		}
 	}
 	trustsAProxy := c.ProxyProtocol || c.APITrustProxy
 	if trustsAProxy && !c.IsDevelopment() && len(c.ProxyTrustedCIDRs) == 0 {
-		return errors.New("PROXY_TRUSTED_CIDRS is required when PROXY_PROTOCOL or API_TRUST_PROXY is enabled outside development")
+		errs = append(errs, errors.New("PROXY_TRUSTED_CIDRS is required when PROXY_PROTOCOL or API_TRUST_PROXY is enabled outside development"))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func isWholeInternet(prefix netip.Prefix) bool {

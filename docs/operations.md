@@ -75,8 +75,10 @@ variables below. Full list with comments: [`.env.example`](../.env.example).
 | `LOG_LEVEL` | `INFO` | stderr and OTLP both |
 
 Booleans take what Go's `strconv.ParseBool` does (`1`, `t`, `true`, `0`, `f`,
-`false`, any case); anything else fails the boot, and the error lists every invalid
-variable at once.
+`false`, any case). Ports are 1 to 65535. A bad value fails the boot, and the error
+lists every invalid variable at once. An unknown `ENV` and an `.env` that cannot be
+read are reported alone, because the rest depends on them; the error names the line of
+`.env`, never its contents.
 
 Compose itself reads, from `.env` or the shell:
 

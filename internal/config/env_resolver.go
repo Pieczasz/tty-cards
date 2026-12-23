@@ -32,6 +32,7 @@ func readParsed[T any](r *envReader, key string, fallback T, parse func(string) 
 	value, err := parse(raw)
 	if err != nil {
 		r.fail(key, err)
+		return fallback
 	}
 	return value
 }
@@ -88,8 +89,8 @@ func (r *envReader) prefixes(key string) []netip.Prefix {
 		}
 		if err != nil {
 			r.fail(key, err)
-			return nil
 		}
+		// A refused entry stays in the list, so Validate does not also call the variable missing.
 		prefixes = append(prefixes, prefix.Masked())
 	}
 	return prefixes
