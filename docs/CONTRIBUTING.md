@@ -292,7 +292,9 @@ description, the `games` list and the "Five games." heading.
   a new `PREFIX`. Through nginx on the VPS: `docs/operations.md`, "First deploy".
 - **`scripts/tui-gallery.sh`** renders every screen in every state from the `TestGallery` tests, both themes from 64x20 to 200x60, into PNGs and a contact sheet at `bin/tui-gallery/index.html` (needs `freeze` and Chrome).
 - **Integration tests** behind `//go:build integration`. `testutil.SetupTestDB`
-  applies the real migrations and skips when Docker is absent. Note that
+  applies the real migrations to a database of the test's own and skips when Docker is
+  absent. The package's tests share one Postgres server, which `testutil.Suite` stops:
+  a `TestMain` passes it to goleak in place of `m`. Note that
   `internal/systemtest` is mostly *not* tagged - only `persistence_test.go` needs
   Docker; the rest drives the real components through their public APIs in the
   ordinary suite.

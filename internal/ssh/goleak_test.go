@@ -3,6 +3,8 @@ package ssh
 import (
 	"testing"
 
+	"github.com/Pieczasz/tty-cards/internal/testutil"
+
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -51,7 +53,7 @@ func metricTotal(t *testing.T, name, key, value string) int64 {
 func TestMain(m *testing.M) {
 	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(testMetrics)))
 	// Never ignore Program.eventLoop: a goroutine left in it is a session that never tore down.
-	goleak.VerifyTestMain(m,
+	goleak.VerifyTestMain(testutil.Suite{M: m},
 		goleak.IgnoreAnyFunction("charm.land/bubbletea/v2.Tick.func1"),
 		goleak.IgnoreAnyFunction("charm.land/bubbletea/v2.(*Program).execBatchMsg"),
 		goleak.IgnoreAnyFunction("charm.land/bubbletea/v2.(*Program).execBatchMsg.func2"),
