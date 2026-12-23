@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -115,9 +116,8 @@ func (m *model) load() tea.Cmd {
 	return m.global.Load(loadProfile(m.global.RequestContext(), m.global.Profiles, p.UserID))
 }
 
-func (m *model) retries(key string) bool {
-	route, _ := views.GlobalRoute(key)
-	return route == router.RouteProfile && (m.err != nil || m.historyErr != nil)
+func (m *model) failed() bool {
+	return m.err != nil || m.historyErr != nil
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -161,7 +161,7 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.gameFilterIdx = components.CycleIndex(m.gameFilterIdx, 1, len(m.gameFilters))
 	case key == "r":
 		m.resultIdx = components.CycleIndex(m.resultIdx, 1, len(m.resultFilters))
-	case m.retries(key):
+	case m.failed() && key == retryHint.Key:
 		cmd := m.load()
 		return m, cmd
 	default:
@@ -179,13 +179,22 @@ func (m *model) View() tea.View {
 		return tea.NewView(views.RenderSeatedScreen(m.global, screenTitle, quitOnlyHints, m.renderContent))
 	case deleteIdle:
 	}
-	return tea.NewView(views.RenderScreen(m.global, screenTitle, profileHints, m.renderContent))
+	return tea.NewView(views.RenderScreen(m.global, screenTitle, m.actions(), m.renderContent))
+}
+
+func (m *model) actions() []styles.Hint {
+	if m.failed() {
+		return retryHints
+	}
+	return profileHints
 }
 
 var (
 	quitOnlyHints = []styles.Hint{{Key: "ctrl+c", Label: "quit"}}
 	deleteHints   = []styles.Hint{{Key: components.KeyEnter, Label: "delete"}, {Key: components.KeyEsc, Label: "cancel"}}
 	profileHints  = []styles.Hint{{Key: "g", Label: "game"}, {Key: "r", Label: "result"}, {Key: "x", Label: "delete account"}}
+	retryHint     = views.RetryHint(router.RouteProfile)
+	retryHints    = slices.Concat([]styles.Hint{retryHint}, profileHints)
 )
 
 const screenTitle = "User Profile"
