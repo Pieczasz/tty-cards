@@ -10,6 +10,9 @@ import (
 var (
 	ErrUnknownAction = errors.New("unknown action")
 	ErrHandOver      = errors.New("the hand is over")
+
+	errHandInPlay = errors.New("the hand is still being played")
+	errMatchOver  = errors.New("the match is over")
 )
 
 type Action interface {
@@ -54,6 +57,18 @@ type Standing struct {
 	Left   bool
 	// PlayedOut is a leaver who was already out of the match: placed on the result, not as a leaver.
 	PlayedOut bool
+}
+
+const NextHandTurnDuration = time.Minute
+
+func ValidateNextHand(handOver, matchOver bool) error {
+	if !handOver {
+		return errHandInPlay
+	}
+	if matchOver {
+		return errMatchOver
+	}
+	return nil
 }
 
 func AnyScoreAtLeast(scores map[string]int, target int) bool {
