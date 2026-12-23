@@ -114,6 +114,7 @@ func (m *joinModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case isKey:
 		return m.handleBrowsing(key.String())
 	case isPaste && m.writingCode:
+		m.textInput.Reset()
 		cmd := m.editCode(tea.PasteMsg{Content: strings.TrimSpace(paste.Content)})
 		return m, cmd
 	case m.writingCode:

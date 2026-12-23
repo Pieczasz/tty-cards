@@ -774,6 +774,19 @@ func TestJoin_APastedCodeReadsLikeATypedOne(t *testing.T) {
 	}
 }
 
+func TestJoin_APastedCodeReplacesTheOneInTheField(t *testing.T) {
+	t.Parallel()
+	view := newJoinModel(t, newManager(t))
+	pressJoin(t, view, "c")
+	view.Update(tea.PasteMsg{Content: "ABCD1235"})
+	pressJoin(t, view, "enter")
+	require.Error(t, view.err)
+
+	view.Update(tea.PasteMsg{Content: "ABCD1234"})
+
+	assert.Equal(t, "ABCD1234", view.textInput.Value())
+}
+
 func TestJoin_PastingAnotherCodeClearsTheLastCodesError(t *testing.T) {
 	t.Parallel()
 	view := newJoinModel(t, newManager(t))
