@@ -12,17 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type builtView struct {
-	at      time.Time
-	content string
-}
-
 type screenModel struct {
 	keys          int
 	width, height int
 	dark          bool
 	clock         int
-	built         []builtView
+	built         []time.Time
 }
 
 type clockMsg struct{}
@@ -50,7 +45,7 @@ func (m *screenModel) state() string {
 }
 
 func (m *screenModel) View() tea.View {
-	m.built = append(m.built, builtView{time.Now(), m.state()})
+	m.built = append(m.built, time.Now())
 	return tea.NewView(m.state())
 }
 
@@ -93,8 +88,8 @@ func (l *eventLoop) idle(d time.Duration) {
 
 func (l *eventLoop) builtSince(from time.Time) int {
 	n := 0
-	for _, b := range l.screen.built {
-		if !b.at.Before(from) {
+	for _, at := range l.screen.built {
+		if !at.Before(from) {
 			n++
 		}
 	}
