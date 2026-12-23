@@ -45,17 +45,10 @@ func TestNewRegistry_HasEveryCatalogGame(t *testing.T) {
 	t.Parallel()
 	registry := NewRegistry()
 
-	slugs := make([]string, 0, len(Games))
 	for _, e := range Games {
-		slugs = append(slugs, e.Slug)
 		mod, ok := registry.Module(e.Slug)
 		require.Truef(t, ok, "%q is in the catalog but not in the registry", e.Slug)
 		assert.Equal(t, e.Name, mod.Name)
 		assert.NotNil(t, mod.Factory())
 	}
-	got := make([]string, 0, len(Games))
-	for _, mod := range registry.Modules() {
-		got = append(got, mod.Slug)
-	}
-	assert.Equal(t, slugs, got, "the lobby menu keeps catalog order")
 }

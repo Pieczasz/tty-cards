@@ -44,20 +44,3 @@ func (r EndReason) String() string {
 	}
 	return "unknown"
 }
-
-func (t EventType) String() string {
-	switch t {
-	case EventTurnAdvanced:
-		return "turn_advanced"
-	case EventGameEnded:
-		return "game_ended"
-	case EventTurnTimedOut:
-		return "turn_timed_out"
-	case EventPlayerIdle:
-		return "player_idle"
-	case EventPlayerLeft:
-		return "player_left"
-	case EventUnknown:
-	}
-	return "unknown"
-}
