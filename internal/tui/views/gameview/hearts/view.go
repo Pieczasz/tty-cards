@@ -119,7 +119,7 @@ func (m *model) renderTrickSlot(playerID string, mini bool) string {
 	case played && mini:
 		return components.RenderMiniCard(m.Global.Palette(), card)
 	case played:
-		return components.RenderCard(m.Global.Palette(), card, false)
+		return components.RenderCard(m.Global.Palette(), card)
 	case mini:
 		return components.MiniCardSlot(m.Global.Palette())
 	default:

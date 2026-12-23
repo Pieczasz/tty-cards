@@ -66,38 +66,31 @@ const (
 )
 
 type cardKey struct {
-	pack     Pack
-	rank     deck.Rank
-	suit     deck.Suit
-	selected bool
-	dark     bool
+	pack Pack
+	rank deck.Rank
+	suit deck.Suit
+	dark bool
 }
 
 var cardCache sync.Map
 
-func RenderCard(t *styles.Theme, card deck.Card, selected bool) string {
-	return RenderPackCard(t, FrenchPack, card, selected)
+func RenderCard(t *styles.Theme, card deck.Card) string {
+	return RenderPackCard(t, FrenchPack, card)
 }
 
-func RenderPackCard(t *styles.Theme, pack Pack, card deck.Card, selected bool) string {
-	key := cardKey{pack: pack, rank: card.Rank, suit: card.Suit, selected: selected, dark: t.Dark}
+func RenderPackCard(t *styles.Theme, pack Pack, card deck.Card) string {
+	key := cardKey{pack: pack, rank: card.Rank, suit: card.Suit, dark: t.Dark}
 	if cached, ok := cardCache.Load(key); ok {
 		rendered, _ := cached.(string)
 		return rendered
 	}
-	rendered := renderCard(t, pack, card, selected)
+	rendered := renderCard(t, pack, card)
 	cardCache.Store(key, rendered)
 	return rendered
 }
 
-func renderCard(t *styles.Theme, pack Pack, card deck.Card, selected bool) string {
-	style := t.CardFrame
-	if selected {
-		style = style.BorderForeground(t.Selection).MarginBottom(1)
-	} else {
-		style = style.MarginTop(1)
-	}
-	return style.Render(strings.Join(faceRows(t, pack, card, faceWidth, true), "\n"))
+func renderCard(t *styles.Theme, pack Pack, card deck.Card) string {
+	return t.CardFrame.MarginTop(1).Render(strings.Join(faceRows(t, pack, card, faceWidth, true), "\n"))
 }
 
 func faceRows(t *styles.Theme, pack Pack, card deck.Card, width int, closed bool) []string {
