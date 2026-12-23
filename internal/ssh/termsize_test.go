@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"io"
+	"math"
 	"runtime"
 	"strings"
 	"sync"
@@ -363,7 +364,20 @@ func (m fillModel) View() tea.View {
 
 func rendererHeap(t *testing.T, size termSize, shrink bool) float64 {
 	t.Helper()
-	before := liveHeap()
+	const drift = 0.2
+	for patience := time.Now().Add(20 * time.Second); time.Now().Before(patience); {
+		before := liveHeap()
+		held := heapOfARunningProgram(t, size, shrink) - before
+		if math.Abs(liveHeap()-before) < drift {
+			return held
+		}
+	}
+	require.Fail(t, "earlier tests keep giving memory back during the measurement")
+	return 0
+}
+
+func heapOfARunningProgram(t *testing.T, size termSize, shrink bool) float64 {
+	t.Helper()
 	out := &byteCounter{}
 	p := tea.NewProgram(fillModel{}, tea.WithInput(nil), tea.WithOutput(out),
 		tea.WithWindowSize(size.w, size.h), tea.WithFPS(120), tea.WithoutSignals())
@@ -379,7 +393,7 @@ func rendererHeap(t *testing.T, size termSize, shrink bool) float64 {
 		p.Send(tea.WindowSizeMsg{Width: 120, Height: 40})
 		drawn(mark + 120*40)
 	}
-	held := liveHeap() - before
+	held := liveHeap()
 	p.Quit()
 	<-done
 	return held
