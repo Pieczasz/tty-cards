@@ -6,7 +6,7 @@ interface Props {
   description: string;
   path?: string;
   appSchema?: boolean;
-  article?: { published: Date; modified?: Date };
+  article?: { published: Date };
   noindex?: boolean;
 }
 
@@ -104,12 +104,6 @@ if (appSchema) {
             property="article:published_time"
             content={article.published.toISOString()}
           />
-          {article.modified && (
-            <meta
-              property="article:modified_time"
-              content={article.modified.toISOString()}
-            />
-          )}
         </>
       )
     }
