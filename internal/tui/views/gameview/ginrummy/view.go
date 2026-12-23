@@ -121,8 +121,8 @@ func (m *model) renderScoreboard() string {
 }
 
 func (m *model) scoreRows() []string {
-	rows := make([]string, 0, len(m.Base.Seats)+len(m.Base.Left))
-	for _, seat := range slices.Concat(m.Base.Seats, m.Base.Left) {
+	rows := make([]string, 0, len(m.Base.Seats)+len(m.Base.Leavers))
+	for _, seat := range slices.Concat(m.Base.Seats, m.Base.Leavers) {
 		rows = append(rows, m.scoreRow(seat))
 	}
 	return rows
