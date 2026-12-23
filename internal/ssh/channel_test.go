@@ -335,7 +335,7 @@ func TestNewServer_WindowChangeDuringRefusalDoesNotWedge(t *testing.T) {
 func TestNewServer_ClosesAConnectionWithNoSessionOpen(t *testing.T) {
 	t.Parallel()
 	reg := newSessionRegistry(cellBudget, extraCellBudget)
-	reg.sessionless = 2 * time.Second
+	reg.sessionless = 500 * time.Millisecond
 	addr, _ := startServerWithRegistry(t, stubUserRepo{user: &db.User{ID: testutil.UID(96), Username: "idler"}}, reg)
 	closed := func(client *gossh.Client) <-chan struct{} {
 		done := make(chan struct{})
@@ -381,7 +381,7 @@ func TestNewServer_ClosesAConnectionWithNoSessionOpen(t *testing.T) {
 func TestNewServer_ClosesAChannelThatNeverAsksForAShell(t *testing.T) {
 	t.Parallel()
 	reg := newSessionRegistry(cellBudget, extraCellBudget)
-	reg.sessionless = 2 * time.Second
+	reg.sessionless = 500 * time.Millisecond
 	addr, tracker := startServerWithRegistry(t, stubUserRepo{user: &db.User{ID: testutil.UID(97), Username: "idler"}}, reg)
 	client := dialInProcess(t, addr, "idler")
 	connectionGone := make(chan struct{})
