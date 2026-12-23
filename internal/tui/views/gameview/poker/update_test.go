@@ -722,6 +722,7 @@ func TestRaisePrompt_AKeyItDoesNotOfferPlaysNoMove(t *testing.T) {
 
 			assert.True(t, m.raising)
 			assert.Equal(t, onTurn, engine.CurrentPlayerID(), "the key played a move")
+			engine.WithState(func(s *game.State) { assert.False(t, extra(t, s).HandComplete(), "the key folded") })
 		})
 	}
 }
