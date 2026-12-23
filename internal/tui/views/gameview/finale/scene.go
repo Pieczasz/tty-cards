@@ -83,14 +83,16 @@ func (p plan) tight() plan {
 
 func (s scene) arrange(tb table, p plan, grid restGrid, room int) scene {
 	guess := p.lineGuess(tb)
-	grid = grid.withCols(p.restCols).fit(room - heightOf(p, 1, guess, minColumn, grid.withoutRows()))
+	aroundTheGrid := parts{banner: 1, lines: guess, column: minColumn, grid: grid.withoutRows()}
+	grid = grid.withCols(p.restCols).fit(room - p.height(aroundTheGrid))
 
-	s.banner = chooseBanner(tb, s.inner.w, room-heightOf(p, 0, guess, minColumn, grid))
+	aroundTheBanner := parts{lines: guess, column: minColumn, grid: grid}
+	s.banner = chooseBanner(tb, s.inner.w, room-p.height(aroundTheBanner))
 	lines := subtitleLines(tb, s.banner.figure, p.lines, s.inner.w)
-	column := min(max(room-heightOf(p, s.banner.height(), len(lines), 0, grid), minColumn), maxColumn)
+	drawn := parts{banner: s.banner.height(), lines: len(lines), grid: grid}
+	drawn.column = min(max(room-p.height(drawn), minColumn), maxColumn)
 
-	used := heightOf(p, s.banner.height(), len(lines), column, grid)
-	return s.stack(tb, p, lines, column, grid, s.inner.y+max(room-used, 0)/2)
+	return s.stack(tb, p, lines, drawn.column, grid, s.inner.y+max(room-p.height(drawn), 0)/2)
 }
 
 func (s scene) stack(tb table, p plan, lines []textLine, column int, grid restGrid, y int) scene {
@@ -120,12 +122,16 @@ func (p plan) lineGuess(tb table) int {
 	return min(p.lines, len(tb.allLines()))
 }
 
-func heightOf(p plan, bannerRows, lineRows, column int, grid restGrid) int {
+type parts struct {
+	banner, lines, column int
+	grid                  restGrid
+}
+
+func (p plan) height(of parts) int {
 	gap := p.gap()
-	rows := bannerRows + gap + lineRows + gap
-	rows += podiumHeight(p.trophy, column)
-	if grid.count() > 0 {
-		rows += gap + grid.height()
+	rows := of.banner + gap + of.lines + gap + podiumHeight(p.trophy, of.column)
+	if of.grid.count() > 0 {
+		rows += gap + of.grid.height()
 	}
 	return rows
 }
@@ -151,7 +157,8 @@ func choosePlan(tb table, grid restGrid, width, room int) plan {
 		if p.trophy {
 			column = minColumn + 1
 		}
-		if heightOf(p, 1, p.lineGuess(tb), column, grid.withCols(p.restCols)) <= room {
+		smallest := parts{banner: 1, lines: p.lineGuess(tb), column: column, grid: grid.withCols(p.restCols)}
+		if p.height(smallest) <= room {
 			return p
 		}
 	}
