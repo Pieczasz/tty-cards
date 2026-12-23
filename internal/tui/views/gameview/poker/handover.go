@@ -21,8 +21,7 @@ func (m *model) renderHandOver() string {
 	}
 	h.Header, h.Rows = m.resultTable().render(m.Global.Palette(), gameview.HandOverWidth(m.Global))
 	h = m.withHeadline(h)
-	h.Body = m.handOverBoard(h)
-	return gameview.RenderHandOver(m.Global, h)
+	return gameview.RenderHandOver(m.Global, h, m.boardsLargestFirst()...)
 }
 
 func (m *model) tieTitle() string {
@@ -88,16 +87,16 @@ func joinLines(lines ...string) string {
 	return styles.JoinVertical(lg.Center, shown...)
 }
 
-func (m *model) handOverBoard(h gameview.HandOver) string {
-	if len(m.board) == 0 {
-		return ""
+func (m *model) boardsLargestFirst() []gameview.HandOverBody {
+	faces := func() string { return m.renderBoard(false) }
+	minis := func() string { return m.renderBoard(true) }
+	switch {
+	case len(m.board) == 0:
+		return nil
+	case gameview.IsCompact(m.Global.Width, m.Global.Height):
+		return []gameview.HandOverBody{minis}
 	}
-	if !gameview.IsCompact(m.Global.Width, m.Global.Height) {
-		if h.Body = m.renderBoard(false); gameview.HandOverFits(m.Global, h) {
-			return h.Body
-		}
-	}
-	return m.renderBoard(true)
+	return []gameview.HandOverBody{faces, minis}
 }
 
 var (
