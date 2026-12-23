@@ -122,7 +122,7 @@ func TestHandOverHint_SaysWhatEscCosts(t *testing.T) {
 
 	chips := m.heroSeat().Chips
 	m.heroSeat().Chips = 0
-	assert.Contains(t, hintText(m.handOverHint()), "keeping your place")
+	assert.Contains(t, hintText(m.handOverHint()), "leave and keep your place")
 	m.heroSeat().Chips = chips
 
 	m.matchComplete = true
@@ -181,6 +181,20 @@ func TestHandOverHint_NamesTheHandAboutToBeDealt(t *testing.T) {
 	m.Base.MyTurn = false
 	m.Base.CurrentPlayerName = "bob"
 	assert.Contains(t, hintText(m.handOverHint()), "hand 2", "and bob is when he is")
+}
+
+func TestHandOverHint_ShortensToWholeWords(t *testing.T) {
+	t.Parallel()
+	_, m := startedTable(t)
+	m.handComplete = true
+
+	for _, chips := range []uint{0, 500} {
+		m.heroSeat().Chips = chips
+		for width := styles.MinWidth; width <= 130; width++ {
+			bar := tuitest.StripANSI(styles.NewTheme(true).KeyBar(width, m.handOverHint()...))
+			assert.NotRegexp(t, `(?m),$`, bar, "%d chips at %d columns: %s", chips, width, bar)
+		}
+	}
 }
 
 func TestStepRaise_IsANoOpWhenNotRaising(t *testing.T) {
