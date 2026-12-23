@@ -160,13 +160,14 @@ docker compose up -d --build
 ssh -p 22 you@localhost
 ```
 
-Just the server, against a local Postgres:
+Just the server, against a local Postgres 18 with an empty database named `tty_cards`:
 
 ```bash
-export DB_DSN='postgres://postgres:PASSWORD@localhost:5432/tty_cards?sslmode=disable'
+export DB_PASSWORD=PASSWORD    # the server reads the DB_* variables, make migrate-up reads DB_DSN
+export DB_DSN="postgres://postgres:$DB_PASSWORD@localhost:5432/tty_cards?sslmode=disable"
 make install-tools migrate-up build
 PROXY_PROTOCOL=false ./bin/server
-ssh -p 6969 you@localhost
+ssh -p 6969 you@localhost      # in another terminal
 ```
 
 `./scripts/dev-session.sh` opens four players (alice, bob, carol, dave) in a tmux
