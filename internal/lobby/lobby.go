@@ -462,6 +462,14 @@ func (l *Lobby) releaseFinishedGameLocked() *game.Engine {
 	return finished
 }
 
+func (l *Lobby) releaseHeldSeat(playerID string) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.activeEngine != nil {
+		l.activeEngine.ReleaseSeat(playerID)
+	}
+}
+
 func (l *Lobby) kickableGuestLocked(host, target *game.Player) (int, error) {
 	switch {
 	// A kick mid-hand would let a leader farm Elo by dropping whoever is winning.

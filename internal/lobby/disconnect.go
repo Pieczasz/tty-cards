@@ -133,6 +133,7 @@ func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
 		return seatGivenUp
 	}
 	l.unsubscribePlayerLocked(p.ID)
+	l.activeEngine.HoldSeat(p.ID)
 	m.grace.arm(p.ID, disconnectGrace, func(gen uint64) { m.expireLeaveGen(p, gen) })
 	return seatHeld
 }
@@ -160,6 +161,9 @@ func (m *Manager) ResumePlayer(ctx context.Context, p *game.Player) {
 	}
 	m.mu.Lock()
 	cancelled, expiryDone := m.grace.tryCancel(p.ID)
+	if l := m.playerLobby[p.ID]; cancelled && l != nil {
+		l.releaseHeldSeat(p.ID)
+	}
 	m.mu.Unlock()
 	if cancelled {
 		slog.InfoContext(ctx, "player reconnected inside the grace window", "player_id", p.ID)
