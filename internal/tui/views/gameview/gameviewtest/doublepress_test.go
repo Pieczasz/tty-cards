@@ -1,6 +1,7 @@
 package gameviewtest_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -62,4 +63,64 @@ func TestDoublePress_OnATakenHeartsTrickIsNotAnError(t *testing.T) {
 
 	assert.NotContains(t, m.Screen(), "don't have that card")
 	assert.Equal(t, 1, tb.engine.Snapshot().Players[0].HandSize, "the player never saw the next card come up")
+}
+
+func cardsOf(rank deck.Rank, suits ...deck.Suit) []deck.Card {
+	cards := make([]deck.Card, len(suits))
+	for i, suit := range suits {
+		cards[i] = deck.Card{Rank: rank, Suit: suit}
+	}
+	return cards
+}
+
+func TestDoublePress_OnTheLastHeartsPassIsNotAnError(t *testing.T) {
+	t.Parallel()
+	tb := startTable(t, gameEntry(t, "hearts"))
+	leadsTheFirstTrick := slices.Concat(
+		cardsOf(deck.Ace, deck.Spades, deck.Diamonds, deck.Hearts), cardsOf(deck.Two, deck.Clubs))
+	tb.engine.WithState(func(state *game.State) {
+		rest := deck.RemoveEach(deck.Standard(), leadsTheFirstTrick)
+		state.Players[0].Cards = slices.Concat(leadsTheFirstTrick, rest[:9])
+		for i, p := range state.Players[1:] {
+			p.Cards = rest[9+13*i : 9+13*(i+1)]
+		}
+		state.CurrentTurn = 1
+	})
+	for _, p := range tb.engine.Snapshot().Players[1:] {
+		var first []deck.Card
+		tb.engine.WithState(func(state *game.State) {
+			first = append(first, state.Players[state.SeatIndex(p.ID)].Cards[:3]...)
+		})
+		require.NoError(t, tb.engine.SubmitAction(p.ID, hearts.ActionPassCards{Cards: first}))
+	}
+	m := tb.open(t)
+	for _, key := range []string{"space", "right", "space", "right", "space"} {
+		_, _ = m.Update(tuitest.Key(key))
+	}
+	require.Contains(t, m.Screen(), "enter: pass these 3")
+
+	pressEnterTwice(m)
+
+	assert.Contains(t, m.Screen(), "enter play", "the first trick has begun with the two of clubs")
+	assert.NotContains(t, m.Screen(), "select exactly 3 cards")
+}
+
+func TestDoublePress_OnAWildDrawFourDoesNotOpenThePickerOnTheNextCard(t *testing.T) {
+	t.Parallel()
+	tb := startTable(t, gameEntry(t, "uno"))
+	wild, five := deck.Card{Rank: uno.WildDrawFour, Suit: uno.ColorWild}, deck.Card{Rank: deck.Five, Suit: uno.ColorBlue}
+	tb.engine.WithState(func(state *game.State) {
+		state.CurrentTurn = 0
+		state.Discard.Add(deck.Card{Rank: deck.Nine, Suit: uno.ColorGreen})
+		gametest.Extra[*uno.State](t, state).CurrentColor = uno.ColorGreen
+		state.Players[0].Cards = []deck.Card{wild, five, five}
+	})
+	m := tb.open(t)
+	_, _ = m.Update(tuitest.Key("enter"))
+	require.Contains(t, m.Screen(), "enter pick")
+
+	pressEnterTwice(m)
+
+	require.Contains(t, m.Screen(), "YOUR TURN", "heads up the turn comes straight back")
+	assert.NotContains(t, m.Screen(), "enter pick")
 }

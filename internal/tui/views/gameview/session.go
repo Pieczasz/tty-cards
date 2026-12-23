@@ -187,6 +187,9 @@ var (
 )
 
 func (s *Session) Refuse(err error) {
+	if s.moveNotShownYet {
+		return
+	}
 	s.ActionErr, s.refusedOn = err, s.Base.CurrentPlayerID
 }
 
