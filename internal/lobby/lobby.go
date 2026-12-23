@@ -30,6 +30,7 @@ type Lobby struct {
 	code         string
 	state        state
 	ready        map[string]bool
+	kicked       map[string]bool
 	activeEngine *game.Engine
 	playerSubs   map[string][]<-chan Event
 	createdAt    time.Time
@@ -378,6 +379,10 @@ func (l *Lobby) addGuest(p *game.Player) error {
 
 	if l.state != waiting {
 		return errNotAccepting
+	}
+
+	if l.kicked[p.ID] {
+		return errKicked
 	}
 
 	if l.seatCountLocked() >= l.options.maxPlayers {
