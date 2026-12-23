@@ -414,8 +414,9 @@ func TestNewServer_ClosesAConnectionThatKeepsOpeningSessionChannels(t *testing.T
 		close(gone)
 	}()
 
+	const churn = 1000
 	opened := 0
-	for range 100 * maxChannelsPerConnection {
+	for range churn {
 		ch, reqs, err := client.OpenChannel("session", nil)
 		if err != nil {
 			continue
@@ -428,8 +429,8 @@ func TestNewServer_ClosesAConnectionThatKeepsOpeningSessionChannels(t *testing.T
 	}
 
 	within(t, "closing the churning connection", func() { <-gone })
-	assert.LessOrEqual(t, opened, maxChannelsPerConnection)
-	assert.LessOrEqual(t, repo.loads.Load(), int64(maxChannelsPerConnection), "the churn reached the database")
+	assert.Less(t, opened, churn/20)
+	assert.Less(t, repo.loads.Load(), int64(churn/20), "the churn reached the database")
 }
 
 func TestNewServer_AFewReconnectsOnOneConnectionAreAllServed(t *testing.T) {
