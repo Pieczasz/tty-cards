@@ -438,10 +438,10 @@ func TestResumePlayer_WaitsForAReleaseThatClaimedAHoldWhoseTimerHadFired(t *test
 		m.mu.Lock()
 		m.grace.arm(guest.ID, time.Nanosecond, func(gen uint64) {
 			close(fired)
-			m.expireLeaveGen(guest, gen)
+			m.expireHold(guest, gen)
 		})
 		<-fired
-		h := m.grace.claimExpire(guest.ID, m.grace.pending[guest.ID].gen)
+		h := m.grace.claimExpired(guest.ID, m.grace.pending[guest.ID].gen)
 		m.mu.Unlock()
 		require.NotNil(t, h)
 		require.True(t, l.HasPlayer(guest))

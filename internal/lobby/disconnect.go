@@ -63,7 +63,7 @@ func (d *graceTimers) arm(id string, wait time.Duration, fire func(gen uint64)) 
 	d.pending[id] = h
 }
 
-func (d *graceTimers) claimExpire(id string, gen uint64) *graceHold {
+func (d *graceTimers) claimExpired(id string, gen uint64) *graceHold {
 	h, ok := d.pending[id]
 	if !ok || h.gen != gen {
 		return nil
@@ -134,18 +134,18 @@ func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
 	}
 	l.unsubscribePlayerLocked(p.ID)
 	l.activeEngine.HoldSeat(p.ID)
-	m.grace.arm(p.ID, disconnectGrace, func(gen uint64) { m.expireLeaveGen(p, gen) })
+	m.grace.arm(p.ID, disconnectGrace, func(gen uint64) { m.expireHold(p, gen) })
 	return seatHeld
 }
 
 // Inside the drain the hold stays: giving it up would be a rated forfeit for a player the closed listener keeps out.
-func (m *Manager) expireLeaveGen(p *game.Player, gen uint64) {
+func (m *Manager) expireHold(p *game.Player, gen uint64) {
 	defer m.recoverGoroutine("disconnect grace")
 	if m.watchers.Closed() {
 		return
 	}
 	m.mu.Lock()
-	h := m.grace.claimExpire(p.ID, gen)
+	h := m.grace.claimExpired(p.ID, gen)
 	m.mu.Unlock()
 	if h == nil {
 		return
@@ -181,7 +181,7 @@ func (m *Manager) giveUpHeldSeats(l *Lobby) {
 // By generation: a player who resumed since has no hold to claim, and one who dropped again keeps the newer.
 func (m *Manager) expireHolds(generations map[string]uint64) {
 	for id, gen := range generations {
-		m.expireLeaveGen(&game.Player{ID: id}, gen)
+		m.expireHold(&game.Player{ID: id}, gen)
 	}
 }
 
