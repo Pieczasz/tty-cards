@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,8 +81,7 @@ func ValidateUsername(username string) error {
 	if !usernamePattern.MatchString(username) {
 		return errors.New("username can only contain English letters, numbers, and underscores")
 	}
-	folded := strings.ToLower(username)
-	if strings.HasPrefix(folded, AnonymisedPrefix) || reservedUsernames[folded] {
+	if strings.HasPrefix(strings.ToLower(username), AnonymisedPrefix) || looksReserved(username) {
 		return errors.New("username is reserved")
 	}
 	return nil
@@ -89,8 +89,15 @@ func ValidateUsername(username string) error {
 
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
-var reservedUsernames = map[string]bool{
-	"admin": true, "administrator": true, "root": true, "mod": true, "moderator": true,
-	"system": true, "support": true, "staff": true, "tty_cards": true, "ttycards": true,
-	"server": true, "official": true,
+var reservedUsernames = []string{
+	"admin", "administrator", "root", "mod", "moderator", "system", "support", "staff", "ttycards", "server", "official",
+}
+
+var lookAlikes = strings.NewReplacer("_", "", "0", "o", "1", "l", "i", "l", "5", "s", "rn", "m")
+
+func sameToTheEye(name string) string { return lookAlikes.Replace(strings.ToLower(name)) }
+
+func looksReserved(username string) bool {
+	seen := sameToTheEye(username)
+	return slices.ContainsFunc(reservedUsernames, func(reserved string) bool { return sameToTheEye(reserved) == seen })
 }
