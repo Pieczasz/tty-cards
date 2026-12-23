@@ -71,7 +71,10 @@ Card games have a hundred variants. These are the ones this server plays.
 - When checking is free you cannot fold, and all-in asks once before it shoves.
 
 **Hearts**
-- The pass goes round the table one seat at a time.
+- The pass goes round the table one seat at a time. It goes left, right, across, then
+  not at all, and starts over.
+- No hearts and no queen of spades on the first trick, unless you hold nothing else.
+- The queen of spades does not break hearts; only a heart does.
 - Shooting the moon charges everyone else 26, and the scoreboard says who did it.
 - The last trick of each hand stays on screen with the scoreboard.
 - A tie for the lowest score at the end shares first place.
@@ -93,12 +96,13 @@ Card games have a hundred variants. These are the ones this server plays.
 - **30 seconds a turn**, 45 for the Hearts pass and 60 to deal the next hand.
   When it runs out the server plays a safe move for you:
   poker checks or folds, Crazy Eights and Uno draw, Hearts passes its most
-  dangerous cards and plays its first legal card, Gin sheds its priciest deadwood.
+  dangerous cards and plays its first legal card, Gin draws from the stock, then
+  goes gin if it can or sheds its priciest deadwood.
 - **Three missed turns in a row loses the seat.** You land on the home screen
   with a notice; your session stays open.
 - **esc asks before you forfeit.** Only `y` leaves.
-- **A dropped connection holds your seat for 90 seconds.** Reconnect and you are
-  back at the table mid-hand.
+- **A dropped connection holds your seat for 90 seconds.** The server plays your turns
+  meanwhile and none of them counts as missed. Reconnect and you are back mid-hand.
 - **One session per account.** Log in again and the old session ends, its
   terminal restored and told why.
 - **5 minutes without input closes a session**, with a one-line notice. Waiting
