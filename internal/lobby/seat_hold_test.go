@@ -85,7 +85,7 @@ func (h heldTable) dropAndReturnFor(t *testing.T, d time.Duration, beforeEachDro
 	for end := time.Now().Add(d); time.Now().Before(end) && h.l.HasPlayer(h.absent); {
 		beforeEachDrop()
 		h.m.DisconnectPlayer(t.Context(), h.absent)
-		h.playOnFor(disconnectGrace - 5*time.Second)
+		h.playOnFor(disconnectGrace / 2)
 		h.m.ResumePlayer(t.Context(), h.absent)
 		time.Sleep(time.Second)
 	}
