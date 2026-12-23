@@ -2,6 +2,7 @@ package gameviewtest_test
 
 import (
 	"testing"
+	"testing/synctest"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -25,9 +26,11 @@ func onEveryTerminal(t *testing.T, entry catalog.Entry, check func(t *testing.T,
 	for _, size := range tuitest.GallerySizes {
 		t.Run(entry.Slug+"/"+size.Name, func(t *testing.T) {
 			t.Parallel()
-			tb := startTable(t, entry)
-			tb.global.Width, tb.global.Height = size.Width, size.Height
-			check(t, tb)
+			synctest.Test(t, func(t *testing.T) {
+				tb := startTable(t, entry)
+				tb.global.Width, tb.global.Height = size.Width, size.Height
+				check(t, tb)
+			})
 		})
 	}
 }

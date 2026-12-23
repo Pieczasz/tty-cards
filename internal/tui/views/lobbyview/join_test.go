@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
@@ -530,9 +531,11 @@ func TestJoin_InitStartsTheRefreshLoop(t *testing.T) {
 
 func TestJoin_RefreshTickProducesARefreshMsg(t *testing.T) {
 	t.Parallel()
-	view := newJoinModel(t, newManager(t))
+	synctest.Test(t, func(t *testing.T) {
+		view := newJoinModel(t, newManager(t))
 
-	assert.Equal(t, refreshMsg{owner: view}, view.refreshTick()())
+		assert.Equal(t, refreshMsg{owner: view}, view.refreshTick()())
+	})
 }
 
 func TestJoin_AStaleRefreshIsDroppedWithoutRearming(t *testing.T) {
