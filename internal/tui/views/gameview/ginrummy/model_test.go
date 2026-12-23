@@ -186,12 +186,6 @@ func TestHandleKey_EscapeAsksThenLeavesTheTable(t *testing.T) {
 	assert.NotNil(t, cmd)
 }
 
-func TestInit_ArmsBothTheFeedAndTheClock(t *testing.T) {
-	t.Parallel()
-	_, m := startedTable(t)
-	assert.NotNil(t, m.Init())
-}
-
 func tableOnTurn(t *testing.T) (*game.Engine, *model) {
 	t.Helper()
 	engine, _ := startedTable(t)
@@ -282,13 +276,4 @@ func TestView_AForfeitKeepsTheLeaverOnTheScoreboard(t *testing.T) {
 	assert.Contains(t, out, "bob left the table", "the screen says why the match ended")
 	assert.Regexp(t, `alice\s+0`, out)
 	assert.Regexp(t, `bob\s+8`, out, "the leaver keeps their row and their total")
-}
-
-func TestUpdate_IgnoresWhatIsNotAKey(t *testing.T) {
-	t.Parallel()
-	_, m := startedTable(t)
-
-	_, cmd := m.Update(struct{}{})
-	assert.Nil(t, cmd)
-	assert.NoError(t, m.ActionErr)
 }

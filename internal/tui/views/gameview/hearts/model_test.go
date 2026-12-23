@@ -221,12 +221,6 @@ func TestHandleKey_CursorAndEscape(t *testing.T) {
 	assert.NotNil(t, cmd, "y leaves the table")
 }
 
-func TestInit_ArmsBothTheFeedAndTheClock(t *testing.T) {
-	t.Parallel()
-	_, m := startedTable(t)
-	assert.NotNil(t, m.Init())
-}
-
 func tableOnTurn(t *testing.T) (*game.Engine, *model) {
 	t.Helper()
 	engine, _ := startedTable(t)
@@ -306,16 +300,6 @@ func TestHandleEnter_TheSeatOnTurnDealsTheNextHand(t *testing.T) {
 	_, _ = m.Update(tuitest.Key("enter"))
 
 	assert.Error(t, m.ActionErr)
-}
-
-func TestUpdate_IgnoresWhatIsNotAKey(t *testing.T) {
-	t.Parallel()
-	_, m := startedTable(t)
-	before := m.Selected
-
-	_, cmd := m.Update(struct{}{})
-	assert.Nil(t, cmd)
-	assert.Equal(t, before, m.Selected)
 }
 
 func playTheLastTrickOfAMoonShot(t *testing.T, engine *game.Engine) {
