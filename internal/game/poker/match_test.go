@@ -151,8 +151,8 @@ func TestBeginHand_ShortBlindsDoNotMakeTheTableLookHeadsUp(t *testing.T) {
 
 	require.NoError(t, beginHand(state, extra, 0))
 
-	assert.Equal(t, 1, extra.SBIndex)
-	assert.Equal(t, 2, extra.BBIndex)
+	assert.Equal(t, state.Players[1].ID, extra.dealt.smallBlind)
+	assert.Equal(t, state.Players[2].ID, extra.dealt.bigBlind)
 	assert.Equal(t, 3, state.CurrentTurn, "the seat after the big blind is under the gun, not the button")
 }
 
@@ -288,8 +288,8 @@ func TestBeginHand_BustedPlayerSitsOut(t *testing.T) {
 
 	assert.True(t, extra.Seats["p2"].Folded, "a busted player is folded for the rest of the match")
 	assert.Empty(t, state.Players[1].Cards, "a busted player is not dealt in")
-	assert.NotEqual(t, 1, extra.SBIndex)
-	assert.NotEqual(t, 1, extra.BBIndex)
+	assert.NotEqual(t, "p2", extra.dealt.smallBlind)
+	assert.NotEqual(t, "p2", extra.dealt.bigBlind)
 	assert.NotEqual(t, 1, state.CurrentTurn, "the turn cursor skips the empty seat")
 }
 

@@ -42,11 +42,11 @@ func beginHand(state *game.State, extra *State, dealer int) error {
 	if err := dealHoleCards(state, extra); err != nil {
 		return err
 	}
-	postBlinds(state, extra, dealer)
+	bigBlind := postBlinds(state, extra, dealer)
 	if bettingRoundComplete(state, extra) {
 		return settleAndAdvance(state, extra)
 	}
-	state.SetTurn(firstToActPreflop(state, extra))
+	state.SetTurn(nextToAct(state, extra, bigBlind))
 	return nil
 }
 
@@ -103,33 +103,23 @@ func sitOut(p *game.Player, seat *Seat) {
 	seat.Acted = true
 }
 
-func postBlinds(state *game.State, extra *State, dealer int) {
-	seatButtonAndBlinds(state, extra, dealer)
-	extra.commitTo(extra.Seats[state.Players[extra.SBIndex].ID], extra.SmallBlind)
-	extra.commitTo(extra.Seats[state.Players[extra.BBIndex].ID], extra.BigBlind)
-	extra.CurrentBet = extra.BigBlind
-}
-
-func seatButtonAndBlinds(state *game.State, extra *State, dealer int) {
-	extra.DealerIndex = dealer
-	extra.SBIndex = nextFundedSeat(state, extra, dealer)
+func postBlinds(state *game.State, extra *State, dealer int) (bigBlind int) {
+	smallBlind := nextFundedSeat(state, extra, dealer)
 	if len(fundedPlayers(state, extra)) == headsUpSeats {
-		extra.SBIndex = dealer
+		smallBlind = dealer
 	}
-	extra.BBIndex = nextFundedSeat(state, extra, extra.SBIndex)
-	extra.dealt = buttonAndBlinds{
-		dealer:     state.Players[extra.DealerIndex].ID,
-		smallBlind: state.Players[extra.SBIndex].ID,
-		bigBlind:   state.Players[extra.BBIndex].ID,
-	}
-}
+	bigBlind = nextFundedSeat(state, extra, smallBlind)
 
-func firstToActPreflop(state *game.State, extra *State) int {
-	buttonPostedTheSmallBlind := extra.SBIndex == extra.DealerIndex
-	if buttonPostedTheSmallBlind && extra.Seats[state.Players[extra.DealerIndex].ID].canAct() {
-		return extra.DealerIndex
+	extra.DealerIndex = dealer
+	extra.dealt = buttonAndBlinds{
+		dealer:     state.Players[dealer].ID,
+		smallBlind: state.Players[smallBlind].ID,
+		bigBlind:   state.Players[bigBlind].ID,
 	}
-	return nextToAct(state, extra, extra.BBIndex)
+	extra.commitTo(extra.Seats[extra.dealt.smallBlind], extra.SmallBlind)
+	extra.commitTo(extra.Seats[extra.dealt.bigBlind], extra.BigBlind)
+	extra.CurrentBet = extra.BigBlind
+	return bigBlind
 }
 
 func recordBustouts(state *game.State, extra *State) {
