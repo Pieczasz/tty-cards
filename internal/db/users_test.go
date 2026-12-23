@@ -18,7 +18,7 @@ func TestValidateUsername_Valid(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		gen := rapid.StringMatching(`^[A-Za-z0-9_]{2,16}$`).Filter(func(s string) bool {
 			folded := strings.ToLower(s)
-			return !strings.HasPrefix(folded, AnonymisedPrefix) && !reservedUsernames[folded]
+			return !strings.HasPrefix(folded, AnonymisedPrefix) && !looksReserved(s)
 		})
 		username := gen.Draw(t, "username")
 
@@ -81,7 +81,7 @@ func FuzzValidateUsername(f *testing.F) {
 		assert.LessOrEqual(t, len(name), maxUsernameLength, "an accepted username must fit the chosen-name cap")
 		assert.False(t, strings.HasPrefix(strings.ToLower(name), AnonymisedPrefix),
 			"the erasure prefix is not a player-chosen name")
-		assert.False(t, reservedUsernames[strings.ToLower(name)], "a reserved name was accepted")
+		assert.False(t, looksReserved(name), "a reserved name was accepted")
 		for _, r := range name {
 			isAllowed := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
 				(r >= '0' && r <= '9') || r == '_'
@@ -102,6 +102,7 @@ func TestValidateUsername_RejectsImpersonationNames(t *testing.T) {
 	for _, name := range []string{
 		"admin", "Admin", "ADMINISTRATOR", "root", "mod", "Moderator", "system", "support",
 		"staff", "tty_cards", "TTY_Cards", "ttycards", "server", "official",
+		"adrnin", "Adm1n", "r00t", "m0derator", "OFFIClAL", "tty__cards", "_mod_", "5erver", "sy5tem",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -114,7 +115,7 @@ func TestValidateUsername_RejectsImpersonationNames(t *testing.T) {
 
 func TestValidateUsername_AllowsNamesThatOnlyContainAReservedWord(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"admin_fan", "rooty", "modest", "my_server", "deleted", "deletedX"} {
+	for _, name := range []string{"admin_fan", "rooty", "modest", "my_server", "deleted", "deletedX", "modern", "burn", "r2d2_01"} {
 		assert.NoError(t, ValidateUsername(name), name)
 	}
 }
