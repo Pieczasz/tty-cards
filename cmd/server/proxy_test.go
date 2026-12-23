@@ -5,6 +5,8 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -73,4 +75,71 @@ func TestProxyListener_HonorsAHeaderFromATrustedNetwork(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	assert.Equal(t, "203.0.113.7:40000", conn.RemoteAddr().String())
+}
+
+type holdingServer struct {
+	fakeServer
+
+	accepted chan net.Conn
+}
+
+func (h *holdingServer) Serve(l net.Listener) error {
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			return <-h.serveErr
+		}
+		h.accepted <- conn
+	}
+}
+
+func TestServe_HoldsTwiceAsManyConnectionsAsSessionsAndNoMore(t *testing.T) {
+	t.Parallel()
+	const sessions, held = 2, 4
+	port, err := strconv.Atoi(freePort(t))
+	require.NoError(t, err)
+	server := &holdingServer{serveErr: make(chan error), accepted: make(chan net.Conn, 2*held)}
+	signals, served := make(chan os.Signal, 1), make(chan error, 1)
+	go func() {
+		served <- serve(t.Context(), serveDeps{
+			config:    &config.Config{ServerHost: "127.0.0.1", ServerPort: port, MaxConnections: sessions},
+			sshServer: server, signals: signals,
+		})
+	}()
+	dial := func() (net.Conn, error) { return net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))) }
+	require.Eventually(t, func() bool {
+		conn, err := dial()
+		if err == nil {
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+		return err == nil
+	}, 5*time.Second, 10*time.Millisecond, "the listener never came up")
+	for range held {
+		conn, err := dial()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+	}
+
+	var first net.Conn
+	for range held {
+		select {
+		case first = <-server.accepted:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a connection inside the cap was not accepted")
+		}
+	}
+	select {
+	case <-server.accepted:
+		t.Fatal("a connection over the cap was accepted")
+	case <-time.After(100 * time.Millisecond):
+	}
+	require.NoError(t, first.Close())
+	select {
+	case <-server.accepted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a closed connection kept its place")
+	}
+
+	signals <- os.Interrupt
+	require.NoError(t, <-served)
 }

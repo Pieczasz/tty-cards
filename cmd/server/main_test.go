@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -411,6 +412,32 @@ func TestStartStatsAPI_ServesAndStops(t *testing.T) {
 		t.Fatalf("a clean shutdown reported an error: %v", err)
 	default:
 	}
+}
+
+func TestStartStatsAPI_BelievesForwardedForOnlyFromTheTrustedNetworks(t *testing.T) {
+	t.Parallel()
+	port, err := strconv.Atoi(freePort(t))
+	require.NoError(t, err)
+	cfg := &config.Config{
+		ServerHost: "127.0.0.1", APIPort: port, APIRequestsPerMinute: 1, APITrustProxy: true,
+		ProxyTrustedCIDRs: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
+	}
+	stop, _, err := startStatsAPI(t.Context(), cfg, onlineCount(0), lobbyCounts{}, emptyUsers{}, func(context.Context) error { return nil })
+	require.NoError(t, err)
+	t.Cleanup(stop)
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	code := func(forwardedFor string) int {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/v1/stats", port), nil)
+		require.NoError(t, err)
+		req.Header.Set("X-Forwarded-For", forwardedFor)
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		return resp.StatusCode
+	}
+
+	require.Equal(t, http.StatusOK, code("198.51.100.1"))
+	assert.Equal(t, http.StatusTooManyRequests, code("198.51.100.2"), "anybody could mint a rate-limit budget")
 }
 
 func TestStartStatsAPI_BindFailureIsReturned(t *testing.T) {

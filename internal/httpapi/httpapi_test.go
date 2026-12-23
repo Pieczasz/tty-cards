@@ -119,6 +119,7 @@ func TestNewServer_RequiresEveryDependency(t *testing.T) {
 	srv, err := NewServer("127.0.0.1:0", full)
 	require.NoError(t, err)
 	assert.Equal(t, readTimeout, srv.ReadHeaderTimeout, "a slowloris client must be cut off")
+	assert.Equal(t, writeTimeout, srv.WriteTimeout, "a client that never reads the answer must be cut off")
 }
 
 func TestStats_ReportsLiveCounts(t *testing.T) {
@@ -401,6 +402,19 @@ func TestTrustedProxy_HeaderFromOutsideTheProxyNetworksIsIgnored(t *testing.T) {
 	}
 	assert.Equal(t, http.StatusTooManyRequests, last, "a peer outside the proxy networks cannot mint budgets")
 	assert.Equal(t, http.StatusOK, code("172.29.69.2:4000", "198.51.100.1"), "nginx's header is still believed")
+}
+
+func TestTrustedProxy_AMappedPeerIsTheSamePeer(t *testing.T) {
+	t.Parallel()
+	h := handler(t, Deps{
+		RequestsPerMinute: 1, TrustedProxy: true,
+		TrustedProxyNetworks: []netip.Prefix{netip.MustParsePrefix("172.29.69.0/24")},
+	})
+	code := func(xff string) int {
+		return send(t, h, http.MethodGet, "/v1/stats", "[::ffff:172.29.69.2]:4000", xff).Code
+	}
+	require.Equal(t, http.StatusOK, code("198.51.100.1"))
+	assert.Equal(t, http.StatusOK, code("198.51.100.2"), "every visitor behind nginx shares one budget")
 }
 
 func TestTrustedProxy_UnplaceablePeerIsNotBelieved(t *testing.T) {
