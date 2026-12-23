@@ -13,7 +13,7 @@ func TestConnect_Failure(t *testing.T) {
 	t.Parallel()
 
 	database, err := repository.Connect(
-		"postgres://user:pass@invalid-host:5432/db?sslmode=disable", repository.Pool{MaxOpenConns: 5})
+		"postgres://user:pass@127.0.0.1:1/db?sslmode=disable", repository.Pool{MaxOpenConns: 5})
 	require.Error(t, err)
 	assert.Nil(t, database)
 }
