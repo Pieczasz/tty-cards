@@ -74,7 +74,7 @@ func readTable(state *game.State) table {
 }
 
 func (m *model) prunePassSelection() {
-	if m.phase != logic.PhasePassing {
+	if m.phase != logic.PhasePassing || !m.Base.MyTurn {
 		m.clearPassSelection()
 		return
 	}

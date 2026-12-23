@@ -385,3 +385,16 @@ func TestView_HandOverShowsTheLastTrickAndWhoTookIt(t *testing.T) {
 	assert.Contains(t, scoreboardRow(t, out, "dave"), "[ 4♦]")
 	assert.NotContains(t, scoreboardRow(t, out, "bob"), "took it")
 }
+
+func TestSyncState_NothingStaysChosenOnceTheClockPassed(t *testing.T) {
+	t.Parallel()
+	engine, m := tableOnTurn(t)
+	kept := m.Base.Hand[len(m.Base.Hand)-1]
+	m.passSelected[kept] = struct{}{}
+
+	require.NoError(t, engine.SubmitAction(m.HeroID(), logic.ActionPassCards{Cards: m.Base.Hand[:3]}))
+	m.syncState()
+
+	require.Equal(t, logic.PhasePassing, m.phase, "the other seats are still passing")
+	assert.Empty(t, m.passSelected)
+}
