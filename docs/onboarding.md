@@ -66,7 +66,7 @@ channel sends so a slow SSH client never stalls the engine; consumer-defined
 interfaces (`httpapi.SessionCounter` exists so `httpapi` need not import `ssh`);
 atomics only where a lock would invert an order; `defer` ordering used as a
 correctness tool in `cmd/server/main.go`; `goleak` `TestMain` in every
-package that starts a goroutine.
+`internal` package that starts a goroutine.
 
 ### Layout
 

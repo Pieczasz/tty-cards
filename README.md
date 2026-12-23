@@ -103,7 +103,8 @@ Card games have a hundred variants. These are the ones this server plays.
   with a notice; your session stays open.
 - **esc asks before you forfeit.** Only `y` leaves.
 - **A dropped connection holds your seat for 90 seconds.** The server plays your turns
-  meanwhile and none of them counts as missed. Reconnect and you are back mid-hand.
+  meanwhile and none of them counts as missed. Reconnect and you are back mid-hand;
+  make a move, and the next drop is held the same way.
 - **One session per account.** Log in again and the old session ends, its
   terminal restored and told why.
 - **5 minutes without input closes a session**, with a one-line notice. Waiting
