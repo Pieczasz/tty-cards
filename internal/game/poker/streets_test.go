@@ -154,8 +154,6 @@ func TestBetting_AllInShortStackSidePotAward(t *testing.T) {
 
 	extra := &State{
 		DealerIndex: 2,
-		SBIndex:     0,
-		BBIndex:     1,
 		CurrentBet:  0,
 		MinRaise:    50,
 		SmallBlind:  25,
@@ -232,7 +230,6 @@ func TestRunShowdown_AChoppedPotPaysOneOddChipHoweverManyFoldedOnTheWay(t *testi
 	players[2].Cards = []deck.Card{card(deck.Two, deck.Hearts), card(deck.Three, deck.Hearts)}
 	players[3].Cards = []deck.Card{card(deck.Two, deck.Clubs), card(deck.Three, deck.Clubs)}
 	extra := &State{
-		SBIndex: 1, BBIndex: 2,
 		Phase: PhaseRiver,
 		Table: []deck.Card{
 			card(deck.Ace, deck.Spades), card(deck.King, deck.Spades), card(deck.Queen, deck.Spades),
@@ -967,12 +964,8 @@ func TestSettleFailure_EndsTheMatch(t *testing.T) {
 	})
 }
 
-func TestLeave_SeatMarkersStillAddressARealSeat(t *testing.T) {
+func TestLeave_TheButtonStillAddressesARealSeat(t *testing.T) {
 	t.Parallel()
-
-	markers := func(e *State) map[string]int {
-		return map[string]int{"button": e.DealerIndex, "small blind": e.SBIndex, "big blind": e.BBIndex}
-	}
 
 	for _, which := range []string{"button", "small blind", "big blind"} {
 		t.Run("the "+which+" leaves mid-hand", func(t *testing.T) {
@@ -982,17 +975,18 @@ func TestLeave_SeatMarkersStillAddressARealSeat(t *testing.T) {
 
 			var victim string
 			engine.WithState(func(s *game.State) {
-				victim = s.Players[markers(gametest.Extra[*State](t, s))[which]].ID
+				dealt := gametest.Extra[*State](t, s).dealt
+				victim = map[string]string{
+					"button": dealt.dealer, "small blind": dealt.smallBlind, "big blind": dealt.bigBlind,
+				}[which]
 			})
 
 			engine.RemovePlayer(victim)
 
 			engine.WithState(func(s *game.State) {
-				n := len(s.Players)
-				for name, idx := range markers(gametest.Extra[*State](t, s)) {
-					assert.GreaterOrEqual(t, idx, 0, name)
-					assert.Less(t, idx, n, name)
-				}
+				n, button := len(s.Players), gametest.Extra[*State](t, s).DealerIndex
+				assert.GreaterOrEqual(t, button, 0)
+				assert.Less(t, button, n)
 				assert.GreaterOrEqual(t, s.CurrentTurn, 0)
 				assert.Less(t, s.CurrentTurn, n)
 			})

@@ -26,7 +26,7 @@ func (r *Rules) AfterPlayerRemoved(state *game.State, removedIndex int) game.Lea
 		payAllInLeavers(state, extra)
 		return game.LeaveSettled
 	}
-	extra.moveSeatMarkers(removedIndex, seated)
+	extra.DealerIndex = adjustSeatIndex(extra.DealerIndex, removedIndex, seated)
 	if extra.HandComplete() {
 		panicToEndTheTable(finishHand(state, extra))
 		return game.LeaveSettled
@@ -50,12 +50,6 @@ func panicToEndTheTable(err error) {
 	if err != nil {
 		panic(err)
 	}
-}
-
-func (s *State) moveSeatMarkers(removed, seatedAfter int) {
-	s.DealerIndex = adjustSeatIndex(s.DealerIndex, removed, seatedAfter)
-	s.SBIndex = adjustSeatIndex(s.SBIndex, removed, seatedAfter)
-	s.BBIndex = adjustSeatIndex(s.BBIndex, removed, seatedAfter)
 }
 
 func adjustSeatIndex(seat, removed, nAfter int) int {
