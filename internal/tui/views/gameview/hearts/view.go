@@ -149,11 +149,11 @@ func (m *model) renderPassDirection() string {
 }
 
 func (m *model) renderPlayerSection() string {
-	var staged map[int]struct{}
+	hand := gameview.Hand{Pack: components.FrenchPack}
 	if m.phase == logic.PhasePassing {
-		staged = m.passSelectedIndexes()
+		hand.Staged, hand.StageLimit = m.passSelectedIndexes(), logic.CardsToPass
 	}
-	return m.RenderHero(components.FrenchPack, staged, gameview.HandRows(m.Global.Width, m.Global.Height))
+	return m.RenderHero(hand, gameview.HandRows(m.Global.Width, m.Global.Height))
 }
 
 func (m *model) renderScoreboard() string {

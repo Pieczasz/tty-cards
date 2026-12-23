@@ -394,3 +394,19 @@ func TestView_ACompactHandShowsTheCursorOnAStagedCard(t *testing.T) {
 		assert.Contains(t, out, " 4♥*", "%dx%d", size.Width, size.Height)
 	}
 }
+
+func TestView_ChoosingThePassNeverPushesTheHandOffTheEdge(t *testing.T) {
+	t.Parallel()
+	_, m := tableOnTurn(t)
+	require.Equal(t, logic.PhasePassing, m.phase)
+	m.Global.Height = 40
+	for _, c := range m.Base.Hand[:logic.CardsToPass] {
+		m.passSelected[c] = struct{}{}
+	}
+
+	for width := styles.MinWidth; width <= 160; width++ {
+		m.Global.Width = width
+		hand := m.renderPlayerSection()
+		assert.LessOrEqual(t, styles.Width(hand), width, "at %d columns:\n%s", width, tuitest.StripANSI(hand))
+	}
+}

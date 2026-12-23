@@ -32,7 +32,7 @@ func TestFanTuck_FitsTheWidthItIsGiven(t *testing.T) {
 					})
 				}
 
-				tuck := FanTuck(n, width)
+				tuck := FanTuck(n, 1, width)
 				if tuck == 0 {
 					strip := RenderStrip(theme, FrenchPack, hand, nil, 0, width, 0)
 					assert.LessOrEqual(t, lg.Width(strip), width, "the strip is the last resort and must fit")
@@ -45,6 +45,22 @@ func TestFanTuck_FitsTheWidthItIsGiven(t *testing.T) {
 						"a fan with card %d picked out overran its budget", selected)
 				}
 			})
+		}
+	}
+}
+
+func TestFanTuck_LeavesRoomForEveryRaisedCard(t *testing.T) {
+	t.Parallel()
+	theme := styles.NewTheme(true)
+
+	for _, n := range []int{1, 2, 3, 13} {
+		for width := 60; width <= 200; width++ {
+			tuck := FanTuck(n, 3, width)
+			if tuck == 0 {
+				continue
+			}
+			fan := RenderFan(theme, FrenchPack, testHand(n), Selection(0, 1, 2), tuck)
+			assert.LessOrEqual(t, lg.Width(fan), width, "%d cards in %d columns", n, width)
 		}
 	}
 }
