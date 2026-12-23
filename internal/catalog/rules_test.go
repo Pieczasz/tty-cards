@@ -19,31 +19,32 @@ import (
 
 type moveFunc = func(t *rapid.T, s *game.State) []game.Action
 
-var moves = map[string]moveFunc{
-	"crazy_eights": shedMoves(
+var contracts = map[string]gametest.Game{
+	"crazy_eights": {Moves: shedMoves(
 		func(c deck.Card, suit deck.Suit) game.Action {
 			return crazyeightrules.ActionPlayCard{Card: c, ChosenSuit: suit}
 		},
 		crazyeightrules.ActionDrawCard{},
-	),
-	"uno": shedMoves(
+	)},
+	"uno": {Moves: shedMoves(
 		func(c deck.Card, suit deck.Suit) game.Action {
 			return unorules.ActionPlayCard{Card: c, ChosenSuit: suit}
 		},
 		unorules.ActionDrawCard{},
-	),
-	"poker":     pokerMoves,
-	"hearts":    heartsMoves,
-	"gin_rummy": ginRummyMoves,
+	)},
+	"poker":     {Moves: pokerMoves, CardsLeavePlay: true},
+	"hearts":    {Moves: heartsMoves, CardsLeavePlay: true},
+	"gin_rummy": {Moves: ginRummyMoves, CardsLeavePlay: true},
 }
 
 func catalogGames(t *testing.T) []gametest.Game {
 	t.Helper()
 	out := make([]gametest.Game, 0, len(Games))
 	for _, e := range Games {
-		m, ok := moves[e.Slug]
+		g, ok := contracts[e.Slug]
 		require.Truef(t, ok, "%q has no candidate moves for the Rules contract", e.Slug)
-		out = append(out, gametest.Game{Module: e.Module, Moves: m})
+		g.Module = e.Module
+		out = append(out, g)
 	}
 	return out
 }

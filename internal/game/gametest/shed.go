@@ -55,14 +55,6 @@ func dealHands(t testing.TB, stock *deck.Pile, hands []int) []*game.Player {
 	return players
 }
 
-func CardsInPlay(state *game.State) int {
-	total := state.Deck.Size() + state.Discard.Size()
-	for _, p := range state.Players {
-		total += len(p.Cards)
-	}
-	return total
-}
-
 func Places(standings []game.Standing) []int {
 	out := make([]int, len(standings))
 	for i, s := range standings {
