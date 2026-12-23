@@ -69,6 +69,10 @@ func SideWidth(width int, left, right string) int {
 	return min(max(styles.Width(left), styles.Width(right)), maxSideWidth(width))
 }
 
+func SideRoom(width, center int) int {
+	return min((width-center)/2, maxSideWidth(width))
+}
+
 func maxSideWidth(width int) int {
 	return width / 3
 }

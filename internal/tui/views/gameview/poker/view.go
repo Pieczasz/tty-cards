@@ -38,28 +38,28 @@ func (m *model) seatZones() gameview.TableZones[seat] {
 	return gameview.SplitZones(slices.Concat(m.seats[hero+1:], m.seats[:hero]))
 }
 
-func (m *model) renderTopRow(seats []seat, compact, margin bool) string {
+func (m *model) renderTopRow(seats []seat, look seatLook, margin bool) string {
 	if len(seats) == 0 {
 		return ""
 	}
-	row := styles.JoinHorizontal(lg.Bottom, m.renderSeats(seats, compact, gameview.OrientationTop)...)
+	row := styles.JoinHorizontal(lg.Bottom, m.renderSeats(seats, look, gameview.OrientationTop)...)
 	if margin {
 		return styles.MarginTop(1, row)
 	}
 	return row
 }
 
-func (m *model) renderSideStack(seats []seat, compact bool, orientation gameview.Orientation) string {
+func (m *model) renderSideStack(seats []seat, look seatLook, orientation gameview.Orientation) string {
 	if len(seats) == 0 {
 		return ""
 	}
-	return styles.JoinVertical(lg.Center, m.renderSeats(seats, compact, orientation)...)
+	return styles.JoinVertical(lg.Center, m.renderSeats(seats, look, orientation)...)
 }
 
-func (m *model) renderSeats(seats []seat, compact bool, orientation gameview.Orientation) []string {
+func (m *model) renderSeats(seats []seat, look seatLook, orientation gameview.Orientation) []string {
 	rendered := make([]string, 0, len(seats))
 	for _, s := range seats {
-		rendered = append(rendered, m.renderSeat(s, compact, orientation))
+		rendered = append(rendered, m.renderSeat(s, look, orientation))
 	}
 	return rendered
 }
@@ -107,29 +107,43 @@ func (m *model) renderBoard(compact bool) string {
 	return styles.JoinHorizontal(lg.Bottom, slots...)
 }
 
-func (m *model) renderSeat(s seat, compact bool, orientation gameview.Orientation) string {
-	t := m.Global.Palette()
-	rows := []string{m.renderSeatCards(s, compact), m.renderSeatName(s), m.renderSeatStack(s)}
-	if !compact {
-		rows = append(rows, renderChipStack(t, s.Chips))
-	}
-	block := styles.PadSides(1, styles.JoinVertical(lg.Center, rows...))
+type seatLook struct {
+	compact bool
+	width   int
+}
 
-	heroClockIsOnTheStatusLine := s.IsHero
-	if !s.IsTurn || heroClockIsOnTheStatusLine {
-		return block
+func (m *model) renderSeat(s seat, look seatLook, orientation gameview.Orientation) string {
+	const padding = 1
+	inner := look.width - 2*padding
+	cards, clock := m.renderSeatCards(s, look.compact), m.seatClock(s)
+	if besideShortCards := look.compact && orientation != gameview.OrientationTop; besideShortCards {
+		cards, clock = gameview.AttachTurnClock(cards, clock, orientation), ""
 	}
-	clock := gameview.RenderTurnClock(t, m.Base.TurnRemaining, false)
+
+	rows := []string{cards, m.renderSeatName(s, inner), m.renderSeatStack(s, inner)}
+	if !look.compact {
+		rows = append(rows, renderChipStack(m.Global.Palette(), s.Chips))
+	}
+	block := styles.PadSides(padding, styles.JoinVertical(lg.Center, rows...))
 	return gameview.AttachTurnClock(block, clock, orientation)
 }
 
-func (m *model) renderSeatName(s seat) string {
-	t := m.Global.Palette()
-	name := seatNameStyle(t, s).Render(s.Name)
-	if badges := seatBadges(s); badges != "" {
-		return styles.JoinHorizontal(lg.Center, name, " ", t.SuccessText.Render(badges))
+func (m *model) seatClock(s seat) string {
+	heroClockIsOnTheStatusLine := s.IsHero
+	if !s.IsTurn || heroClockIsOnTheStatusLine {
+		return ""
 	}
-	return name
+	return gameview.RenderTurnClock(m.Global.Palette(), m.Base.TurnRemaining, false)
+}
+
+func (m *model) renderSeatName(s seat, width int) string {
+	t := m.Global.Palette()
+	style, badges := seatNameStyle(t, s), seatBadges(s)
+	if badges != "" {
+		badges = " " + t.SuccessText.Render(badges)
+	}
+	name := styles.Truncate(s.Name, width-styles.Width(badges)-style.GetHorizontalFrameSize())
+	return style.Render(name) + badges
 }
 
 func seatNameStyle(t *styles.Theme, s seat) lg.Style {
@@ -142,7 +156,7 @@ func seatNameStyle(t *styles.Theme, s seat) lg.Style {
 	return lg.NewStyle().Bold(true).Foreground(t.Accent)
 }
 
-func (m *model) renderSeatStack(s seat) string {
+func (m *model) renderSeatStack(s seat, width int) string {
 	t := m.Global.Palette()
 	switch {
 	case s.Folded && s.Chips == 0:
@@ -150,14 +164,18 @@ func (m *model) renderSeatStack(s seat) string {
 	case s.Folded:
 		return t.Dim.Render("folded")
 	}
-	stack := t.Muted.Render(strconv.FormatUint(uint64(s.Chips), 10))
-	if s.Bet > 0 {
-		stack = styles.JoinHorizontal(lg.Center, stack, t.Muted.Render(fmt.Sprintf(" | bet %d", s.Bet)))
-	}
+	chips, allIn := strconv.FormatUint(uint64(s.Chips), 10), ""
 	if s.AllIn {
-		stack = styles.JoinHorizontal(lg.Center, stack, " ", t.Accented.Render("ALL-IN"))
+		allIn = " " + t.Accented.Render("ALL-IN")
 	}
-	return stack
+	if s.Bet == 0 {
+		return t.Muted.Render(chips) + allIn
+	}
+	short := t.Muted.Render(fmt.Sprintf("%s bet %d", chips, s.Bet))
+	if s.AllIn {
+		short = t.Muted.Render(strconv.FormatUint(uint64(s.Bet), 10)) + allIn
+	}
+	return firstFitting(width, t.Muted.Render(fmt.Sprintf("%s | bet %d", chips, s.Bet))+allIn, short)
 }
 
 func seatBadges(s seat) string {
@@ -201,7 +219,7 @@ func (m *model) renderHero(compact bool) string {
 	t := m.Global.Palette()
 	var seatBlock string
 	if hero := m.heroSeat(); hero != nil {
-		seatBlock = m.renderSeat(*hero, compact, gameview.OrientationTop)
+		seatBlock = m.renderSeat(*hero, seatLook{compact: compact, width: m.Global.Width}, gameview.OrientationTop)
 	}
 	status := gameview.RenderStatus(t, m.Base.CurrentPlayerName, m.Base.MyTurn, m.Base.TurnRemaining)
 
