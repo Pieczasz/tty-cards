@@ -302,6 +302,8 @@ func (e *Engine) applyActionLocked(current *Player, action Action) error {
 	err := e.state.Rules.ApplyAction(e.state, action)
 	sameTurnContinues := e.state.takeContinuesTurn()
 	if err != nil {
+		e.state.Logger().Error("rules error ended the table",
+			"error", err, "player_id", current.ID, "action", action.Name())
 		e.endGameLocked(nil, EndReasonRulesError)
 		return fmt.Errorf("apply action: %w", err)
 	}

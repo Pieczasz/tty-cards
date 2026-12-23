@@ -369,14 +369,13 @@ func TestChipConservation_LogsThroughTheTableLogger(t *testing.T) {
 
 	recs := sink.Records(t)
 	require.Len(t, recs, 1)
-	assert.Equal(t, "poker chip conservation broken", recs[0]["msg"])
+	assert.Contains(t, recs[0]["error"], "poker chip conservation broken")
 	assert.Equal(t, gametest.SinkLobby, recs[0]["lobby"])
 }
 
 func TestChipConservation_AZeroBaselineIsNotExempt(t *testing.T) {
 	t.Parallel()
-	state := game.NewState(&Rules{}, []*game.Player{{ID: "a"}, {ID: "b"}}, nil)
 	extra := &State{Seats: seatsWithChips(map[string]uint{"a": 100, "b": 100})}
 
-	require.ErrorIs(t, checkChipConservation(state, extra), errChipsBroken)
+	require.ErrorIs(t, checkChipConservation(extra), errChipsBroken)
 }
