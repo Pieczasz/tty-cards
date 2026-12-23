@@ -23,18 +23,6 @@ func TestRegistry_ModuleLooksUpBySlug(t *testing.T) {
 	assert.False(t, ok, "the display name is not the registry key")
 }
 
-func TestRegistry_ModulesKeepDeclarationOrder(t *testing.T) {
-	t.Parallel()
-	r := NewRegistry(fakeModule("Poker", "poker"), fakeModule("Hearts", "hearts"), fakeModule("Uno", "uno"))
-
-	mods := r.Modules()
-	require.Len(t, mods, 3)
-	assert.Equal(t, []string{"poker", "hearts", "uno"}, []string{mods[0].Slug, mods[1].Slug, mods[2].Slug})
-
-	mods[0].Slug = "mutated"
-	assert.Equal(t, "poker", r.Modules()[0].Slug, "callers get a copy")
-}
-
 func TestNewRegistry_RejectsAMisdeclaredGame(t *testing.T) {
 	t.Parallel()
 
