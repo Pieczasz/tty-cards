@@ -69,7 +69,7 @@ func (t *ShedTable) step(dx, dy int) {
 
 func (t *ShedTable) play(moves ShedMoves) {
 	card, ok := t.SelectedCard()
-	if !t.Base.MyTurn || !ok {
+	if !t.Base.MyTurn || !ok || t.moveNotShownYet {
 		return
 	}
 
