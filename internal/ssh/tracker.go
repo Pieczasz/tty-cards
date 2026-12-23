@@ -37,14 +37,11 @@ func NewSessionTracker(maxSessions int) *SessionTracker {
 	}
 }
 
-func (t *SessionTracker) acquire(userID uuid.UUID, create bool) *account {
+func (t *SessionTracker) acquire(userID uuid.UUID) *account {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	a, ok := t.accounts[userID]
 	if !ok {
-		if !create {
-			return nil
-		}
 		a = &account{}
 		t.accounts[userID] = a
 	}
@@ -63,7 +60,7 @@ func (t *SessionTracker) unref(userID uuid.UUID, a *account) {
 }
 
 func (t *SessionTracker) Connect(userID uuid.UUID, conn any, sess Displaceable) (uint64, error) {
-	a := t.acquire(userID, true)
+	a := t.acquire(userID)
 	defer t.unref(userID, a)
 	a.mu.Lock()
 	gen, err := t.claim(a)
@@ -112,10 +109,7 @@ func (t *SessionTracker) whileLive(userID uuid.UUID, gen uint64, fn func()) bool
 }
 
 func (t *SessionTracker) withLive(userID uuid.UUID, gen uint64, fn func(*account)) bool {
-	a := t.acquire(userID, false)
-	if a == nil {
-		return false
-	}
+	a := t.acquire(userID)
 	defer t.unref(userID, a)
 	a.mu.Lock()
 	defer a.mu.Unlock()
