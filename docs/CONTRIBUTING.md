@@ -297,7 +297,8 @@ description, the `games` list and the "Five games." heading.
   a `TestMain` passes it to goleak in place of `m`. Note that
   `internal/systemtest` is mostly *not* tagged - only `persistence_test.go` needs
   Docker; the rest drives the real components through their public APIs in the
-  ordinary suite.
+  ordinary suite. The journeys in `cmd/loadtest` build and start the server itself, and
+  play it over ssh with the load test's bots.
 
 **Every fix ships a test that fails on the old code.** Not a test that passes
 afterwards - one you have actually watched fail first. Most of the hardening in
