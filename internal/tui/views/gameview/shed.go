@@ -170,9 +170,6 @@ func (t *ShedTable) renderOffTable() string {
 }
 
 func (t *ShedTable) renderHero() string {
-	g := t.Global
-	status := RenderStatus(g.Palette(), t.Base.CurrentPlayerName, t.Base.MyTurn, t.Base.TurnRemaining)
 	rows, _ := t.handLayout()
-	hand := RenderHand(g.Palette(), Hand{Pack: t.Pack, Cards: t.Base.Hand, Cursor: t.Selected}, HandWidth(g.Width), rows)
-	return RenderHeroBand(g.Palette(), t.ActionErr, status, hand)
+	return t.RenderHero(t.Pack, nil, rows)
 }
