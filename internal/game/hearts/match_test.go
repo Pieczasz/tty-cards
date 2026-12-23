@@ -172,7 +172,7 @@ func TestScoreHand_LogsOnceAHandThroughTheTableLogger(t *testing.T) {
 		return over
 	}
 	for step := 0; !handOver(); step++ {
-		require.Less(t, step, 100, "one hand is three passes and 52 plays")
+		require.Less(t, step, 100, "one hand is four passes and 52 plays")
 		var act game.Action
 		engine.WithState(func(s *game.State) { act = rules.TimeoutAction(s) })
 		require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), act))
@@ -190,7 +190,7 @@ func playHandByTimeouts(t *testing.T, engine *game.Engine) {
 	t.Helper()
 	var over bool
 	for step := 0; !over; step++ {
-		require.Less(t, step, 100, "one hand is three passes and 52 plays")
+		require.Less(t, step, 100, "one hand is four passes and 52 plays")
 		var act game.Action
 		engine.WithState(func(s *game.State) { act = s.Rules.TimeoutAction(s) })
 		require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), act))
