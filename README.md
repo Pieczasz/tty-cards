@@ -59,7 +59,8 @@ Card games have a hundred variants. These are the ones this server plays.
   Draw Four is simply refused while you hold a card of the current colour.
 - Everyone behind the winner is placed by cards left. In Uno, a Draw Two or Wild
   Draw Four played as the last card is drawn before counting.
-- An opening Skip, Reverse or Draw Two in Uno hits the first player.
+- An opening Skip or Draw Two in Uno hits the first player, and an opening Reverse
+  turns the direction round.
 - Heads-up Uno: a Reverse acts as a Skip, and a Draw Two or Wild Draw Four hands
   the turn straight back to whoever played it.
 
@@ -110,14 +111,15 @@ Card games have a hundred variants. These are the ones this server plays.
 
 ### Ranked play
 
-Ratings start at 1500 and move after every ranked match, never mid-match.
+Each game has its own rating. It starts at 1500 and moves after every ranked match, never
+mid-match.
 
 - Every seat is compared with every other seat. At an even 4-seat table the
   winner gains about 16, second about 5, third loses about 5, last about 16.
 - Leaving a ranked match never raises your rating. A leaver pays every player
   who stayed. The exception is poker: once you are out of chips you may go, and
   you keep the place you finished in.
-- You are provisional for your first 5 ranked matches and your first 72 hours.
+- You are provisional for your first 5 ranked matches of a game and your first 72 hours.
   An established player gains nothing from beating a provisional one.
 - Once two accounts have shared 3 ranked matches in 24 hours (any game) that moved
   either one's rating, they exchange nothing with each other, and everyone else at
