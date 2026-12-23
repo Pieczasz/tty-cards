@@ -2,6 +2,7 @@ package profile
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -60,6 +61,30 @@ func TestUpdate_TheProfileKeyRetriesAFailedLoadOnceAtATime(t *testing.T) {
 
 	require.True(t, ok)
 	assert.Equal(t, 2, queries)
+}
+
+func TestUpdate_ARetryIsSeenToBeRunning(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		failure profileLoadedMsg
+		during  string
+	}{
+		"the profile": {profileLoadedMsg{err: errors.New("down")}, "Loading profile..."},
+		"the history": {profileLoadedMsg{user: alice(), historyErr: errors.New("down")}, "Loading match history..."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := loaded(t, tc.failure)
+			m.global.Player = lobby.NewPlayer(alice())
+			require.Contains(t, tuitest.StripANSI(m.View().Content), "Unable to load")
+
+			_, _ = m.Update(tuitest.Key("p"))
+
+			during := tuitest.StripANSI(m.View().Content)
+			assert.Contains(t, during, tc.during)
+			assert.NotContains(t, during, "Unable to load")
+		})
+	}
 }
 
 func TestUpdate_TheProfileKeyOnALoadedProfileQueriesNothing(t *testing.T) {
