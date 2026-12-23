@@ -101,7 +101,7 @@ func (m *model) boardsLargestFirst() []gameview.HandOverBody {
 
 var (
 	forfeitChipsHint = styles.Hint{Key: components.KeyEsc, Label: "forfeit chips and leave"}
-	keepPlaceHint    = styles.Hint{Key: components.KeyEsc, Label: "leave, keeping your place"}
+	keepPlaceHint    = styles.Hint{Key: components.KeyEsc, Label: "leave and keep your place"}
 )
 
 func (m *model) handOverHint() []styles.Hint {
