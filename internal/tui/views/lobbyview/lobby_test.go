@@ -191,6 +191,18 @@ func TestAdjustSetting_TogglesVisibilityAndMode(t *testing.T) {
 	assert.True(t, l.Snapshot().Ranked)
 }
 
+func TestRenderSettings_VisibilityMovesNothing(t *testing.T) {
+	t.Parallel()
+	m, _ := leaderView(t)
+	t.Cleanup(m.Close)
+	settings, players := columnOf(t, m, "Visibility"), columnOf(t, m, "[Leader]")
+
+	m.cursor = cursorVisibility
+	press(m, "l")
+	assert.Equal(t, settings, columnOf(t, m, "Visibility"))
+	assert.Equal(t, players, columnOf(t, m, "[Leader]"))
+}
+
 func TestRenderSettings_TheGameIsShownButNotOfferedAsASetting(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
