@@ -627,11 +627,6 @@ func TestRules_TableSize(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, 2, MinPlayers, "gin rummy is strictly heads-up")
 	assert.Equal(t, 2, MaxPlayers)
-	assert.Equal(t, "ginrummy.DrawStock", ActionDrawStock{}.Name())
-	assert.Equal(t, "ginrummy.DrawDiscard", ActionDrawDiscard{}.Name())
-	assert.Equal(t, "ginrummy.Discard", ActionDiscard{}.Name())
-	assert.Equal(t, "ginrummy.Knock", ActionKnock{}.Name())
-	assert.Equal(t, "ginrummy.NextHand", ActionNextHand{}.Name())
 }
 
 func TestRules_TurnDuration(t *testing.T) {

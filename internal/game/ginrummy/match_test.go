@@ -188,3 +188,19 @@ func TestHandResult_LogsOnceAHandThroughTheTableLogger(t *testing.T) {
 	require.Len(t, recs, 1, "a hand logs its knock or its wall, nothing per turn")
 	assert.Equal(t, gametest.SinkLobby, recs[0]["lobby"], "%v", recs[0]["msg"])
 }
+
+func TestMatch_HandsAlternateTheFirstActorAndRestartTheTurnCount(t *testing.T) {
+	t.Parallel()
+	rules := &Rules{}
+	state, extra := startedState(t)
+	first := extra.FirstActor
+
+	for hand := 1; hand <= 4; hand++ {
+		assert.Zero(t, extra.TurnsThisHand, "hand %d is nearer the turn limit than its first turn", hand)
+		assert.Equal(t, first, extra.FirstActor, "hand %d", hand)
+		extra.TurnsThisHand = maxHandTurns
+		settleWall(state, extra, "turn limit")
+		require.NoError(t, rules.ApplyAction(state, ActionNextHand{}))
+		first = otherSeat(first)
+	}
+}

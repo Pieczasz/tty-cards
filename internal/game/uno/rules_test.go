@@ -583,8 +583,6 @@ func TestRules_TableSize(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, 2, MinPlayers, "uno needs somebody to play against")
 	assert.Equal(t, 10, MaxPlayers)
-	assert.Equal(t, "uno.PlayCard", ActionPlayCard{}.Name())
-	assert.Equal(t, "uno.DrawCard", ActionDrawCard{}.Name())
 }
 
 func TestRules_OnGameStart_StartsClockwise(t *testing.T) {

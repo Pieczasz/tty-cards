@@ -1334,3 +1334,17 @@ func headsUpOpponent(id string) string {
 	}
 	return "p1"
 }
+
+func TestMinRaise_StartsOverOnEveryStreet(t *testing.T) {
+	t.Parallel()
+	engine := startHeadsUp(t)
+	require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), ActionRaiseTo{Amount: 300}))
+	require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), ActionCall{}))
+
+	engine.WithState(func(state *game.State) {
+		require.Equal(t, PhaseFlop, gametest.Extra[*State](t, state).Phase)
+		lowest, _, ok := RaiseBounds(state, state.Players[state.CurrentTurn].ID)
+		require.True(t, ok)
+		assert.Equal(t, DefaultBigBlind, lowest, "the pre-flop raise still sets the smallest bet on the flop")
+	})
+}
