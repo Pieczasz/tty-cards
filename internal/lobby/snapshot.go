@@ -9,17 +9,17 @@ type SeatView struct {
 }
 
 type Snapshot struct {
-	Code       string
-	Slug       string
-	GameName   string
-	MinPlayers int
-	MaxPlayers int
-	Limit      int
-	Private    bool
-	Ranked     bool
-	InGame     bool
-	Leader     SeatView
-	Guests     []SeatView
+	Code           string
+	Slug           string
+	GameName       string
+	GameMinPlayers int
+	GameMaxPlayers int
+	Limit          int
+	Private        bool
+	Ranked         bool
+	InGame         bool
+	Leader         SeatView
+	Guests         []SeatView
 }
 
 func (l *Lobby) Snapshot() Snapshot {
@@ -31,17 +31,17 @@ func (l *Lobby) Snapshot() Snapshot {
 		guests[i] = l.seatViewLocked(g)
 	}
 	return Snapshot{
-		Code:       l.code,
-		Slug:       l.game.Slug,
-		GameName:   l.game.Name,
-		MinPlayers: l.game.MinPlayers,
-		MaxPlayers: l.game.MaxPlayers,
-		Limit:      l.options.maxPlayers,
-		Private:    l.options.isPrivate,
-		Ranked:     l.options.isRanked,
-		InGame:     l.state == inGame,
-		Leader:     l.seatViewLocked(l.leader),
-		Guests:     guests,
+		Code:           l.code,
+		Slug:           l.game.Slug,
+		GameName:       l.game.Name,
+		GameMinPlayers: l.game.MinPlayers,
+		GameMaxPlayers: l.game.MaxPlayers,
+		Limit:          l.options.maxPlayers,
+		Private:        l.options.isPrivate,
+		Ranked:         l.options.isRanked,
+		InGame:         l.state == inGame,
+		Leader:         l.seatViewLocked(l.leader),
+		Guests:         guests,
 	}
 }
 

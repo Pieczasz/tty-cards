@@ -142,7 +142,7 @@ func (m *Manager) ToggleReady(p *game.Player) error {
 	}
 	m.releaseFinishedGame(l)
 	release, canStart := m.watchers.Enter()
-	start, err := l.toggleReady(p, canStart, append(slices.Clone(m.engineOpts), m.seatHook(l))...)
+	start, err := l.toggleReady(p, canStart, append(slices.Clone(m.engineOpts), m.leaveWhenIdleRemoved(l))...)
 	if start.engine == nil {
 		release()
 		return err
@@ -215,12 +215,12 @@ func (m *Manager) LeaveLobby(p *game.Player) {
 	m.leave(p, nil)
 }
 
-func (m *Manager) seatHook(l *Lobby) game.EngineOption {
-	return game.WithOnIdleRemoved(func(playerID string) { m.dropSeat(l, playerID) })
+func (m *Manager) leaveWhenIdleRemoved(l *Lobby) game.EngineOption {
+	return game.WithOnIdleRemoved(func(playerID string) { m.giveUpIdleSeat(l, playerID) })
 }
 
 // Only while still indexed to l: the hook runs unlocked, and a player who moved on keeps the new seat.
-func (m *Manager) dropSeat(l *Lobby, playerID string) {
+func (m *Manager) giveUpIdleSeat(l *Lobby, playerID string) {
 	m.leave(&game.Player{ID: playerID}, l)
 }
 
