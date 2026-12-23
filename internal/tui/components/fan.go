@@ -20,24 +20,21 @@ const (
 	closedCardWidth = faceWidth + 2
 )
 
-func FanTuck(n, maxWidth int) int {
+func FanTuck(n, raised, maxWidth int) int {
 	if n <= 0 || maxWidth <= 0 {
 		return overlapWidth
 	}
 	for tuck := overlapWidth; tuck >= minTuckWidth; tuck-- {
-		if fanWidth(n, tuck) <= maxWidth {
+		if fanWidth(n, raised, tuck) <= maxWidth {
 			return tuck
 		}
 	}
 	return 0
 }
 
-func fanWidth(n, tuck int) int {
-	width := (n-1)*(1+tuck) + closedCardWidth
-	if aCardMayBePickedOutMidHand := n > 1; aCardMayBePickedOutMidHand {
-		width += closedCardWidth - (1 + tuck)
-	}
-	return width
+func fanWidth(n, raised, tuck int) int {
+	raisedMidHand := min(raised, n-1)
+	return (n-1)*(1+tuck) + closedCardWidth + raisedMidHand*(closedCardWidth-(1+tuck))
 }
 
 func Selection(indices ...int) map[int]struct{} {

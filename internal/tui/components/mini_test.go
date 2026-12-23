@@ -67,7 +67,7 @@ func TestCardSlotWidth_SumsToTheRenderedFan(t *testing.T) {
 
 	for _, n := range []int{1, 2, 3, 5, 7, 13} {
 		for _, maxWidth := range []int{0, 40, 64, 80, 100, 120, 200} {
-			tuck := FanTuck(n, maxWidth)
+			tuck := FanTuck(n, 1, maxWidth)
 			if tuck == 0 {
 				continue
 			}
@@ -101,7 +101,7 @@ func TestCardSlotWidth_SumsToTheRenderedFanWithSeveralPicked(t *testing.T) {
 
 	for _, n := range []int{1, 5, 7, 13} {
 		for _, maxWidth := range []int{0, 64, 100, 200} {
-			tuck := FanTuck(n, maxWidth)
+			tuck := FanTuck(n, 1, maxWidth)
 			if tuck == 0 {
 				continue
 			}
@@ -136,10 +136,10 @@ func TestRenderFan_ClosesEveryStagedCard(t *testing.T) {
 func TestFanTuck_GivesUpWhenNoFanFits(t *testing.T) {
 	t.Parallel()
 
-	assert.Zero(t, FanTuck(13, 40), "no tuck fits thirteen cards in forty columns")
-	assert.Equal(t, overlapWidth, FanTuck(5, 0), "a zero budget is unbounded, so nothing is tucked")
-	assert.Equal(t, overlapWidth, FanTuck(0, 80), "an empty hand tucks nothing")
-	assert.Equal(t, overlapWidth, FanTuck(-1, 80), "neither does a nonsensical one")
+	assert.Zero(t, FanTuck(13, 1, 40), "no tuck fits thirteen cards in forty columns")
+	assert.Equal(t, overlapWidth, FanTuck(5, 1, 0), "a zero budget is unbounded, so nothing is tucked")
+	assert.Equal(t, overlapWidth, FanTuck(0, 1, 80), "an empty hand tucks nothing")
+	assert.Equal(t, overlapWidth, FanTuck(-1, 1, 80), "neither does a nonsensical one")
 }
 
 func TestRenderStrip_MarksStagedCardsApartFromTheCursor(t *testing.T) {

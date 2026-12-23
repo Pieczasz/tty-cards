@@ -44,7 +44,7 @@ func (m *model) View() tea.View {
 	top := gameview.RenderOpponentTop(m.Global.Palette(), m.Base, m.Global.Width, minimalSeat)
 
 	rows, _ := m.handLayout()
-	hero := m.RenderHero(components.FrenchPack, nil, rows)
+	hero := m.RenderHero(gameview.Hand{Pack: components.FrenchPack}, rows)
 
 	return tea.NewView(gameview.RenderBands(m.Global, top, hero, m.keyHints(), m.renderMiddleLayer))
 }
@@ -152,7 +152,7 @@ func (m *model) faceCards(cards []deck.Card, highlight bool) string {
 			picked[i] = struct{}{}
 		}
 	}
-	return components.RenderFan(m.Global.Palette(), components.FrenchPack, cards, picked, components.FanTuck(len(cards), 0))
+	return components.RenderFan(m.Global.Palette(), components.FrenchPack, cards, picked, components.FanTuck(len(cards), 0, 0))
 }
 
 func (m *model) miniCards(cards []deck.Card, _ bool) string {
