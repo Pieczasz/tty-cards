@@ -13,6 +13,7 @@ import (
 	"charm.land/ssh"
 	"charm.land/wish/v2"
 	bm "charm.land/wish/v2/bubbletea"
+	gossh "golang.org/x/crypto/ssh"
 )
 
 const (
@@ -40,6 +41,9 @@ func sessionProgram(deps Deps, reg *sessionRegistry, registerBudget registration
 			tea.WithFilter(st.filter),
 			tea.WithContext(st.run))...)
 		st.program.Store(program)
+		if conn, ok := s.Context().Value(ssh.ContextKeyConn).(gossh.Conn); ok {
+			go st.hangUpWhenDead(conn, deps.LobbyManager)
+		}
 		if tierMoved {
 			reg.retier()
 		}
