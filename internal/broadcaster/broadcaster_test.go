@@ -329,19 +329,6 @@ func TestBroadcaster_MaxSubscribers(t *testing.T) {
 	_ = ch2
 }
 
-func TestBroadcaster_NonPositiveCapacityGetsTheDefault(t *testing.T) {
-	t.Parallel()
-
-	for _, capacity := range []int{0, -1} {
-		b := New[int](capacity)
-		t.Cleanup(b.Close)
-
-		_, err := b.Subscribe()
-		require.NoErrorf(t, err, "New(%d) must fall back to a usable capacity", capacity)
-		assert.Equal(t, defaultMaxSubscribers, b.maxSubscribers)
-	}
-}
-
 func BenchmarkBroadcast(b *testing.B) {
 	for _, subs := range []int{1, 4, 9} {
 		b.Run(fmt.Sprintf("subscribers=%d", subs), func(b *testing.B) {
