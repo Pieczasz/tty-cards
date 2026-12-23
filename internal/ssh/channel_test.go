@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -553,4 +554,22 @@ func TestNewServer_SameConnectionDisplacementRestoresTheOldTerminal(t *testing.T
 	within(t, "the displaced session's end", func() { _ = first.Wait() })
 	assertRestored(t, out.String())
 	assert.Contains(t, out.String(), displacedNotice)
+}
+
+//nolint:paralleltest // captures the process-global log
+func TestNewServer_AFloodOfRefusedChannelsIsOneWarning(t *testing.T) {
+	logs := captureLogs(t)
+	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(1), Username: "opener"})
+	client := dialInProcess(t, addr, "opener")
+	for range maxSessionsPerConnection {
+		openShell(t, client)
+	}
+
+	const refused = 5
+	for range refused {
+		openAnotherChannel(client)
+	}
+
+	assert.Equal(t, map[slog.Level]int{slog.LevelWarn: 1, slog.LevelDebug: refused - 1},
+		logs.levels("too many sessions open on this connection"))
 }
