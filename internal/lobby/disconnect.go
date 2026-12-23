@@ -162,7 +162,7 @@ func (m *Manager) ResumePlayer(ctx context.Context, p *game.Player) {
 	m.mu.Lock()
 	cancelled, expiryDone := m.grace.tryCancel(p.ID)
 	if l := m.playerLobby[p.ID]; cancelled && l != nil {
-		l.releaseHeldSeat(p.ID)
+		l.endHold(p.ID)
 	}
 	m.mu.Unlock()
 	if cancelled {
@@ -174,7 +174,7 @@ func (m *Manager) ResumePlayer(ctx context.Context, p *game.Player) {
 	}
 }
 
-func (m *Manager) releaseHeldSeats(l *Lobby) {
+func (m *Manager) giveUpHeldSeats(l *Lobby) {
 	m.expireHolds(m.heldSeats(l))
 }
 
