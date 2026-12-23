@@ -175,7 +175,7 @@ func renderOpponent(
 	remaining time.Duration,
 	budget int,
 ) string {
-	name, count := seatLabel(t, o, isCurrentTurn)
+	name, count := seatLabel(t, o, isCurrentTurn, wholeName)
 	infoView := styles.JoinVertical(lg.Center, name, count)
 
 	var block string
@@ -195,16 +195,18 @@ func renderOpponent(
 }
 
 func renderOpponentMinimal(t *styles.Theme, o game.PlayerSnapshot, isCurrentTurn bool) string {
-	name, count := seatLabel(t, o, isCurrentTurn)
+	name, count := seatLabel(t, o, isCurrentTurn, wholeName)
 	return styles.JoinHorizontal(lg.Center, name, " ", count)
 }
 
-func seatLabel(t *styles.Theme, o game.PlayerSnapshot, isCurrentTurn bool) (name, count string) {
+const wholeName = math.MaxInt
+
+func seatLabel(t *styles.Theme, o game.PlayerSnapshot, isCurrentTurn bool, width int) (name, count string) {
 	nameStyle := t.SectionHeading
 	if isCurrentTurn {
 		nameStyle = t.TurnName
 	}
-	return nameStyle.Render(o.Name), t.Muted.Render("[" + CardCount(o.HandSize) + "]")
+	return nameStyle.Render(styles.Truncate(o.Name, width-nameStyle.GetHorizontalFrameSize())), t.Muted.Render("[" + CardCount(o.HandSize) + "]")
 }
 
 func CardCount(n int) string {

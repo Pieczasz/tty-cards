@@ -92,7 +92,7 @@ func (t *ShedTable) handLayout() (rows int, miniPiles bool) {
 	if t.Picker.Open {
 		return stripRowsBesidePicker(g.Width, g.Height), false
 	}
-	return HandLayout(g.Width, g.Height, len(t.Base.Hand))
+	return HandLayout(g.Width, g.Height, len(t.Base.Hand), len(t.Base.Opponents))
 }
 
 func stripRowsBesidePicker(width, height int) int {

@@ -84,7 +84,7 @@ func TestView_FitsTheTerminal(t *testing.T) {
 }
 
 func wholePile(width, height, cards int) string {
-	if _, mini := gameview.HandLayout(width, height, cards); mini {
+	if _, mini := gameview.HandLayout(width, height, cards, 1); mini {
 		return "[???] stock 20   ["
 	}
 	return "╭─────────╮   ╭─────────╮"
