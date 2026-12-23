@@ -41,6 +41,7 @@ type turnClock struct {
 	deadline      time.Time
 	missed        map[string]int
 	held          map[string]bool
+	idleSinceHold map[string]bool
 	playerID      string
 	length        time.Duration
 	missCharged   bool
@@ -85,6 +86,7 @@ func NewEngine(rules Rules, players []*Player, opts ...EngineOption) *Engine {
 			defaultLength: DefaultTurnTimeout,
 			missed:        make(map[string]int, len(players)),
 			held:          make(map[string]bool, len(players)),
+			idleSinceHold: make(map[string]bool, len(players)),
 		},
 	}
 	for _, opt := range opts {
@@ -151,7 +153,7 @@ func (e *Engine) SubmitAction(playerID string, action Action) (err error) {
 	if err != nil {
 		return err
 	}
-	delete(e.clock.missed, playerID)
+	e.clock.forgetIdling(playerID)
 	return e.applyActionLocked(current, action)
 }
 
@@ -159,13 +161,13 @@ func (e *Engine) SubmitAction(playerID string, action Action) (err error) {
 func (e *Engine) HoldSeat(playerID string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.clock.held[playerID] = true
+	e.clock.hold(playerID)
 }
 
 func (e *Engine) ReleaseSeat(playerID string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	delete(e.clock.held, playerID)
+	e.clock.release(playerID)
 }
 
 func (e *Engine) RemovePlayer(playerID string) {
@@ -422,8 +424,8 @@ func (e *Engine) vacateSeatLocked(seat int) {
 	leaver := e.state.Players[seat]
 	e.state.LeftPlayers = append(e.state.LeftPlayers, leaver)
 	e.state.Players = slices.Delete(e.state.Players, seat, seat+1)
-	delete(e.clock.missed, leaver.ID)
 	delete(e.clock.held, leaver.ID)
+	e.clock.forgetIdling(leaver.ID)
 
 	if e.state.CurrentTurn > seat {
 		e.state.CurrentTurn--

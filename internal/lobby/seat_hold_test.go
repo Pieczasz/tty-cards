@@ -79,6 +79,62 @@ func TestResumePlayer_TurnsPlayedDuringTheHoldDoNotCountAfterTheReturn(t *testin
 	})
 }
 
+func TestResumePlayer_ComingBackIsNotWorseThanStayingAway(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := tableWithOneAbsentee(t)
+		h.playOnFor(2*game.DefaultTurnTimeout + 10*time.Second)
+		h.m.DisconnectPlayer(t.Context(), h.absent)
+		h.playOnFor(game.DefaultTurnTimeout / 2)
+		h.m.ResumePlayer(t.Context(), h.absent)
+
+		h.playOnFor(game.DefaultTurnTimeout + 5*time.Second)
+
+		assert.True(t, h.l.HasPlayer(h.absent), "turns missed before the drop was noticed cost the seat after the return")
+		h.m.RemoveLobby(h.l.Code())
+	})
+}
+
+func (h heldTable) dropAndReturnFor(t *testing.T, d time.Duration, beforeEachDrop func()) {
+	t.Helper()
+	for end := time.Now().Add(d); time.Now().Before(end) && h.l.HasPlayer(h.absent); {
+		beforeEachDrop()
+		h.m.DisconnectPlayer(t.Context(), h.absent)
+		h.playOnFor(disconnectGrace - 5*time.Second)
+		h.m.ResumePlayer(t.Context(), h.absent)
+		time.Sleep(time.Second)
+	}
+}
+
+func TestDisconnectPlayer_ReconnectingWithoutAMoveDoesNotRenewTheHold(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := tableWithOneAbsentee(t)
+
+		h.dropAndReturnFor(t, 10*time.Minute, func() {})
+
+		assert.False(t, h.l.HasPlayer(h.absent), "a seat was kept for good without one move")
+		h.m.RemoveLobby(h.l.Code())
+	})
+}
+
+func TestDisconnectPlayer_AMoveEarnsTheNextHold(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := tableWithOneAbsentee(t)
+
+		h.dropAndReturnFor(t, 10*time.Minute, func() {
+			for h.engine.CurrentPlayerID() != h.absent.ID {
+				h.playOnFor(time.Second)
+			}
+			require.NoError(t, h.engine.SubmitAction(h.absent.ID, stubAction("pass")))
+		})
+
+		assert.True(t, h.l.HasPlayer(h.absent), "a bad link cost a player who keeps playing their seat")
+		h.m.RemoveLobby(h.l.Code())
+	})
+}
+
 func TestResumePlayer_TurnsMissedAfterTheReturnCountAgain(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
