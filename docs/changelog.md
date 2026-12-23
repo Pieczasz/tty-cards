@@ -172,6 +172,12 @@ unnoticed for so long.
 
 ### Changed - sessions and security
 
+- **A client that stops taking output is hung up on after 10 seconds.** Its session,
+  or the refusal it was being told about, used to wait for it, and what it went on
+  sending was kept.
+- Refused session channels are logged once a minute per network, not once each.
+- **Names that only look like a reserved one are refused too**: `adrnin`, `m0d`,
+  `r00t`. Accounts that already exist keep their name.
 - **Two ways around the memory limits are closed.** A client that stopped reading
   could open session channels without end, because the server waited to tell it no
   before hanging up; and data sent after a client's end-of-input was kept.
@@ -403,6 +409,13 @@ unnoticed for so long.
 
 ### Changed - tables and lobbies
 
+- **A dropped connection really holds the seat for 90 seconds.** Turns the server
+  plays for you meanwhile no longer count as missed; the third one used to take the
+  seat, sometimes half a minute after the drop, or during a restart.
+- **A kicked player cannot rejoin that lobby.** They could come straight back, and
+  each return cleared everyone's ready mark.
+- When two of your matches are recorded at the same moment, the table shows the
+  newer rating.
 - **What a match is recorded as is decided when it starts.** Reconfiguring a
   lobby after the hand ended used to rewrite the finished match's game and ranked
   flag.
@@ -648,6 +661,8 @@ unnoticed for so long.
 
 ### Fixed - internals worth knowing about
 
+- A match that finds Postgres out of connections is retried like any lost connection.
+- A failed connection to Postgres is logged as readable text.
 - `deck.Pile.Shuffle()` no longer returns an error nobody could trigger. Deals
   are a uniform permutation from a ChaCha8 generator seeded per call from
   `crypto/rand`.
