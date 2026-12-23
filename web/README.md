@@ -1,8 +1,8 @@
-# tty.cards - the website
+# The tty.cards website
 
 The static site behind <https://www.tty.cards>: the landing page, the engineering
 blog, and the privacy policy and terms. The game itself is the Go server in the rest
-of this repository - this directory is not part of the Go module.
+of this repository; this directory is not part of the Go module.
 
 Astro and Tailwind, `output: "static"`, no server runtime. The only thing the pages
 talk to is the game server's read-only stats API (`https://tty.cards/api/v1/stats`
@@ -36,7 +36,7 @@ PUBLIC_API_BASE=http://localhost:6970 pnpm dev
 ```text
 src/pages/         routes: /, /blog/, /privacy/, /terms/, 404, rss.xml
 src/content/blog/  blog posts (markdown, schema in src/content.config.ts)
-src/legal/         the privacy policy and terms - the only copy of either
+src/legal/         the privacy policy and terms, the only copy of either
 src/components/    TerminalWindow, LiveTerminal, LiveStats, CardFan, SshCommand
 src/styles/        global.css: the palette, copied from internal/tui/styles/theme.go
 public/            CNAME, robots.txt, icons, og.png

@@ -34,7 +34,7 @@ calls experimental; it type-checked this tree cleanly when tried (2026-12).
 - Design tokens live in `src/styles/global.css` (`@theme`) and are copied from
   `internal/tui/styles/theme.go` (dark branch). Change them there first.
 - Spacing that repeats gets a named token: `p-panel`, `gap-gap`, `max-w-shell`,
-  `py-row`. A value used in one place stays an arbitrary utility - a token with a
+  `py-row`. A value used in one place stays an arbitrary utility: a token with a
   single call site is indirection without reuse. `py-row` exists precisely because
   it is applied in three places that must agree (`LiveStats` renders placeholder
   rows on the server, then its client script paints over them from two template
@@ -48,7 +48,7 @@ calls experimental; it type-checked this tree cleanly when tried (2026-12).
 - Motion is one moment per page (the typed hero, cards dealt and sections risen
   once). No ambient loops, and nothing animates in answer to a key press.
 - Content sections are wrapped in `TerminalWindow.astro`. Its frame is a CSS border
-  with a notched title, not box-drawing glyphs - do not "fix" that back to
+  with a notched title, not box-drawing glyphs. Do not "fix" that back to
   characters. `╭───╮` is five glyph advances but a box-drawing glyph's advance is
   not `1ch` in every font, so glyph frames split apart. Same reason the 404 art and
   the terminal's `neofetch` use plain ASCII.
@@ -78,7 +78,7 @@ calls experimental; it type-checked this tree cleanly when tried (2026-12).
 
 Owned by `src/layouts/Base.astro`: title, description, canonical, robots, OG and
 Twitter cards, plus `WebSite` + `SoftwareApplication` JSON-LD on the home page.
-Pages add their own `<head>` tags through the named `head` slot - `BlogPosting` and
+Pages add their own `<head>` tags through the named `head` slot: `BlogPosting` and
 `BreadcrumbList` on posts, `Blog` on the index.
 
 - Pass `article={{ published }}` on posts; it switches `og:type` to `article`.

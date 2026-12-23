@@ -36,7 +36,7 @@ trap 'rm -rf "$work"' EXIT
 # say which database and role: no password and no .env parsing on this side.
 docker compose exec -T db sh -c 'exec pg_dump --format=custom -U "$POSTGRES_USER" "$POSTGRES_DB"' >"$work/db.dump"
 
-# The backend image is FROM scratch - no shell, no tar - but docker cp reads a
+# The backend image is FROM scratch, with no shell or tar, but docker cp reads a
 # container's volumes without running anything in it, stopped containers included.
 backend=$(docker compose ps -aq backend)
 [ -n "$backend" ] || die "no backend container, so no ssh host key to back up"

@@ -261,9 +261,9 @@ func (s *session) close() {
 }
 
 const (
-	errAuthRefused = "dial/auth: refused at auth - the server accepts any key, so this is its per-network " +
+	errAuthRefused = "dial/auth: refused at auth; the server accepts any key, so this is its per-network " +
 		"limit (raise RATE_LIMIT_CONNECTIONS or lengthen -ramp)"
-	errDialTimeout = "dial/auth: timed out - the listener stops accepting past 2*MAX_CONNECTIONS " +
+	errDialTimeout = "dial/auth: timed out; the listener stops accepting past 2*MAX_CONNECTIONS " +
 		"sockets, or the server is overloaded"
 	errRegistration = "session refused: registration budget spent (raise REGISTRATION_LIMIT, REGISTRATION_LIMIT_WIDE " +
 		"and REGISTRATION_GLOBAL_LIMIT past -sessions on the server under test)"

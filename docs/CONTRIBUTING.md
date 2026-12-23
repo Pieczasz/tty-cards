@@ -7,7 +7,7 @@ person can change the code without reading all of it first.
 Start with [`README.md`](../README.md) to run it ([`operations.md`](operations.md) for configuration), then
 [`architecture.md`](architecture.md) for the contracts you must not break.
 
-Security bugs do **not** go in an issue - see [`SECURITY.md`](SECURITY.md).
+Security bugs do **not** go in an issue: see [`SECURITY.md`](SECURITY.md).
 
 ## Setup
 
@@ -26,7 +26,7 @@ make build
 ### Linting locally
 
 CI runs golangci-lint **v2.16.0** via `golangci/golangci-lint-action@v7` with
-`install-mode: goinstall` - prebuilt binaries lag the module's Go version and
+`install-mode: goinstall`: prebuilt binaries lag the module's Go version and
 refuse `go 1.27.x`. Match it locally the same way:
 
 ```bash
@@ -36,13 +36,13 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 ### What each check guards
 
-- **`make lint`** - golangci-lint over the default and the `integration` build:
+- **`make lint`**: golangci-lint over the default and the `integration` build:
   correctness, style, the size gates below, and `depguard`'s layer rules (nothing
   but `cmd/server` imports `internal/repository`; `internal/game` imports from an
   allow-list).
-- **`make deadcode`** - code reachable from neither `main` nor any test. Tests count
+- **`make deadcode`**: code reachable from neither `main` nor any test. Tests count
   as roots, so a test-only hook is fine; a helper nothing calls is not.
-- **`make semgrep`** - the `CLAUDE.md` invariants a linter cannot express, in
+- **`make semgrep`**: the `CLAUDE.md` invariants a linter cannot express, in
   `.semgrep/tty-cards.yml`: the turn cursor moves only through `SetTurn` /
   `OverrideTurn`; TUI code never calls `Engine.WithState`, `SubmitAction` or the
   two-argument `Frame`, nor reads `State.Players`, `State.Deck`, `Player.Cards` or
@@ -55,7 +55,7 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
   `// ruleid:` / `// ok:` cases in `.semgrep/tty-cards.go`, and the target runs
   them before scanning, so a rule that stopped matching fails rather than passing
   as a clean tree. A new rule ships with its cases and at zero findings on the tree.
-- **`make cover`** - the whole suite, unit and integration, with `-race` and
+- **`make cover`**: the whole suite, unit and integration, with `-race` and
   `-coverpkg` over the production packages, failing under 95.0% of statements.
   `internal/testutil`, `internal/game/gametest`, `internal/tui/tuitest` and
   `cmd/loadtest` are left out of the denominator: test support and a measurement
@@ -75,7 +75,7 @@ game nearest in shape, rules and view both:
 | stock and discard, two seats | `ginrummy` | a turn of two steps, a layout with one opponent |
 | betting | `poker` | the most demanding: side pots, showdowns, seats still in after leaving |
 
-### 1. Rules - `internal/game/<name>/`
+### 1. Rules: `internal/game/<name>/`
 
 Implement `game.Rules` and pin it:
 
@@ -85,7 +85,7 @@ var _ game.Rules = (*Rules)(nil)
 
 `TimeoutAction` is one of its methods, not an option: it is the move the turn clock
 plays for a player who stopped playing, and without it a player who walks away
-would freeze the table. `Standings` returns places, not just an order: rank every
+would freeze the table. `Standings` returns places: rank every
 seated player, then every leaver below them, and let a draw share a place within
 either group but never across it. A game ranked on one number gets all of that
 from `game.RankByLowestScore(state, score)`; where the highest score wins, return it
@@ -124,9 +124,9 @@ Name who acts next with `State.SetTurn` / `State.OverrideTurn`, never by writing
 `CurrentTurn` and `OverrideNextTurn` by hand, and keep a seat on turn for the rest
 of the same turn (gin's draw before its discard) with `State.ContinueTurn`, the one
 way a turn keeps its clock; refuse a foreign action with
-`game.ErrUnknownAction` - from `ValidateAction` and, through a `default:` arm, from
+`game.ErrUnknownAction` (from `ValidateAction` and, through a `default:` arm, from
 `ApplyAction` too, so a move added to one switch and forgotten in the other is not a
-silent no-op - and a move between hands with `game.ErrHandOver`, and gate
+silent no-op) and a move between hands with `game.ErrHandOver`, and gate
 the between-hands deal with `game.ValidateNextHand` and clock it with
 `game.NextHandTurnDuration`. `internal/game` imports from an
 allow-list (`depguard` `game-is-pure`: stdlib, `deck`, `broadcaster`,
@@ -141,17 +141,17 @@ Use `internal/deck` rather than writing your own: `RankValue` / `RunOrder` /
 `PipValue` answer three different questions and must not be swapped, and
 `RemoveOne` / `RemoveEach` never alias.
 
-### 2. View - `internal/tui/views/gameview/<name>/`
+### 2. View: `internal/tui/views/gameview/<name>/`
 
 Expose `New(global router.GlobalContext, table *game.BoundEngine, slug string) tea.Model`
-(the seat the lobby bound to the session's player - a view never holds a
+(the seat the lobby bound to the session's player; a view never holds a
 `*game.Engine`, and semgrep fails one that does), keep the model itself unexported,
 embed `gameview.Session` (built with `gameview.NewSession(global, table, slug, flavour)`), and
 implement your rules rendering and nothing else. `flavour` is the `finale.Flavour` your
 match ending is drawn with: unit, glyphs, colours and trophy card. The slug is the catalog's, and it is
 the `game_type` label your view's metrics carry, the same one the lobby's carry for
 this game. Session already owns subscribing, `Init` (the feed listener and the
-turn-clock tick - do not write your own), the `Update` loop (`Dispatch`), the last rejected move
+turn-clock tick; do not write your own), the `Update` loop (`Dispatch`), the last rejected move
 (`ActionErr`), the hand cursor (`HandleCursorKey`), the forfeit prompt, leaving, idle removal (home with a notice) and the
 idle-quit exemption, and `Close`. A suit or colour choice is `gameview.ChoicePicker`
 (crazy eights and uno share it); a between-hands result screen is
@@ -160,7 +160,7 @@ poker share it). Draw opponents from `BaseState.Opponents`, which already runs
 clockwise from the hero's left. Wire it the way `crazyeight` does:
 - Your key handler closes any prompt of your own on esc first, then calls
   `m.HandleLeaveKey(key)` before its own bindings and returns if it consumed the
-  key - mid-game esc must ask before it forfeits.
+  key: mid-game esc must ask before it forfeits.
 - `m.Overlay()` is the finale or the leave prompt. The finale shows cards left; a game
   that keeps score passes its own results to `m.OnMatchEnd`.
 - Submit through `m.Submit(action)`, which keeps the result in `m.ActionErr` and ignores
@@ -192,14 +192,14 @@ does.
 Copy anything you keep past `Sync` (`maps.Clone`, `HandResult.Clone`), in one pure
 `readTable(state, ...)` that returns a value you assign once `Sync` returns, as
 poker, hearts and gin rummy do. The
-`*State` you get is live and unredacted - filtering what the player may see is
+`*State` you get is live and unredacted. Filtering what the player may see is
 your job, and it should be a named function so a reviewer can find it (semgrep's
 `tui-reads-hidden-cards` fails a view that reads the seats, the stock or anyone's
 cards off it directly). Where
 what a seat may see is a rule of the game, that function lives in the rules
 package (`poker.SeatsFor`), not the view.
 
-### 3. Register both together - `internal/catalog/catalog.go`
+### 3. Register both together: `internal/catalog/catalog.go`
 
 One entry in `Games`. This is the only registration point; `cmd/server/main.go`
 and `internal/tui/app.go` both read it.
@@ -243,8 +243,8 @@ game with a screen between hands to `betweenHands` (`frame_test.go`), and a won 
   legal or not (the suite keeps the ones `ValidateAction` accepts). With it,
   `gametest.RunRules` proves a match played by `TimeoutAction` alone ends, another
   game's move is refused with `game.ErrUnknownAction` by `ValidateAction` and
-  `ApplyAction`, and `Standings` ranks everyone who sat down - leavers last, never
-  sharing a seated player's place - and `gametest.SoakAmongRandomMoves` checks
+  `ApplyAction`, and `Standings` ranks everyone who sat down (leavers last, never
+  sharing a seated player's place), and `gametest.SoakAmongRandomMoves` checks
   `TimeoutAction` against `ValidateAction` on every turn of random play with seats
   walking out.
   That is the timeout-action soak; do not write your own. Without it the auto-play
@@ -274,7 +274,7 @@ description, the `games` list and the "Five games." heading.
 
 - **Table-driven with named subtests**, `t.Parallel()` wherever it is safe
   (`paralleltest` and `tparallel` are enabled linters).
-- **`pgregory.net/rapid`** for properties - Elo's invariants, poker's "nobody
+- **`pgregory.net/rapid`** for properties: Elo's invariants, poker's "nobody
   loses chips nobody matched" (`streets_test.go`), the timeout soaks.
 - **Fuzz targets** for anything that parses or searches untrusted or
   combinatorial input (`grep -r 'func Fuzz'` lists them; `FuzzInputGuardDecoder`
@@ -296,13 +296,13 @@ description, the `games` list and the "Five games." heading.
   applies the real migrations to a database of the test's own and skips when Docker is
   absent. The package's tests share one Postgres server, which `testutil.Suite` stops:
   a `TestMain` passes it to goleak in place of `m`. Note that
-  `internal/systemtest` is mostly *not* tagged - only `persistence_test.go` needs
+  `internal/systemtest` is mostly *not* tagged: only `persistence_test.go` needs
   Docker; the rest drives the real components through their public APIs in the
   ordinary suite. The journeys in `cmd/loadtest` build and start the server itself, and
   play it over ssh with the load test's bots.
 
-**Every fix ships a test that fails on the old code.** Not a test that passes
-afterwards - one you have actually watched fail first. Most of the hardening in
+**Every fix ships a test that fails on the old code.** Watch it fail before
+you fix anything. Most of the hardening in
 this repo was invisible for months precisely because the behaviour looked fine;
 `git log` is full of `fix(...)` commits paired with the test that would have
 caught them. If you cannot construct that test, say so in the PR and explain
@@ -318,12 +318,12 @@ executes a line buys the number and none of the safety.
 - Wrap errors with `%w`, lowercase messages (`wrapcheck` is on).
 - **Almost no comments.** Say it with a name or by extracting a small function.
   A comment is kept only for a constraint the code cannot show, in one line. If a
-  guard is genuinely unreachable, delete the guard.
+  guard is unreachable, delete the guard.
 - Colours live in `theme.go`. `TestNoRawColoursOutsideTheme` enforces it.
 - Match key names, not key literals: `tea.KeyPressMsg.String()` normalises the
   spacebar to `"space"`, and `" "` silently never matches.
 
-### Size gates - split, do not raise
+### Size gates: split, do not raise
 
 `.golangci.yml` sets `funlen`, `cyclop`, `gocognit`, `nestif` and `lll`; the
 numbers are there and nowhere else. They are set for small functions, so a new
@@ -341,7 +341,7 @@ the squashed base schema; every change since is a new numbered pair on top of it
 
 - **Up *and* down, always.** `make migrate-create` writes both.
 - **No GORM AutoMigrate.** `testutil.SetupTestDB` replays these same files, up,
-  down and up again, so the tested schema cannot drift from the deployed one -
+  down and up again, so the tested schema cannot drift from the deployed one,
   and a broken down fails the suite rather than production.
 - **Say so when a down loses data.** Mark it `-- LOSSY.` and say what is lost.
 - Compose runs them automatically before the backend starts.
@@ -363,15 +363,15 @@ the squashed base schema; every change since is a new numbered pair on top of it
 - CI must be green: unit tests, integration tests and the coverage floor, lint,
   semgrep, `govulncheck`, the
   Docker image build (amd64 + arm64), and `docker compose config`.
-- If you changed a contract - `SessionTracker`, finalize ownership, the grace
-  state machine, the `Frame` signature, the catalog shape, a repository interface
-  - update `CLAUDE.md` and `docs/architecture.md`, and `docs/decisions.md` if the
+- If you changed a contract (`SessionTracker`, finalize ownership, the grace
+  state machine, the `Frame` signature, the catalog shape, a repository interface),
+  update `CLAUDE.md` and `docs/architecture.md`, and `docs/decisions.md` if the
   reason changed. Update `docs/onboarding.md` only if the day-one story changed.
 
 ## Reporting bugs and suggesting features
 
 Issues: what you did, what you expected, what happened, plus terminal emulator,
-OS and SSH client. For a feature, say who it helps - a player or an operator -
+OS and SSH client. For a feature, say who it helps (a player or an operator)
 and which of the invariants in `docs/architecture.md` it would touch.
 
 Happy coding.

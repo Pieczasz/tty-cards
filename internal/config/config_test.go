@@ -307,7 +307,7 @@ func TestResolveEnv_DotEnvLoadedOutsideProductionOnly(t *testing.T) {
 			t.Setenv("ENV", tt.env)
 			t.Setenv("DB_PASSWORD", "secret")
 			t.Setenv("PROXY_PROTOCOL", "false")
-			// godotenv never overrides a variable already present, so this one has to be genuinely absent.
+			// godotenv never overrides a variable already present, so this one has to be absent.
 			t.Setenv("DB_NAME", "")
 			require.NoError(t, os.Unsetenv("DB_NAME"))
 

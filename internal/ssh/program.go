@@ -175,7 +175,7 @@ func (reg *sessionRegistry) retier() {
 	})
 }
 
-const displacedNotice = "Signed in from another terminal - this session has ended."
+const displacedNotice = "Signed in from another terminal. This session has ended."
 
 type displacement struct {
 	session  io.Closer

@@ -8,7 +8,7 @@ Scope: the SSH game server (`cmd/server`), its stats API (`internal/httpapi`), t
 observability stack (`compose.yaml` + `internal/config/`), and the marketing site
 (`web/`). Accurate as of the tree this file is committed in.
 
-## 1. Stored indefinitely - the database
+## 1. Stored indefinitely: the database
 
 One Postgres instance, `db` in `compose.yaml`, on an internal network with no
 published port. Schema is `internal/db/migrations/`.
@@ -29,7 +29,7 @@ published port. Schema is `internal/db/migrations/`.
 Two things to say plainly in a notice:
 
 - **The fingerprint is a cross-service correlator.** It is a hash, not the key, and
-  the raw public key is never stored - `internal/ssh/auth.go` turns it into a digest
+  the raw public key is never stored: `internal/ssh/auth.go` turns it into a digest
   at the door and the repository interface (`internal/db/repository.go`) only accepts
   a string. But the same SSH key is usually the one on GitHub, so the fingerprint is
   stable and linkable across services. It is authentication data, not a pseudonym.
@@ -67,11 +67,11 @@ carries a generation the erasure bumps, so a leaderboard read that started befor
 cannot store the erased name again. The `users` update is `Unscoped`, so an account an
 operator soft-deleted is anonymised too.
 
-## 2. Processed transiently - never written to disk
+## 2. Processed transiently, never written to disk
 
 | Item | Where | Lifetime |
 |---|---|---|
-| Client IP, as a rate-limit key | `internal/ratelimit` - an in-memory map, IPv6 collapsed to its /64 by `NetKey`, and to its /48 by `WideKey` for the wide registration budget and the once-a-minute auth-refusal warning (IPv4 stays the address in both) | one window: 1s for SSH auth, 1 minute for the refusal warning, **1 hour for new-account registration** (`REGISTRATION_WINDOW`, `internal/config/config.go`), 60s for the API. Swept every 64 calls, capped at 10 000 keys |
+| Client IP, as a rate-limit key | `internal/ratelimit`: an in-memory map, IPv6 collapsed to its /64 by `NetKey`, and to its /48 by `WideKey` for the wide registration budget and the once-a-minute auth-refusal warning (IPv4 stays the address in both) | one window: 1s for SSH auth, 1 minute for the refusal warning, **1 hour for new-account registration** (`REGISTRATION_WINDOW`, `internal/config/config.go`), 60s for the API. Swept every 64 calls, capped at 10 000 keys |
 | Client IP, from the PROXY protocol header | `cmd/server` -> `github.com/pires/go-proxyproto` | the TCP connection |
 | Client IP, from `X-Forwarded-For` | `internal/httpapi` `clientIPFunc`, only when `API_TRUST_PROXY=true`, and with `PROXY_TRUSTED_CIDRS` set only from a peer inside it | the request |
 
@@ -80,7 +80,7 @@ Nothing here is persisted or exported. The limiter's map is the whole of it.
 ## 3. Reaches the observability stack
 
 Everything below is on the compose networks; none of these services publishes a
-port (`docker compose config` - only `proxy` 22/80/443 and Grafana on `127.0.0.1:3000`).
+port (`docker compose config`: only `proxy` 22/80/443 and Grafana on `127.0.0.1:3000`).
 
 ### Logs -> Loki. **14 days** (`internal/config/loki/loki.yaml`, `retention_period: 336h`, compactor retention enabled)
 
@@ -92,13 +92,13 @@ Two sources reach Loki:
    so structured records are not stored twice. Only `service_name` and
    `deployment_environment_name` are index labels (`otlp_config` in
    `internal/config/loki/loki.yaml`); every record attribute below, and `trace_id`, is
-   structured metadata on the line - kept and searchable for the same 14 days, never
+   structured metadata on the line, kept and searchable for the same 14 days, never
    an index label.
-2. **Container stdout/stderr** for everything that is not a structured record -
+2. **Container stdout/stderr** for everything that is not a structured record:
    panic dumps, Postgres, nginx.
 
 Database statements are logged only when slow (over 200ms, at WARN) and only if they
-succeeded, as parameterised SQL with **no bound values** - GORM would otherwise inline
+succeeded, as parameterised SQL with **no bound values**: GORM would otherwise inline
 them, and they include fingerprints and usernames (`gormLogger.ParamsFilter`,
 `internal/repository/connect.go`). A failed query is logged once, by its caller, not
 by GORM as well.
@@ -108,22 +108,22 @@ Personal data in those logs today:
 - **Client network** under `client_net`, at **INFO on every connect and every
   disconnect**: `internal/ssh/server.go` (`clientNet`, which is `ratelimit.NetKey` with
   `"unknown"` as the fallback). This is a complete connection log of the user base with
-  durations, but at /64 granularity for IPv6 and full-address granularity for IPv4 -
+  durations, but at /64 granularity for IPv6 and full-address granularity for IPv4,
   where a single address is already what a household shares. Also at INFO when a
   connection is hung up on: no session, no output taken, or no answer.
-- **Full `remote_addr` on WARN and ERROR only** - an unkeyable address, a rate-limit
+- **Full `remote_addr` on WARN and ERROR only**: an unkeyable address, a rate-limit
   rejection (an auth flood or refused session channels log the first per /48 a minute
   at WARN and the rest at DEBUG, which the default `LOG_LEVEL=INFO` does not record), a failed session, a
   panic. Abuse investigation keeps what it needs; the
   routine path does not.
-- **`client_version`** alongside both - the SSH client string, a weak fingerprinting
+- **`client_version`** alongside both: the SSH client string, a weak fingerprinting
   signal.
 - **`player_id` = `users.id`**, at INFO and above, across `internal/lobby/disconnect.go`
   (disconnect, grace, resume), `internal/game/turnclock.go`, `internal/elo/elo.go`,
   `internal/tui/views/gameview/session.go` and `internal/tui/views/lobbyview/lobby.go`, and as
   map keys in the per-hand summaries in `internal/game/hearts/trick.go` and
   `internal/game/ginrummy/rules.go`.
-- **Lobby codes** in `internal/lobby/finalize.go`, `manager.go` and `watch.go` - a live
+- **Lobby codes** in `internal/lobby/finalize.go`, `manager.go` and `watch.go`: a live
   join code for a private room, which is a secret more than it is personal data.
 - **Not logged anywhere: the SSH fingerprint and the username.** `internal/ssh/auth.go`
   logs neither, including on its failure paths. Postgres would: when two first logins
@@ -157,7 +157,7 @@ What remains: `user_id` on repository spans
 (`internal/repository/user.go`, including `db.DeleteAccount`). Every span is sampled
 (`internal/observability/otelsetup/otelsetup.go`); the resource names the service
 (`tty-cards-server`), its version, `deployment.environment.name` and the SDK's own
-name and version - no host name and no `service.instance.id`.
+name and version. It has no host name and no `service.instance.id`.
 
 **The stats API makes no spans of its own and ignores incoming trace context**
 (`internal/httpapi/httpapi.go`: `otelhttp` runs with a noop tracer provider and an
@@ -167,7 +167,7 @@ be honoured, so Tempo stored a trace under an id the visitor chose. What is left
 this path is exactly one span, `db.BestPlayers`, around the leaderboard query a cache
 miss runs (`fetchBestPlayers`, `internal/repository/user.go`): at most once per
 5-minute cache TTL per game, a root span with no parent, carrying only `limit` and
-`rows` - no address, header or anything else from the request. A cache hit, which is
+`rows`, with no address, header or anything else from the request. A cache hit, which is
 nearly every poll, makes no span. `internal/httpapi/telemetry_test.go`
 (`TestNewServer_ProducesNoSpans`, `TestNewServer_IgnoresAVisitorsTraceContext`) and
 `internal/repository/telemetry_integration_test.go`
@@ -196,14 +196,14 @@ outlive Loki's 14 days. The privacy policy says so.
 
 `web/` is a static Astro site on GitHub Pages behind Cloudflare.
 
-- **No cookies, no localStorage, no analytics or tracking script of any kind** - no
+- **No cookies, no localStorage, no analytics or tracking script of any kind**: no
   Google Analytics, Plausible, Umami, Fathom, Sentry, PostHog, Matomo, Clarity or
   Hotjar. Dependencies are build-time only.
 - **No third-party fonts or CDN**: `web/src/styles/global.css` uses a local system
   font stack; icons and images are self-hosted.
 - **Exactly one external origin at runtime**: `https://tty.cards/api`.
   `web/src/components/LiveStats.astro` fetches `/v1/stats` and
-  `/v1/leaderboard?limit=5` - GET, no credentials - lazily on scroll, then every 30s
+  `/v1/leaderboard?limit=5` (GET, no credentials) lazily on scroll, then every 30s
   while the tab is visible.
 - Consequences to state anyway: that fetch sends the visitor's IP to our API on a 30s
   cadence (used only as a rate-limit key, §2), the leaderboard response contains
@@ -213,8 +213,8 @@ outlive Loki's 14 days. The privacy policy says so.
 ## 5. What the public API exposes
 
 `internal/httpapi` is read-only, unauthenticated, and returns only what any player
-already sees in the TUI: aggregate counts (`/v1/stats`) and the top of the leaderboard
-- rank, username, game, Elo (`/v1/leaderboard`, `limit` 1-200, default 5). No
+already sees in the TUI: aggregate counts (`/v1/stats`) and the top of the leaderboard:
+rank, username, game, Elo (`/v1/leaderboard`, `limit` 1-200, default 5). No
 per-user endpoint, no writes, no auth.
 
 ## 6. Retention, in one table
@@ -229,7 +229,7 @@ per-user endpoint, no writes, no auth.
 | Log read positions, metrics not yet written | Alloy `alloy-data` volume | until delivered; the WAL is truncated within hours | `compose.yaml` (`--storage.path`) |
 | Metrics | Prometheus | **30 days**, 8 GB cap | `compose.yaml` (`--storage.tsdb.retention.time=30d`) |
 | Container stdout on disk | Docker json-file | 3 × 10 MB, size-bound not time-bound | `compose.yaml` `x-logging` |
-| Backups: the whole database and the SSH host key (optional) | the host's `backups/`, and an off-host rclone remote when `BACKUP_REMOTE` is set | **the newest `BACKUP_KEEP` (14) archives**, in both places - a count, so the age depends on the schedule; written `0600` (`umask 077`), never in the image build context. An erased account survives in older archives until they age out; a restore erases it again only while the database it replaces can be read (`scripts/restore.sh`, `operations.md`) | `scripts/backup.sh`, `.dockerignore` |
+| Backups: the whole database and the SSH host key (optional) | the host's `backups/`, and an off-host rclone remote when `BACKUP_REMOTE` is set | **the newest `BACKUP_KEEP` (14) archives**, in both places. That is a count, so the age depends on the schedule; written `0600` (`umask 077`), never in the image build context. An erased account survives in older archives until they age out; a restore erases it again only while the database it replaces can be read (`scripts/restore.sh`, `operations.md`) | `scripts/backup.sh`, `.dockerignore` |
 | Rate-limit counters | process memory | one window (1s SSH auth, 1 min refusal warning, 1h registration, 60s API) | `internal/ratelimit` |
 | Live session and table state | process memory | until disconnect / match end | - |
 
@@ -238,6 +238,6 @@ per-user endpoint, no writes, no auth.
 1. **`player_id` (= `users.id`) at INFO across lobby, engine and TUI logs**, for 14
    days. It survives account deletion, because the `users` row does. Correlating it
    back to a person needs database access, so this is a lower-grade identifier than
-   what was here before - but it is still one. (lobby / game)
-2. **Lobby codes at INFO** - `internal/lobby/finalize.go`, `manager.go`, `watch.go`. A live join code
+   what was here before, but it is still one. (lobby / game)
+2. **Lobby codes at INFO**: `internal/lobby/finalize.go`, `manager.go`, `watch.go`. A live join code
    for a private room is a secret more than it is personal data. (lobby)

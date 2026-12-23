@@ -23,7 +23,7 @@
 # (.github/dependabot.yml) proposes both together, and CI fails on an unpinned image.
 #
 # Go reads the cgroup CPU limit for GOMAXPROCS, so lowering the backend's `cpus` also
-# lowers its parallelism - see the GOGC note on that service before changing it.
+# lowers its parallelism: see the GOGC note on that service before changing it.
 x-defaults: &defaults
   logging:
     driver: json-file
@@ -73,7 +73,7 @@ services:
     cpus: 0.5
     volumes:
       - ./internal/db/migrations:/migrations:ro
-    # The password stays out of the URL, where it would be argv - visible in `ps` on
+    # The password stays out of the URL, where it would be argv, visible in `ps` on
     # the host and in `docker inspect`'s Args. migrate's postgres driver is lib/pq,
     # which reads PGPASSWORD when the URL carries none. CI asserts the URL has none.
     environment:
@@ -90,7 +90,7 @@ services:
         condition: service_healthy
     restart: "on-failure:5"
 
-  # Wish SSH backend. Do NOT add a host port: mapping for 6969 - PROXY protocol
+  # Wish SSH backend. Do NOT add a host port: mapping for 6969: PROXY protocol
   # trusts the client address in the header; only the nginx proxy service may reach
   # it, and PROXY_TRUSTED_CIDRS below refuses a header from anywhere else.
   backend:
@@ -107,10 +107,10 @@ services:
       - SERVER_HOST=0.0.0.0
       - SERVER_PORT=6969
       # Only the edge network may send a PROXY header, and only nginx and this
-      # service sit on it - see `networks:` at the bottom. Keep in step with its
+      # service sit on it: see `networks:` at the bottom. Keep in step with its
       # subnets.
       - PROXY_TRUSTED_CIDRS=172.29.69.0/24,fd6b:1e37:9a52:6969::/64
-      # Stats feed for the website. Reached only through the proxy's /api/ location -
+      # Stats feed for the website. Reached only through the proxy's /api/ location,
       # deliberately never published to the host, which is also what makes it safe
       # for the backend to trust X-Forwarded-For for its rate limit.
       - API_PORT=6970
@@ -171,7 +171,7 @@ services:
     cap_drop: [ALL]
     networks: [default, edge, db]
     healthcheck:
-      # The image is FROM scratch - there is no shell and no wget - so the server
+      # The image is FROM scratch, with no shell and no wget, so the server
       # binary probes its own stats API (-healthcheck -> GET /healthz, which pings the
       # database). Plain compose only *marks* a container unhealthy; pair with an
       # auto-restarter (or Docker Swarm) if unattended recovery matters.
@@ -275,7 +275,7 @@ services:
   # Encrypt cannot issue one until nginx is up to answer the challenge. This breaks
   # the cycle: a self-signed placeholder on first start, which certbot (below)
   # overwrites with the real certificate once issued. Browsers reject the
-  # placeholder, which is the honest answer until then.
+  # placeholder, which is right until then.
   proxy-certs:
     image: alpine/openssl:3.5.10@sha256:72ac6c059a033219aa3360ed623af5f77e875f03e8ed652c6a122b40c940e272
     <<: *defaults
@@ -465,11 +465,11 @@ services:
       - docker-socket-proxy
 
   # What Alloy reads container logs through, instead of mounting the Docker socket:
-  # `:ro` on a socket restricts nothing - any client of it can start a privileged
+  # `:ro` on a socket restricts nothing: any client of it can start a privileged
   # container, which is root on the host. This passes exactly the GETs Alloy makes
   # (list, inspect, logs, networks, version) and refuses every other path and method:
   # a section-level proxy (CONTAINERS=1) also serves /containers/{id}/archive and
-  # /export, i.e. any container's files - PGDATA, the SSH host key. Its network is
+  # /export, i.e. any container's files (PGDATA, the SSH host key). Its network is
   # internal and it answers Alloy alone, because container inspect includes every
   # container's environment, DB_PASSWORD among it.
   docker-socket-proxy:
@@ -535,8 +535,8 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --web.enable-remote-write-receiver
-      # 30 days. Metrics are the one store here with no personal data in it - every
-      # attribute is a bounded enum, enforced by internal/observability's tests - so
+      # 30 days. Metrics are the one store here with no personal data in it (every
+      # attribute is a bounded enum, enforced by internal/observability's tests), so
       # this is a disk decision, not a privacy one, and a month of history is what
       # makes "is this deploy slower than last month's" answerable.
       - --storage.tsdb.retention.time=30d
