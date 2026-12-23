@@ -30,16 +30,6 @@ var pipLayout = map[deck.Rank][pipRows]string{
 	deck.Eight: {"LR", "C", "LR", "C", "LR"},
 	deck.Nine:  {"LR", "LR", "C", "LR", "LR"},
 	deck.Ten:   {"LCR", "C", "LR", "C", "LCR"},
-	deck.Zero:  {"", "", "C", "", ""},
-	deck.One:   {"", "", "C", "", ""},
-}
-
-var actionArt = map[deck.Rank]string{
-	deck.Skip:         "SKIP",
-	deck.Reverse:      "REV",
-	deck.DrawTwo:      "+2",
-	deck.Wild:         "WILD",
-	deck.WildDrawFour: "+4",
 }
 
 const suitMark = '@'
@@ -66,13 +56,6 @@ var courtArt = map[deck.Rank][pipRows]string{
 		"       % ",
 		"   __%%[ ",
 	},
-	deck.Joker: {
-		"     \\o/ ",
-		"      |  ",
-		"    @/^\\ ",
-		"     %%% ",
-		"   _%%%* ",
-	},
 }
 
 type Pack uint8
@@ -94,10 +77,6 @@ var cardCache sync.Map
 
 func RenderCard(t *styles.Theme, card deck.Card, selected bool) string {
 	return RenderPackCard(t, FrenchPack, card, selected)
-}
-
-func RenderUnoCard(t *styles.Theme, card deck.Card, selected bool) string {
-	return RenderPackCard(t, UnoPack, card, selected)
 }
 
 func RenderPackCard(t *styles.Theme, pack Pack, card deck.Card, selected bool) string {
@@ -190,10 +169,6 @@ func artRows(rank deck.Rank, suit string) [][]string {
 		return rows
 	}
 
-	if text, ok := actionArt[rank]; ok {
-		return [][]string{blankRow(), pipRow("C", suit), centredText(text), pipRow("C", suit), blankRow()}
-	}
-
 	rows := make([][]string, 0, pipRows)
 	for _, cols := range pipLayout[rank] {
 		rows = append(rows, pipRow(cols, suit))
@@ -278,7 +253,7 @@ var rankLabels = map[deck.Rank]string{
 	deck.Ace: "A", deck.Two: "2", deck.Three: "3", deck.Four: "4",
 	deck.Five: "5", deck.Six: "6", deck.Seven: "7", deck.Eight: "8",
 	deck.Nine: "9", deck.Ten: "10", deck.Jack: "J", deck.Queen: "Q",
-	deck.King: "K", deck.Joker: "Jk",
+	deck.King: "K",
 	deck.Zero: "0", deck.One: "1", deck.Skip: "SK", deck.Reverse: "RV",
 	deck.DrawTwo: "+2", deck.Wild: "W", deck.WildDrawFour: "+4",
 }

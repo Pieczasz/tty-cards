@@ -46,7 +46,7 @@ func TestSyncState_LoadsGinExtra(t *testing.T) {
 	assert.Equal(t, 1, m.handNumber)
 	assert.Equal(t, logic.PhaseAwaitingDraw, m.phase)
 	assert.Len(t, m.Base.Hand, 10)
-	assert.Len(t, m.Base.SeatOrder(), 2)
+	assert.Len(t, m.Base.Seats, 2)
 	assert.Equal(t, "alice", m.Base.SeatNames()[testutil.SeatID(1)])
 	assert.Equal(t, 31, m.Base.DeckSize)
 }
