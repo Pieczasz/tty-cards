@@ -184,6 +184,25 @@ func TestManager_Kick(t *testing.T) {
 	require.ErrorIs(t, m.Kick(leader, guest), errNotInLobby)
 }
 
+func TestKick_KeepsTheKickedPlayerOutOfThatLobbyOnly(t *testing.T) {
+	t.Parallel()
+	m := newTestManager(t, nil)
+	host, otherHost, kicked := mockPlayer("p1", testutil.UID(1)), mockPlayer("p2", testutil.UID(2)), mockPlayer("p3", testutil.UID(3))
+	l, err := m.CreateLobby(host, WithMaxPlayers(4), WithCardGame("testgame"))
+	require.NoError(t, err)
+	elsewhere, err := m.CreateLobby(otherHost, WithMaxPlayers(4), WithCardGame("testgame"))
+	require.NoError(t, err)
+	require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), kicked)))
+	require.NoError(t, m.Kick(host, kicked))
+
+	err = joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), kicked))
+
+	require.ErrorIs(t, err, errKicked)
+	require.ErrorIs(t, err, ErrRefused)
+	assert.False(t, l.HasPlayer(kicked))
+	require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), elsewhere.Code(), kicked)))
+}
+
 func TestManager_JoinLobbyByCode_RateLimit(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)

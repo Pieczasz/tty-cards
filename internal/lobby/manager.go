@@ -127,6 +127,7 @@ func (m *Manager) newLobby(code string, mod game.Module, options *options, leade
 		options:      options,
 		code:         code,
 		ready:        make(map[string]bool),
+		kicked:       make(map[string]bool),
 		// Sized for the game's ceiling: SetMaxPlayers comes later.
 		broadcaster: broadcaster.New[Event](game.FeedCapacity(mod.MaxPlayers)),
 		playerSubs:  make(map[string][]<-chan Event),
@@ -294,6 +295,7 @@ func (m *Manager) vacateGuest(host, target *game.Player) (departure, error) {
 		return departure{}, err
 	}
 	l.removeGuestAtLocked(idx)
+	l.kicked[target.ID] = true
 	m.unseatLocked(target.ID)
 	return departure{bc: l.broadcaster, event: EventPlayersUpdated}, nil
 }

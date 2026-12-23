@@ -35,6 +35,7 @@ var (
 	errSettingsLocked   = refuse("cannot change settings while a game is in progress")
 	errHostNotInLobby   = refuse("host is not in a lobby")
 	errKickSelf         = refuse("cannot kick yourself")
+	errKicked           = refuse("the host removed you from this lobby")
 	errKickInGame       = refuse("cannot kick during a game")
 	errServerRestarting = refuse("the server is restarting; no new games can start")
 )
