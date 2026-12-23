@@ -705,3 +705,23 @@ func TestSyncState_ShowsTheSidePotOnceTheRoundCloses(t *testing.T) {
 	assert.Equal(t, []uint{1200, 200}, m.pots)
 	assert.Contains(t, tuitest.StripANSI(m.renderCenter(true)), "main 1200 | side 200")
 }
+
+func TestRaisePrompt_AKeyItDoesNotOfferPlaysNoMove(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"c", "f"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			engine, m := startedTable(t)
+			engine.WithState(func(s *game.State) { s.CurrentTurn = 0 })
+			m.syncState()
+			_, _ = m.Update(tuitest.Key("r"))
+			require.True(t, m.raising)
+			onTurn := engine.CurrentPlayerID()
+
+			_, _ = m.Update(tuitest.Key(key))
+
+			assert.True(t, m.raising)
+			assert.Equal(t, onTurn, engine.CurrentPlayerID(), "the key played a move")
+		})
+	}
+}
