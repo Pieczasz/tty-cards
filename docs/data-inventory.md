@@ -109,10 +109,11 @@ Personal data in those logs today:
   disconnect**: `internal/ssh/server.go` (`clientNet`, which is `ratelimit.NetKey` with
   `"unknown"` as the fallback). This is a complete connection log of the user base with
   durations, but at /64 granularity for IPv6 and full-address granularity for IPv4 -
-  where a single address is already what a household shares.
+  where a single address is already what a household shares. Also at INFO when a
+  connection is hung up on: no session, no output taken, or no answer.
 - **Full `remote_addr` on WARN and ERROR only** - an unkeyable address, a rate-limit
-  rejection (an auth flood logs the first per /48 a minute at WARN and the rest at
-  DEBUG, which the default `LOG_LEVEL=INFO` does not record), a failed session, a
+  rejection (an auth flood or refused session channels log the first per /48 a minute
+  at WARN and the rest at DEBUG, which the default `LOG_LEVEL=INFO` does not record), a failed session, a
   panic. Abuse investigation keeps what it needs; the
   routine path does not.
 - **`client_version`** alongside both - the SSH client string, a weak fingerprinting
