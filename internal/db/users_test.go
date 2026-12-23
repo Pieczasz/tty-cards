@@ -103,6 +103,7 @@ func TestValidateUsername_RejectsImpersonationNames(t *testing.T) {
 		"admin", "Admin", "ADMINISTRATOR", "root", "mod", "Moderator", "system", "support",
 		"staff", "tty_cards", "TTY_Cards", "ttycards", "server", "official",
 		"adrnin", "Adm1n", "r00t", "m0derator", "OFFIClAL", "tty__cards", "_mod_", "5erver", "sy5tem",
+		"adnnin", "aclmin", "4dmin", "syst3m", "adr_nin", "roo7", "Admins", "mods",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

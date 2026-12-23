@@ -90,12 +90,18 @@ func ValidateUsername(username string) error {
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
 var reservedUsernames = []string{
-	"admin", "administrator", "root", "mod", "moderator", "system", "support", "staff", "ttycards", "server", "official",
+	"admin", "admins", "administrator", "root", "mod", "mods", "moderator", "moderators", "system",
+	"support", "staff", "ttycards", "server", "official",
 }
 
-var lookAlikes = strings.NewReplacer("_", "", "0", "o", "1", "l", "i", "l", "5", "s", "rn", "m")
+var (
+	lookAlikes     = strings.NewReplacer("_", "", "0", "o", "1", "l", "i", "l", "3", "e", "4", "a", "5", "s", "7", "t")
+	lookAlikePairs = strings.NewReplacer("rn", "m", "nn", "m", "cl", "d")
+)
 
-func sameToTheEye(name string) string { return lookAlikes.Replace(strings.ToLower(name)) }
+func sameToTheEye(name string) string {
+	return lookAlikePairs.Replace(lookAlikes.Replace(strings.ToLower(name)))
+}
 
 func looksReserved(username string) bool {
 	seen := sameToTheEye(username)
