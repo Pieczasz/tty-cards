@@ -129,10 +129,7 @@ func (e *Engine) autoPlayLocked(current *Player) (removed bool) {
 		e.armTurnTimerLocked()
 		return false
 	}
-	if err := e.applyActionLocked(current, safe); err != nil {
-		e.state.Logger().Error("auto-play ended the table on a rules error",
-			"error", err, "player_id", current.ID, "action", safe.Name())
-	}
+	_ = e.applyActionLocked(current, safe)
 	return false
 }
 

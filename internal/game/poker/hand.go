@@ -2,6 +2,7 @@ package poker
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -85,16 +86,13 @@ func dealHoleCards(state *game.State, extra *State) error {
 		}
 		cards, ok := state.Deck.DrawN(HoleCards)
 		if !ok {
-			state.Logger().Error("poker deck empty dealing hole cards",
-				"hand", extra.HandNumber, "player", p.ID, "dealt", funded)
-			return errors.New("not enough cards to deal")
+			return fmt.Errorf("hand %d: deck empty after dealing %d seats", extra.HandNumber, funded)
 		}
 		p.Cards = cards
 		funded++
 	}
 	if funded < MinPlayers {
-		state.Logger().Error("poker cannot deal a hand", "hand", extra.HandNumber, "funded", funded)
-		return errors.New("not enough funded players to deal a hand")
+		return fmt.Errorf("hand %d: not enough funded players to deal: %d", extra.HandNumber, funded)
 	}
 	return nil
 }
@@ -152,7 +150,7 @@ func nextFundedSeat(state *game.State, extra *State, from int) int {
 
 func finishHand(state *game.State, extra *State) error {
 	extra.Phase = PhaseShowdown
-	if err := checkChipConservation(state, extra); err != nil {
+	if err := checkChipConservation(extra); err != nil {
 		return err
 	}
 	recordBustouts(state, extra)
@@ -164,23 +162,12 @@ func finishHand(state *game.State, extra *State) error {
 	return nil
 }
 
-func checkChipConservation(state *game.State, extra *State) error {
+func checkChipConservation(extra *State) error {
 	if extra.Pool != 0 {
-		state.Logger().Error("poker hand finished with chips still in the pot",
-			"hand", extra.HandNumber,
-			"phase", extra.Phase.String(),
-			"pool", extra.Pool,
-		)
-		return errChipsInPot
+		return fmt.Errorf("hand %d: %w: %d", extra.HandNumber, errChipsInPot, extra.Pool)
 	}
-	total := chipsInPlay(extra)
-	if total == extra.handStartChips {
-		return nil
+	if total := chipsInPlay(extra); total != extra.handStartChips {
+		return fmt.Errorf("hand %d: %w: %d at the deal, %d now", extra.HandNumber, errChipsBroken, extra.handStartChips, total)
 	}
-	state.Logger().Error("poker chip conservation broken",
-		"hand", extra.HandNumber,
-		"phase", extra.Phase.String(),
-		"delta", int64(total)-int64(extra.handStartChips), //nolint:gosec // G115: chip totals are far below 2^63
-	)
-	return errChipsBroken
+	return nil
 }
