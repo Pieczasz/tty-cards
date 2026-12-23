@@ -129,12 +129,12 @@ func (b *tokenBucket) take(n float64, now time.Time) bool {
 	return true
 }
 
-func (g *inputGuard) filter(m tea.Model, msg tea.Msg) tea.Msg {
+func (g *inputGuard) filter(_ tea.Model, msg tea.Msg) tea.Msg {
 	switch msg.(type) {
 	case tea.PasteStartMsg:
 		g.pasting.Store(true)
 	case tea.PasteMsg, tea.PasteEndMsg:
 		g.pasting.Store(false)
 	}
-	return filterSessionMsg(m, msg)
+	return refuseSuspend(msg)
 }

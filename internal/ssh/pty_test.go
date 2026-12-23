@@ -56,7 +56,7 @@ func TestSessionLifecycle_AResizeNeverWaitsOnTheProgram(t *testing.T) {
 	}
 }
 
-func TestFilterSessionMsg(t *testing.T) {
+func TestRefuseSuspend(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -84,7 +84,7 @@ func TestFilterSessionMsg(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, filterSessionMsg(nil, tt.msg))
+			assert.Equal(t, tt.want, refuseSuspend(tt.msg))
 		})
 	}
 }
