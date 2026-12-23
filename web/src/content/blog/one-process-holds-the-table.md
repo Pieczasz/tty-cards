@@ -56,13 +56,13 @@ Two details keep that safe:
 After every move the turn cursor is settled in one place, `settleTurnLocked`:
 
 ```go
-// internal/game/engine.go
+// internal/game/turn.go
 func (e *Engine) settleTurnLocked() {
 	if e.state.OverrideNextTurn != nil {
 		e.state.CurrentTurn = *e.state.OverrideNextTurn
 		e.state.OverrideNextTurn = nil
 	}
-	e.clampTurnLocked()
+	e.state.clampTurn()
 	e.armTurnTimerLocked()
 }
 ```

@@ -17,9 +17,8 @@ import (
 )
 
 var (
-	errClosed        = errors.New("game is closed")
-	errNoGame        = errors.New("no active game")
-	errRulesPanicked = errors.New("the game hit an internal error and has ended")
+	errClosed = errors.New("game is closed")
+	errNoGame = errors.New("no active game")
 )
 
 type Engine struct {
@@ -32,19 +31,6 @@ type Engine struct {
 	winner        *Player
 	onIdleRemoved func(playerID string)
 	nilSeatErr    error
-}
-
-type turnClock struct {
-	defaultLength time.Duration
-	generation    uint64
-	timer         *time.Timer
-	deadline      time.Time
-	missed        map[string]int
-	held          map[string]bool
-	idleSinceHold map[string]bool
-	playerID      string
-	length        time.Duration
-	missCharged   bool
 }
 
 type EngineOption func(*Engine)
@@ -82,12 +68,7 @@ func NewEngine(rules Rules, players []*Player, opts ...EngineOption) *Engine {
 		nilSeatErr:  nilSeatErr,
 		state:       NewState(rules, seats, nil),
 		broadcaster: broadcaster.New[Event](FeedCapacity(len(players))),
-		clock: turnClock{
-			defaultLength: DefaultTurnTimeout,
-			missed:        make(map[string]int, len(players)),
-			held:          make(map[string]bool, len(players)),
-			idleSinceHold: make(map[string]bool, len(players)),
-		},
+		clock:       newTurnClock(len(players)),
 	}
 	for _, opt := range opts {
 		opt(e)
@@ -119,7 +100,7 @@ func (e *Engine) Start() (err error) {
 	defer e.mu.Unlock()
 	defer e.recoverRulesPanic(&err)
 
-	if err := e.whyItCannotStartLocked(); err != nil {
+	if err := e.checkCanStartLocked(); err != nil {
 		return err
 	}
 	e.state.CurrentTurn = rand.IntN(len(e.state.Players)) //nolint:gosec // G404: not a secret
@@ -131,7 +112,7 @@ func (e *Engine) Start() (err error) {
 	return nil
 }
 
-func (e *Engine) whyItCannotStartLocked() error {
+func (e *Engine) checkCanStartLocked() error {
 	switch {
 	case e.closed:
 		return errClosed
@@ -168,13 +149,6 @@ func (e *Engine) EndHold(playerID string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.clock.endHold(playerID)
-}
-
-func (e *Engine) RemovePlayer(playerID string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	defer e.recoverRulesPanic(nil)
-	e.removePlayerLocked(playerID)
 }
 
 func (e *Engine) Close() {
@@ -292,6 +266,7 @@ func (e *Engine) identityOnlyLocked(s Standing) Standing {
 	}
 }
 
+// For tests: production code reads the table through Frame.
 func (e *Engine) WithState(fn func(state *State)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -380,87 +355,6 @@ func (e *Engine) endGameLocked(winner *Player, reason EndReason) {
 	})
 }
 
-func (e *Engine) removePlayerLocked(playerID string) {
-	seat := e.state.SeatIndex(playerID)
-	if e.state.Phase == Finished || seat < 0 {
-		return
-	}
-
-	leaveHandler := e.leaveHandlerOfLiveTableLocked()
-	panicked := e.onPlayerLeavePanickedLocked(leaveHandler, playerID)
-	e.vacateSeatLocked(seat)
-	if panicked {
-		e.endGameLocked(nil, EndReasonRulesError)
-		return
-	}
-
-	outcome := LeaveSettled
-	if leaveHandler != nil {
-		var err error
-		if outcome, err = leaveHandler.AfterPlayerRemoved(e.state, seat); err != nil {
-			e.endOnRulesErrorLocked(err, playerID, "leave")
-			return
-		}
-	}
-	e.broadcaster.Broadcast(Event{Type: EventPlayerLeft, PlayerID: playerID})
-	e.settleAfterLeaveLocked(outcome)
-}
-
-func (e *Engine) leaveHandlerOfLiveTableLocked() PlayerLeaveHandler {
-	if h, ok := e.state.Rules.(PlayerLeaveHandler); ok && e.state.Phase == Playing {
-		return h
-	}
-	return nil
-}
-
-func (e *Engine) onPlayerLeavePanickedLocked(h PlayerLeaveHandler, playerID string) (panicked bool) {
-	if h == nil {
-		return false
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			e.logRulesPanic(r)
-			panicked = true
-		}
-	}()
-	h.OnPlayerLeave(e.state, playerID)
-	return false
-}
-
-func (e *Engine) vacateSeatLocked(seat int) {
-	leaver := e.state.Players[seat]
-	e.state.LeftPlayers = append(e.state.LeftPlayers, leaver)
-	e.state.Players = slices.Delete(e.state.Players, seat, seat+1)
-	delete(e.clock.held, leaver.ID)
-	e.clock.forgetIdling(leaver.ID)
-
-	if e.state.CurrentTurn > seat {
-		e.state.CurrentTurn--
-	}
-	// Clamped before AfterPlayerRemoved: the poker hook indexes Players by this cursor unguarded.
-	e.clampTurnLocked()
-}
-
-func (e *Engine) settleAfterLeaveLocked(outcome LeaveOutcome) {
-	if e.state.Phase != Playing {
-		return
-	}
-
-	switch {
-	case len(e.state.Players) == 0:
-		e.endGameLocked(nil, EndReasonAbandoned)
-	case outcome == LeaveInterruptsMatch:
-		e.finishGameLocked(nil, EndReasonInterrupted)
-	case e.state.Rules.CheckWinCondition(e.state):
-		e.finishGameLocked(nil, EndReasonWin)
-	case len(e.state.Players) == 1 && outcome != LeaveKeepsHandOpen:
-		e.endGameLocked(e.state.Players[0], EndReasonForfeit)
-	default:
-		e.settleTurnLocked()
-		e.broadcaster.Broadcast(Event{Type: EventTurnAdvanced})
-	}
-}
-
 func (e *Engine) snapshotLocked() StateSnapshot {
 	state := e.state
 	var snap StateSnapshot
@@ -498,24 +392,4 @@ func (e *Engine) currentPlayerLocked() *Player {
 		return nil
 	}
 	return e.state.Players[e.state.CurrentTurn]
-}
-
-func (e *Engine) advanceTurnLocked() {
-	if e.state.OverrideNextTurn == nil {
-		e.state.CurrentTurn++
-	}
-	e.settleTurnLocked()
-}
-
-func (e *Engine) settleTurnLocked() {
-	if e.state.OverrideNextTurn != nil {
-		e.state.CurrentTurn = *e.state.OverrideNextTurn
-		e.state.OverrideNextTurn = nil
-	}
-	e.clampTurnLocked()
-	e.armTurnTimerLocked()
-}
-
-func (e *Engine) clampTurnLocked() {
-	e.state.CurrentTurn = SeatAt(e.state.CurrentTurn, len(e.state.Players))
 }
