@@ -488,8 +488,8 @@ func assertFourSeatTable(t *testing.T, l *lobby.Lobby) {
 	t.Helper()
 	snap := l.Snapshot()
 	require.Equal(t, 4, snap.Limit)
-	require.Equal(t, 4, snap.MinPlayers)
-	require.Equal(t, 4, snap.MaxPlayers)
+	require.Equal(t, 4, snap.GameMinPlayers)
+	require.Equal(t, 4, snap.GameMaxPlayers)
 	require.Equal(t, heartsSlug, snap.Slug)
 }
 

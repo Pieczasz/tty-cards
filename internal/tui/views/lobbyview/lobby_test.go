@@ -159,7 +159,7 @@ func TestAdjustSetting_MaxPlayersRespectsRulesBounds(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
 
-	rulesMin, rulesMax := m.snap.MinPlayers, m.snap.MaxPlayers
+	rulesMin, rulesMax := m.snap.GameMinPlayers, m.snap.GameMaxPlayers
 	require.Equal(t, 2, rulesMin)
 	require.Equal(t, 6, rulesMax)
 

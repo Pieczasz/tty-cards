@@ -587,7 +587,7 @@ func TestLobby_IdleRemovalReachesTheRosterWithNothingReadingTheFeed(t *testing.T
 		leader, guest := l.Snapshot().Leader.Player, mockPlayer("p2", testutil.UID(2))
 		require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), guest)))
 
-		engine := game.NewEngine(stubRules{}, []*game.Player{leader, guest}, m.seatHook(l))
+		engine := game.NewEngine(stubRules{}, []*game.Player{leader, guest}, m.leaveWhenIdleRemoved(l))
 		require.NoError(t, engine.Start())
 		idler, other := leader, guest
 		if engine.CurrentPlayerID() != leader.ID {
@@ -604,7 +604,7 @@ func TestLobby_IdleRemovalReachesTheRosterWithNothingReadingTheFeed(t *testing.T
 	})
 }
 
-func TestDropSeat_LeavesAPlayerWhoMovedOnAlone(t *testing.T) {
+func TestGiveUpIdleSeat_LeavesAPlayerWhoMovedOnAlone(t *testing.T) {
 	t.Parallel()
 	m, l, _, guest := startedGame(t)
 	m.LeaveLobby(guest)
@@ -612,7 +612,7 @@ func TestDropSeat_LeavesAPlayerWhoMovedOnAlone(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), next.Code(), guest)))
 
-	m.dropSeat(l, guest.ID)
+	m.giveUpIdleSeat(l, guest.ID)
 
 	assert.True(t, next.HasPlayer(guest), "the late hook took the seat at the next table")
 	assert.Same(t, next, m.FindLobbyByPlayer(guest))

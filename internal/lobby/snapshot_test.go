@@ -31,7 +31,7 @@ func TestLobby_Snapshot(t *testing.T) {
 
 	assert.Equal(t, Snapshot{
 		Code: l.Code(), Slug: "testgame", GameName: "TestGame",
-		MinPlayers: 1, MaxPlayers: 10, Limit: 3,
+		GameMinPlayers: 1, GameMaxPlayers: 10, Limit: 3,
 		Private: false, Ranked: true, InGame: false,
 		Leader: SeatView{Player: leader, Elo: 1650},
 		Guests: []SeatView{{Player: guest, Elo: elo.ToUint32(elo.DefaultRating), Ready: true}},
