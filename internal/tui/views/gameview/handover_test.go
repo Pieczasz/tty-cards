@@ -24,15 +24,14 @@ func TestRenderHandOver_DrawsEveryPartInOrder(t *testing.T) {
 	h := HandOver{
 		Title:    "HAND 3 COMPLETE",
 		Subtitle: "bob took it",
-		Body:     "moon shot",
 		Rows:     []string{"alice  12", "bob     4"},
 		Hints:    []styles.Hint{{Key: "enter", Label: "next hand"}},
 	}
 
-	out := tuitest.StripANSI(RenderHandOver(testContext(80, 24), h))
+	out := tuitest.StripANSI(RenderHandOver(testContext(80, 24), h, drawn("moon shot")))
 
 	at := -1
-	for _, part := range []string{h.Title, h.Subtitle, h.Body, h.Rows[0], h.Rows[1], "enter next hand"} {
+	for _, part := range []string{h.Title, h.Subtitle, "moon shot", h.Rows[0], h.Rows[1], "enter next hand"} {
 		i := strings.Index(out, part)
 		require.GreaterOrEqualf(t, i, 0, "%q is missing from the hand-over screen", part)
 		assert.Greaterf(t, i, at, "%q is out of order", part)
@@ -63,13 +62,15 @@ func TestRenderHandOver_OmitsEmptyOptionalParts(t *testing.T) {
 	g := testContext(80, 24)
 	bare := HandOver{Title: "T", Rows: []string{"row"}, Hints: []styles.Hint{{Label: "hint"}}}
 	withBody := bare
-	withBody.Subtitle, withBody.Body = "sub", "body"
+	withBody.Subtitle = "sub"
 
-	assert.Equal(t, writtenRows(RenderHandOver(g, bare))+2, writtenRows(RenderHandOver(g, withBody)),
+	assert.Equal(t, writtenRows(RenderHandOver(g, bare))+2, writtenRows(RenderHandOver(g, withBody, drawn("body"))),
 		"an empty part leaves no trace")
 	assert.Equal(t, lg.Height(strings.TrimSpace(RenderHandOver(g, bare))),
-		lg.Height(strings.TrimSpace(RenderHandOver(g, withBody))), "the box is the same whatever it holds")
+		lg.Height(strings.TrimSpace(RenderHandOver(g, withBody, drawn("body")))), "the box is the same whatever it holds")
 }
+
+func drawn(body string) HandOverBody { return func() string { return body } }
 
 func writtenRows(frame string) int {
 	written := 0
@@ -85,27 +86,28 @@ func TestRenderHandOver_ShedsATallBodyBeforeTheHeadline(t *testing.T) {
 	t.Parallel()
 	h := HandOver{
 		Title: "HAND 3 COMPLETE", Subtitle: "KNOCK",
-		Body: "card art" + strings.Repeat("\n|", 25),
 		Rows: []string{"alice 40", "bob 22"}, Hints: []styles.Hint{{Key: "enter", Label: "deal next hand"}},
 	}
 
-	out := tuitest.StripANSI(RenderHandOver(testContext(80, 24), h))
+	tall := drawn("card art" + strings.Repeat("\n|", 25))
+
+	out := tuitest.StripANSI(RenderHandOver(testContext(80, 24), h, tall))
 	for _, part := range []string{h.Title, h.Subtitle, h.Rows[0], "enter deal next hand"} {
 		assert.Contains(t, out, part)
 	}
 	assert.NotContains(t, out, "card art")
-	assert.Contains(t, tuitest.StripANSI(RenderHandOver(testContext(80, 50), h)), "card art",
+	assert.Contains(t, tuitest.StripANSI(RenderHandOver(testContext(80, 50), h, tall)), "card art",
 		"a body that fits is kept")
 }
 
 func TestRenderHandOver_FitsTheTerminal(t *testing.T) {
 	t.Parallel()
 	h := HandOver{
-		Title: "MATCH COMPLETE - somebody wins", Subtitle: "sub", Body: "a body line",
+		Title: "MATCH COMPLETE - somebody wins", Subtitle: "sub",
 		Rows: []string{"alice 1", "bob 2", "carol 3", "dave 4"}, Hints: LobbyHints,
 	}
 	for _, size := range []struct{ w, h int }{{20, 6}, {40, 12}, {80, 24}, {120, 50}} {
-		out := RenderHandOver(testContext(size.w, size.h), h)
+		out := RenderHandOver(testContext(size.w, size.h), h, drawn("a body line"))
 		assert.LessOrEqualf(t, lg.Width(out), size.w, "%dx%d", size.w, size.h)
 		assert.LessOrEqualf(t, lg.Height(out), size.h, "%dx%d", size.w, size.h)
 	}

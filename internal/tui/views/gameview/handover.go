@@ -14,7 +14,6 @@ type HandOver struct {
 	Eyebrow  string
 	Title    string
 	Subtitle string
-	Body     string
 	Header   string
 	Rows     []string
 	Hints    []styles.Hint
@@ -49,13 +48,16 @@ func (h *HandOver) ApplyMatchEnd(base BaseState, matchOver bool) {
 	}
 }
 
-func RenderHandOver(g router.GlobalContext, h HandOver) string {
-	s := layHandOver(g, h)
-	if h.Body != "" && !s.contentFits() {
-		h.Body = ""
-		s = layHandOver(g, h)
+type HandOverBody func() string
+
+func RenderHandOver(g router.GlobalContext, h HandOver, largestFirst ...HandOverBody) string {
+	bare := layHandOver(g, h)
+	for _, body := range largestFirst {
+		if s := bare.under(body()); s.contentFits() {
+			return styles.Clamp(g.Width, g.Height, s.render())
+		}
 	}
-	return styles.Clamp(g.Width, g.Height, s.render())
+	return styles.Clamp(g.Width, g.Height, bare.render())
 }
 
 func HandOverFits(g router.GlobalContext, h HandOver) bool {
@@ -81,6 +83,13 @@ func layHandOver(g router.GlobalContext, h HandOver) handOverScreen {
 		content: handOverContent(t, h),
 		footer:  t.KeyBar(HandOverWidth(g), h.Hints...),
 	}
+}
+
+func (s handOverScreen) under(body string) handOverScreen {
+	if body != "" {
+		s.content = styles.JoinVertical(lg.Center, body, styles.MarginTop(styles.BlockGap, s.content))
+	}
+	return s
 }
 
 func (s handOverScreen) contentFits() bool {
@@ -147,9 +156,5 @@ func handOverContent(t *styles.Theme, h HandOver) string {
 	if h.Header != "" {
 		rows = append([]string{t.SectionHeading.Render(h.Header)}, rows...)
 	}
-	table := styles.JoinVertical(lg.Left, rows...)
-	if h.Body == "" {
-		return table
-	}
-	return styles.JoinVertical(lg.Center, h.Body, styles.MarginTop(styles.BlockGap, table))
+	return styles.JoinVertical(lg.Left, rows...)
 }

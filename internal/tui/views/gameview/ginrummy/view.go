@@ -124,7 +124,7 @@ func (m *model) renderScoreboard() string {
 		h.Subtitle = m.Global.Palette().WarningText.Render(m.Base.LeaverNames() + " left the table")
 		return gameview.RenderHandOver(m.Global, h)
 	}
-	return m.renderWithHandCards(h)
+	return gameview.RenderHandOver(m.Global, h, m.handCardsLargestFirst()...)
 }
 
 func (m *model) scoreRows() []string {
@@ -140,27 +140,15 @@ func (m *model) scoreRow(seat game.PlayerSnapshot) string {
 		styles.PadTruncate(seat.Name, nameColumnWidth), m.cumulativeScores[seat.ID]))
 }
 
-func (m *model) renderWithHandCards(h gameview.HandOver) string {
-	withoutCards := gameview.RenderHandOver(m.Global, h)
-	for _, body := range m.handCardBodiesLargestFirst() {
-		h.Body = body()
-		withCards := gameview.RenderHandOver(m.Global, h)
-		if cardsFit := withCards != withoutCards; cardsFit {
-			return withCards
-		}
-	}
-	return withoutCards
-}
-
 type cardArt func(cards []deck.Card, highlight bool) string
 
-func (m *model) handCardBodiesLargestFirst() []func() string {
-	boxed := func(art cardArt) func() string { return func() string { return m.renderHandCards(art) } }
-	inline := func() string { return m.renderHandCardsInline() }
+func (m *model) handCardsLargestFirst() []gameview.HandOverBody {
+	faces := func() string { return m.renderHandCards(m.faceCards) }
+	minis := func() string { return m.renderHandCards(m.miniCards) }
 	if gameview.IsCompact(m.Global.Width, m.Global.Height) {
-		return []func() string{boxed(m.miniCards), inline}
+		return []gameview.HandOverBody{minis, m.renderHandCardsInline}
 	}
-	return []func() string{boxed(m.faceCards), boxed(m.miniCards), inline}
+	return []gameview.HandOverBody{faces, minis, m.renderHandCardsInline}
 }
 
 func (m *model) faceCards(cards []deck.Card, highlight bool) string {
