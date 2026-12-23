@@ -58,9 +58,15 @@ func (m *model) renderBoardAndHero(l layout) tableParts {
 }
 
 func (m *model) withOpponents(p tableParts, zones gameview.TableZones[seat], l layout) tableParts {
-	p.top = m.renderTopRow(zones.Top, !l.artOpponents, l.artTable)
-	p.left = m.renderSideStack(zones.Left, !l.artOpponents, gameview.OrientationLeft)
-	p.right = m.renderSideStack(zones.Right, !l.artOpponents, gameview.OrientationRight)
+	look := seatLook{compact: !l.artOpponents, width: m.Global.Width}
+	top, side := look, look
+	if l == allCompact {
+		top.width = m.Global.Width / max(len(zones.Top), 1)
+		side.width = gameview.SideRoom(m.Global.Width, styles.Width(p.center))
+	}
+	p.top = m.renderTopRow(zones.Top, top, l.artTable)
+	p.left = m.renderSideStack(zones.Left, side, gameview.OrientationLeft)
+	p.right = m.renderSideStack(zones.Right, side, gameview.OrientationRight)
 	return p
 }
 
