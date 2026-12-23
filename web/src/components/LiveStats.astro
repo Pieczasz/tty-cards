@@ -47,7 +47,7 @@ const placeholderRows = [0, 1, 2, 3, 4];
     }
   </ol>
 
-  <p class="mt-panel min-h-[3.2em] text-micro text-dim sm:min-h-[1.6em]" data-note>
+  <p class="mt-panel text-micro text-dim empty:hidden" data-note>
     <noscript>
       Live numbers need JavaScript. The game does not: ssh tty.cards
     </noscript>
@@ -71,9 +71,7 @@ const placeholderRows = [0, 1, 2, 3, 4];
   const COUNT_UP_STEPS = 14;
   const COUNT_UP_TICK_MS = 45;
 
-  const NOTE_CONNECTING = "connecting…";
-  const NOTE_LIVE = `<span class="text-ok">*</span> live from the server, refreshed every 30s`;
-  const NOTE_UNREACHABLE = `server unreachable - the numbers are shy right now. The game still works: <span class="text-accent">ssh tty.cards</span>`;
+  const NOTE_UNREACHABLE = `The server did not answer, so there are no numbers right now. The game may still work: <span class="text-accent">ssh tty.cards</span>`;
   const EMPTY_BOARD = `<li class="py-row text-dim">No ranked games played yet. Be first.</li>`;
 
   const countsMayAnimate = !matchMedia("(prefers-reduced-motion: reduce)")
@@ -159,7 +157,7 @@ const placeholderRows = [0, 1, 2, 3, 4];
       const { stats, entries } = await fetchLiveState(api, abort.signal);
       paintStats(root, stats);
       paintBoard(root, entries);
-      setNote(root, NOTE_LIVE);
+      setNote(root, "");
     } catch {
       setNote(root, NOTE_UNREACHABLE);
     } finally {
@@ -186,7 +184,7 @@ const placeholderRows = [0, 1, 2, 3, 4];
   for (const root of document.querySelectorAll<HTMLElement>(
     "[data-live-stats]",
   )) {
-    setNote(root, NOTE_CONNECTING);
+    setNote(root, "");
     startOnceScrolledIntoView(root);
   }
 </script>
