@@ -10,6 +10,8 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/observability"
+
+	"uuid"
 )
 
 type gameStart struct {
@@ -75,8 +77,13 @@ func (m *Manager) watchGame(l *Lobby, start gameStart) {
 func (m *Manager) settle(l *Lobby, over finishedGame) {
 	observability.GameFinished(m.appCtx, over.game.Slug, over.isRanked, over.reason.String(),
 		time.Since(over.startedAt))
+	m.refreshRatings(over.game.Slug, m.reopenAndRecord(l, over))
+}
+
+func (m *Manager) reopenAndRecord(l *Lobby, over finishedGame) (written map[uuid.UUID]db.StoredRating) {
+	defer over.recoverLostMatch(m.appCtx)
 	m.releaseFinishedGame(l)
-	m.finalize(over)
+	return m.finalize(over)
 }
 
 func (m *Manager) releaseFinishedGame(l *Lobby) {
