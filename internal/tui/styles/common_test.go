@@ -206,3 +206,12 @@ func TestRenderFigureUncached_NonASCIIDoesNotExit(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, styles.RenderFigureUncached("?a", 120, 10), styles.RenderFigureUncached("éa", 120, 10))
 }
+
+func TestTruncate_LeavesAFittingNameAlone(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "alice", styles.Truncate("alice", 10), "no padding")
+	assert.Equal(t, "alice", styles.Truncate("alice", 5))
+	assert.Equal(t, "carol...", styles.Truncate("carol_the_great", 8))
+	assert.Empty(t, styles.Truncate("alice", 0))
+}
