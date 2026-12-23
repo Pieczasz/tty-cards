@@ -62,7 +62,7 @@ func (r *heartsRepo) RecordCasualMatch(
 
 func (r *heartsRepo) FinalizeRankedMatch(
 	ctx context.Context, ref db.GameRef, seats []db.Seat,
-) (map[uuid.UUID]uint32, error) {
+) (map[uuid.UUID]db.StoredRating, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -72,13 +72,13 @@ func (r *heartsRepo) FinalizeRankedMatch(
 
 func (r *heartsRepo) FinalizeInterruptedMatch(
 	ctx context.Context, ref db.GameRef, seats []db.Seat,
-) (map[uuid.UUID]uint32, error) {
+) (map[uuid.UUID]db.StoredRating, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	r.note("interrupted", ref, seats)
 	r.fire()
-	return map[uuid.UUID]uint32{}, nil
+	return map[uuid.UUID]db.StoredRating{}, nil
 }
 
 func (r *heartsRepo) note(kind string, ref db.GameRef, seats []db.Seat) {

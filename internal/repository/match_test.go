@@ -30,7 +30,7 @@ func gameRef(name string) db.GameRef {
 	return db.GameRef{Slug: strings.ToLower(strings.ReplaceAll(name, " ", "_")), Name: name}
 }
 
-func finalizeErr(_ map[uuid.UUID]uint32, err error) error { return err }
+func finalizeErr(_ map[uuid.UUID]db.StoredRating, err error) error { return err }
 
 func TestMatchRepositoryRecordCasualMatch(t *testing.T) {
 	t.Parallel()
@@ -107,6 +107,10 @@ func TestMatchRepositoryReusesTheGameRow(t *testing.T) {
 	assert.Equal(t, int64(2), matches)
 }
 
+func stored(r db.Ranking) db.StoredRating {
+	return db.StoredRating{Elo: r.Elo, MatchesPlayed: r.MatchesPlayed}
+}
+
 func TestMatchRepositoryFinalizeRankedMatch(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
@@ -133,7 +137,7 @@ func TestMatchRepositoryFinalizeRankedMatch(t *testing.T) {
 	require.NoError(t, gormDB.Where("user_id = ? AND game_id = ?", u1.ID.String(), game.ID).First(&r1).Error)
 	require.NoError(t, gormDB.Where("user_id = ? AND game_id = ?", u2.ID.String(), game.ID).First(&r2).Error)
 	assert.Greater(t, r1.Elo, uint32(elo.DefaultRating))
-	assert.Equal(t, map[uuid.UUID]uint32{u1.ID: r1.Elo, u2.ID: r2.Elo}, written,
+	assert.Equal(t, map[uuid.UUID]db.StoredRating{u1.ID: stored(r1), u2.ID: stored(r2)}, written,
 		"the finalize reported what it stored")
 }
 

@@ -68,7 +68,7 @@ func (r *rankedFinalizeRecorder) FinalizeRankedMatch(
 	ctx context.Context,
 	ref db.GameRef,
 	seats []db.Seat,
-) (map[uuid.UUID]uint32, error) {
+) (map[uuid.UUID]db.StoredRating, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -81,7 +81,7 @@ func (r *rankedFinalizeRecorder) FinalizeRankedMatch(
 	r.mu.Unlock()
 
 	r.fire()
-	return map[uuid.UUID]uint32{}, nil
+	return map[uuid.UUID]db.StoredRating{}, nil
 }
 
 func (f finalizedMatch) userIDs() []uuid.UUID {

@@ -33,12 +33,18 @@ type UserRepository interface {
 	Leaderboard
 }
 
+// StoredRating is what a finalize wrote: of two for one player and game, the one with more matches is newer.
+type StoredRating struct {
+	Elo           uint32
+	MatchesPlayed uint64
+}
+
 // MatchRepository takes the seats in finish order.
 type MatchRepository interface {
 	RecordCasualMatch(ctx context.Context, ref GameRef, seats []Seat) error
 	FinalizeRankedMatch(
 		ctx context.Context, ref GameRef, seats []Seat,
-	) (storedRatingOfEachWrittenSeat map[uuid.UUID]uint32, err error)
+	) (ofEachWrittenSeat map[uuid.UUID]StoredRating, err error)
 	// Writes only the leavers' losses; with no leaver left to charge the match is recorded unranked.
-	FinalizeInterruptedMatch(ctx context.Context, ref GameRef, seats []Seat) (map[uuid.UUID]uint32, error)
+	FinalizeInterruptedMatch(ctx context.Context, ref GameRef, seats []Seat) (map[uuid.UUID]StoredRating, error)
 }

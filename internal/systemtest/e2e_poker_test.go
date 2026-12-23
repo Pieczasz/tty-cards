@@ -32,8 +32,8 @@ func (pokerRepo) RecordCasualMatch(context.Context, db.GameRef, []db.Seat) error
 
 func (pokerRepo) FinalizeInterruptedMatch(
 	context.Context, db.GameRef, []db.Seat,
-) (map[uuid.UUID]uint32, error) {
-	return map[uuid.UUID]uint32{}, nil
+) (map[uuid.UUID]db.StoredRating, error) {
+	return map[uuid.UUID]db.StoredRating{}, nil
 }
 
 func newPokerManager(t *testing.T) (*lobby.Manager, *pokerRepo) {

@@ -80,13 +80,13 @@ func (m *MockMatchRepo) RecordCasualMatch(ctx context.Context, ref db.GameRef, s
 
 func (m *MockMatchRepo) FinalizeRankedMatch(
 	ctx context.Context, ref db.GameRef, seats []db.Seat,
-) (map[uuid.UUID]uint32, error) {
+) (map[uuid.UUID]db.StoredRating, error) {
 	return finalized(m.Called(ctx, ref, seats))
 }
 
 func (m *MockMatchRepo) FinalizeInterruptedMatch(
 	ctx context.Context, ref db.GameRef, seats []db.Seat,
-) (map[uuid.UUID]uint32, error) {
+) (map[uuid.UUID]db.StoredRating, error) {
 	return finalized(m.Called(ctx, ref, seats))
 }
 
@@ -96,11 +96,11 @@ func seatsOf(userIDs ...uuid.UUID) any {
 	})
 }
 
-func finalized(args mock.Arguments) (map[uuid.UUID]uint32, error) {
+func finalized(args mock.Arguments) (map[uuid.UUID]db.StoredRating, error) {
 	if len(args) == 1 {
 		return nil, args.Error(0)
 	}
-	ratings, _ := args.Get(0).(map[uuid.UUID]uint32)
+	ratings, _ := args.Get(0).(map[uuid.UUID]db.StoredRating)
 	return ratings, args.Error(1)
 }
 

@@ -198,13 +198,13 @@ func (q *MatchRepository) RecordCasualMatch(ctx context.Context, ref db.GameRef,
 
 func (q *MatchRepository) FinalizeRankedMatch(
 	ctx context.Context, ref db.GameRef, seats []db.Seat,
-) (map[uuid.UUID]uint32, error) {
+) (map[uuid.UUID]db.StoredRating, error) {
 	return q.finalizeRanked(ctx, ref, seats, rating.EverySeat)
 }
 
 func (q *MatchRepository) FinalizeInterruptedMatch(
 	ctx context.Context, ref db.GameRef, seats []db.Seat,
-) (map[uuid.UUID]uint32, error) {
+) (map[uuid.UUID]db.StoredRating, error) {
 	return q.finalizeRanked(ctx, ref, seats, rating.LeaversOnly)
 }
 
@@ -217,9 +217,9 @@ func finalizeOp(scope rating.Scope) (span, msg string) {
 
 func (q *MatchRepository) finalizeRanked(
 	ctx context.Context, ref db.GameRef, seats []db.Seat, scope rating.Scope,
-) (_ map[uuid.UUID]uint32, err error) {
+) (_ map[uuid.UUID]db.StoredRating, err error) {
 	if len(seats) == 0 {
-		return map[uuid.UUID]uint32{}, nil
+		return map[uuid.UUID]db.StoredRating{}, nil
 	}
 
 	spanName, op := finalizeOp(scope)
@@ -270,10 +270,10 @@ func seatsToRecord(seats []db.Seat, scope rating.Scope) []db.Seat {
 	return seats
 }
 
-func storedRatings(writes []rating.Write) map[uuid.UUID]uint32 {
-	stored := make(map[uuid.UUID]uint32, len(writes))
+func storedRatings(writes []rating.Write) map[uuid.UUID]db.StoredRating {
+	stored := make(map[uuid.UUID]db.StoredRating, len(writes))
 	for _, w := range writes {
-		stored[w.UserID] = w.Elo
+		stored[w.UserID] = db.StoredRating{Elo: w.Elo, MatchesPlayed: w.Played}
 	}
 	return stored
 }

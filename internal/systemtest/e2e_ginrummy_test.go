@@ -50,8 +50,8 @@ func (r *ginRepo) RecordCasualMatch(ctx context.Context, _ db.GameRef, _ []db.Se
 
 func (r *ginRepo) FinalizeInterruptedMatch(
 	context.Context, db.GameRef, []db.Seat,
-) (map[uuid.UUID]uint32, error) {
-	return map[uuid.UUID]uint32{}, nil
+) (map[uuid.UUID]db.StoredRating, error) {
+	return map[uuid.UUID]db.StoredRating{}, nil
 }
 
 func assertGinStandings(t *testing.T, engine *game.Engine, players []*game.Player) {
