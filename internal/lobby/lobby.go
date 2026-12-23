@@ -462,11 +462,11 @@ func (l *Lobby) releaseFinishedGameLocked() *game.Engine {
 	return finished
 }
 
-func (l *Lobby) releaseHeldSeat(playerID string) {
+func (l *Lobby) endHold(playerID string) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if l.activeEngine != nil {
-		l.activeEngine.ReleaseSeat(playerID)
+		l.activeEngine.EndHold(playerID)
 	}
 }
 

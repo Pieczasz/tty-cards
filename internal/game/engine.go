@@ -164,10 +164,10 @@ func (e *Engine) HoldSeat(playerID string) {
 	e.clock.hold(playerID)
 }
 
-func (e *Engine) ReleaseSeat(playerID string) {
+func (e *Engine) EndHold(playerID string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.clock.release(playerID)
+	e.clock.endHold(playerID)
 }
 
 func (e *Engine) RemovePlayer(playerID string) {
