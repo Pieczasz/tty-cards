@@ -227,7 +227,7 @@ data migration, not a rename. The display `Name` is free to change.
 Three test lists name the games one by one, and fail until yours is in them:
 
 - the slugs in `TestGames_SlugsArePersisted`, `internal/catalog/catalog_test.go`;
-- `moves` in `internal/catalog/rules_test.go` (step 4);
+- `contracts` in `internal/catalog/rules_test.go` (step 4);
 - `winsWithoutAForfeit` in `internal/tui/views/gameview/gameviewtest/endings_test.go`,
   only if a leaver interrupts your match: the frame and finale tests win every other
   game by having the rest of the table leave.
@@ -239,7 +239,7 @@ game with a screen between hands to `betweenHands` (`frame_test.go`), and a won 
 ### 4. Tests the game does not ship without
 
 - **Rules unit tests**, table-driven, covering every action the rules can reject.
-- **Candidate moves for the Rules contract.** Add your slug to `moves` in
+- **Candidate moves for the Rules contract.** Add your slug to `contracts` in
   `internal/catalog/rules_test.go`: every move worth trying for the seat on turn,
   legal or not (the suite keeps the ones `ValidateAction` accepts). With it,
   `gametest.RunRules` proves a match played by `TimeoutAction` alone ends, another
@@ -247,7 +247,9 @@ game with a screen between hands to `betweenHands` (`frame_test.go`), and a won 
   `ApplyAction`, and `Standings` ranks everyone who sat down (leavers last, never
   sharing a seated player's place), and `gametest.SoakAmongRandomMoves` checks
   `TimeoutAction` against `ValidateAction` on every turn of random play with seats
-  walking out.
+  walking out. It also counts the cards in the stock, the discard and the hands after
+  every step, so rules that forget to put a leaver's hand back fail; set
+  `CardsLeavePlay` only if your game burns, folds or wins cards out of play.
   That is the timeout-action soak; do not write your own. Without it the auto-play
   path is untested until it strands a real table.
 - **A shedding game runs the shared suite.** Describe it as a `gametest.Shed` and

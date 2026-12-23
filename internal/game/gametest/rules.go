@@ -17,6 +17,8 @@ import (
 type Game struct {
 	game.Module
 	Moves func(t *rapid.T, state *game.State) []game.Action
+	// CardsLeavePlay turns off the card count, for rules that burn, fold or win cards out of play.
+	CardsLeavePlay bool
 }
 
 const (
@@ -79,10 +81,12 @@ func SoakAmongRandomMoves(t *testing.T, g Game) {
 		defer engine.Close()
 		// rapid's own ranges favour small numbers, and would end most tables within a few moves.
 		luck := rand.New(rand.NewPCG(rapid.Uint64().Draw(rt, "leave seed"), 0)) //nolint:gosec // G404: not a secret
+		dealt := cardsOnTheTable(engine)
 
 		for step := 0; step < soakSteps && !engine.IsFinished(); step++ {
 			if leaver, ok := g.drawLeaver(luck, engine); ok {
 				engine.RemovePlayer(leaver)
+				g.requireNoCardLost(rt, engine, dealt, "after "+leaver+" left")
 				continue
 			}
 			id := engine.CurrentPlayerID()
@@ -90,9 +94,24 @@ func SoakAmongRandomMoves(t *testing.T, g Game) {
 			engine.WithState(func(s *game.State) { legal = g.legalMoves(rt, s, step) })
 			act := rapid.SampledFrom(legal).Draw(rt, fmt.Sprintf("move%d", step))
 			require.NoError(rt, engine.SubmitAction(id, act), "step %d: %s", step, act.Name())
+			g.requireNoCardLost(rt, engine, dealt, "after "+act.Name())
 		}
 		requireStandingsShape(rt, engine)
 	})
+}
+
+func (g Game) requireNoCardLost(t TB, engine *game.Engine, dealt int, when string) {
+	t.Helper()
+	if g.CardsLeavePlay || engine.IsFinished() {
+		return
+	}
+	require.Equal(t, dealt, cardsOnTheTable(engine),
+		"cards in the stock, the discard and the hands %s: OnPlayerLeave has to put a leaver's hand back", when)
+}
+
+func cardsOnTheTable(engine *game.Engine) (total int) {
+	engine.WithState(func(s *game.State) { total = CardsInPlay(s) })
+	return total
 }
 
 func (g Game) table(t TB, n int) *game.Engine {
