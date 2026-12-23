@@ -157,7 +157,7 @@ func clientGone(s ssh.Session, err error) bool {
 	return errors.Is(err, io.EOF) || s.Context().Err() != nil
 }
 
-func filterSessionMsg(_ tea.Model, msg tea.Msg) tea.Msg {
+func refuseSuspend(msg tea.Msg) tea.Msg {
 	// A suspend would SIGTSTP the server's own process group and stop every player's session.
 	if _, ok := msg.(tea.SuspendMsg); ok {
 		return tea.ResumeMsg{}

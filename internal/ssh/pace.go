@@ -18,12 +18,12 @@ type redrawMsg struct{}
 // Bubble Tea asks for a view after every message but draws once a frame: a burst is shown by one view, of the state it ended in.
 type pacedModel struct {
 	tea.Model
-	shown   tea.View
-	built   time.Time
-	unpaced tokenBucket
-	stale   bool
-	held    bool
-	due     bool
+	shown           tea.View
+	built           time.Time
+	unpaced         tokenBucket
+	stale           bool
+	held            bool
+	redrawScheduled bool
 }
 
 func paced(m tea.Model) *pacedModel {
@@ -32,7 +32,7 @@ func paced(m tea.Model) *pacedModel {
 
 func (m *pacedModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, redraw := msg.(redrawMsg); redraw {
-		m.due, m.held = false, !m.stale
+		m.redrawScheduled, m.held = false, !m.stale
 		return m, nil
 	}
 	inner, cmd := m.Model.Update(msg)
@@ -40,10 +40,10 @@ func (m *pacedModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	wait := time.Until(m.built.Add(frameInterval))
 	m.held = wait > 0 && !m.mustFit(msg)
-	if !m.held || m.due {
+	if !m.held || m.redrawScheduled {
 		return m, cmd
 	}
-	m.due = true
+	m.redrawScheduled = true
 	return m, tea.Batch(cmd, tea.Tick(wait, func(time.Time) tea.Msg { return redrawMsg{} }))
 }
 
