@@ -118,7 +118,6 @@ func (c sessionChannel) hangUpStalled() {
 }
 
 // x/crypto queues what a client sends until it is read, even after our own close, at up to 100 MiB of heap a channel.
-// So it is read whether or not the session does, and at most maxHeldInput of it is kept.
 type drainedChannel struct {
 	gossh.Channel
 	gate      *requestGate
