@@ -41,6 +41,7 @@ func recordSpanResult(span trace.Span, err error) {
 const (
 	pgSerializationFailureCode = "40001"
 	pgDeadlockDetectedCode     = "40P01"
+	pgTooManyConnectionsCode   = "53300"
 	txAttempts                 = 3
 	firstReconnectWait         = 250 * time.Millisecond
 	maxReconnectWait           = 2 * time.Second
@@ -52,10 +53,10 @@ func isRetryableAbort(err error) bool {
 	return ok && (pgErr.Code == pgSerializationFailureCode || pgErr.Code == pgDeadlockDetectedCode)
 }
 
-// Postgres restarting: the shutdown, "starting up" and connection-exception classes, or no answer at all.
+// Postgres restarting or full: the shutdown, "starting up" and connection-exception classes, or no answer at all.
 func isLostConnection(err error) bool {
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
-		return strings.HasPrefix(pgErr.Code, "57P") || strings.HasPrefix(pgErr.Code, "08")
+		return strings.HasPrefix(pgErr.Code, "57P") || strings.HasPrefix(pgErr.Code, "08") || pgErr.Code == pgTooManyConnectionsCode
 	}
 	_, refused := errors.AsType[*pgconn.ConnectError](err)
 	_, network := errors.AsType[net.Error](err)

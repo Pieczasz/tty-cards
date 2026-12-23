@@ -2,6 +2,8 @@ package repository
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -170,3 +172,25 @@ func TestIsUniqueViolation(t *testing.T) {
 }
 
 func finalizeErr(_ map[uuid.UUID]db.StoredRating, err error) error { return err }
+
+func TestIsLostConnection(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		err  error
+		lost bool
+	}{
+		"shutting down":        {&pgconn.PgError{Code: "57P01"}, true},
+		"starting up":          {&pgconn.PgError{Code: "57P03"}, true},
+		"connection exception": {&pgconn.PgError{Code: "08006"}, true},
+		"too many clients":     {&pgconn.PgError{Code: "53300"}, true},
+		"no answer":            {fmt.Errorf("begin: %w", io.ErrUnexpectedEOF), true},
+		"disk full":            {&pgconn.PgError{Code: "53100"}, false},
+		"a broken constraint":  {&pgconn.PgError{Code: "23505"}, false},
+		"success":              {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.lost, isLostConnection(tc.err))
+		})
+	}
+}
