@@ -65,6 +65,11 @@ func (l gormLogger) LogMode(level logger.LogLevel) logger.Interface {
 	return l
 }
 
+// As text: a pgx error handed over as a value holds a func, which the JSON handler cannot encode.
+func (l gormLogger) Error(ctx context.Context, msg string, args ...any) {
+	l.log.ErrorContext(ctx, fmt.Sprintf(msg, args...))
+}
+
 func (l gormLogger) Trace(ctx context.Context, begin time.Time, fc func() (sql string, rowsAffected int64), err error) {
 	elapsed := time.Since(begin)
 	level, msg := slog.LevelInfo, "query"
