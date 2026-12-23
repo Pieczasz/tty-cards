@@ -34,7 +34,6 @@ const (
 	Jack
 	Queen
 	King
-	Joker
 )
 
 const firstUnoRank = 20
@@ -50,7 +49,7 @@ const (
 )
 
 var AllRanks = []Rank{
-	Ace, Two, Three, Four, Five, Six, Seven, Eight, Nine, Ten, Jack, Queen, King, Joker,
+	Ace, Two, Three, Four, Five, Six, Seven, Eight, Nine, Ten, Jack, Queen, King,
 	Zero, One, Skip, Reverse, DrawTwo, Wild, WildDrawFour,
 }
 

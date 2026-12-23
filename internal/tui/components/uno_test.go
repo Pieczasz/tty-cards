@@ -49,7 +49,7 @@ func TestRenderUnoCard_IsDrawnInItsColourWithItsFaceAndNoSuit(t *testing.T) {
 		for _, colour := range unoColours {
 			for _, face := range unoFaces {
 				card := deck.Card{Rank: face.rank, Suit: colour}
-				out := RenderUnoCard(theme, card, false)
+				out := RenderPackCard(theme, UnoPack, card, false)
 				plain := tuitest.StripANSI(out)
 				name := fmt.Sprintf("%s (dark=%v)", UnoText(card), dark)
 
@@ -74,7 +74,7 @@ func TestRenderUnoCard_AnUnplayedWildShowsEveryColour(t *testing.T) {
 	theme := styles.NewTheme(true)
 
 	for rank, face := range map[deck.Rank]string{logic.Wild: "WILD", logic.WildDrawFour: "W+4"} {
-		out := RenderUnoCard(theme, deck.Card{Rank: rank}, false)
+		out := RenderPackCard(theme, UnoPack, deck.Card{Rank: rank}, false)
 		assert.Contains(t, tuitest.StripANSI(out), face)
 		for _, colour := range unoColours {
 			assert.Contains(t, out, foreground(toneOf(theme, colour)), "%s lacks one of the four colours", face)
@@ -88,7 +88,7 @@ func TestRenderUnoCard_APlayedWildShowsTheChosenColour(t *testing.T) {
 	theme := styles.NewTheme(true)
 
 	for _, colour := range unoColours {
-		out := RenderUnoCard(theme, deck.Card{Rank: logic.Wild, Suit: colour}, false)
+		out := RenderPackCard(theme, UnoPack, deck.Card{Rank: logic.Wild, Suit: colour}, false)
 		assert.Contains(t, tuitest.StripANSI(out), "WILD")
 		assert.Contains(t, out, background(toneOf(theme, colour)))
 	}
@@ -118,7 +118,7 @@ func TestRenderUnoCard_SharesTheFrenchCardsFootprint(t *testing.T) {
 			if selected {
 				want = frenchPicked
 			}
-			out := RenderUnoCard(theme, card, selected)
+			out := RenderPackCard(theme, UnoPack, card, selected)
 			assert.Equal(t, lg.Width(want), lg.Width(out), "%s is the wrong width", UnoText(card))
 			assert.Equal(t, lg.Height(want), lg.Height(out), "%s is the wrong height", UnoText(card))
 		}
@@ -150,7 +150,7 @@ func TestRenderPackCard_TheTwoPacksDoNotShareACacheEntry(t *testing.T) {
 	theme := styles.NewTheme(true)
 	card := deck.Card{Rank: deck.Two, Suit: logic.ColorRed}
 
-	assert.NotEqual(t, RenderCard(theme, card, false), RenderUnoCard(theme, card, false))
+	assert.NotEqual(t, RenderCard(theme, card, false), RenderPackCard(theme, UnoPack, card, false))
 	assert.Equal(t, RenderCard(theme, card, false), RenderPackCard(theme, FrenchPack, card, false))
 	assert.NotEqual(t, RenderFan(theme, FrenchPack, []deck.Card{card}, nil, minTuckWidth),
 		RenderFan(theme, UnoPack, []deck.Card{card}, nil, minTuckWidth))

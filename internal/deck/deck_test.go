@@ -197,7 +197,6 @@ func TestStandard(t *testing.T) {
 	suitCounts := make(map[Suit]int)
 
 	for _, card := range cards {
-		assert.NotEqual(t, Joker, card.Rank, "standard deck should not contain jokers")
 		assert.NotEqual(t, NoSuit, card.Suit, "standard deck should not contain cards without suit")
 		suitCounts[card.Suit]++
 	}

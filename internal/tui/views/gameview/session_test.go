@@ -277,7 +277,7 @@ func TestSession_SyncBase(t *testing.T) {
 	assert.Len(t, s.Base.Opponents, 1, "and only the other player as an opponent")
 
 	require.Len(t, s.Base.Seats, 2)
-	assert.Equal(t, []string{testutil.SeatID(1), testutil.SeatID(2)}, s.Base.SeatOrder())
+	assert.Equal(t, []string{testutil.SeatID(1), testutil.SeatID(2)}, seatIDs(s.Base))
 	assert.Equal(t, map[string]string{testutil.SeatID(1): "alice", testutil.SeatID(2): "bob"}, s.Base.SeatNames())
 	assert.Positive(t, s.Base.DeckSize)
 	assert.Equal(t, game.EndReasonUnknown, s.Base.EndReason, "a live table has not ended")
@@ -541,7 +541,7 @@ func TestSyncBaseState_OpponentsRunClockwiseFromTheHero(t *testing.T) {
 	}
 	assert.Equal(t, []string{testutil.SeatID(4), testutil.SeatID(1), testutil.SeatID(2)}, ids)
 	assert.Equal(t, []string{testutil.SeatID(1), testutil.SeatID(2), testutil.SeatID(3), testutil.SeatID(4)},
-		s.Base.SeatOrder(), "Seats stays in engine order")
+		seatIDs(s.Base), "Seats stays in engine order")
 }
 
 func TestSession_ARefusalClearsWhenTheTurnMovesOn(t *testing.T) {
@@ -557,4 +557,12 @@ func TestSession_ARefusalClearsWhenTheTurnMovesOn(t *testing.T) {
 	require.NoError(t, engine.SubmitAction(onTurn, crazyeight.ActionDrawCard{}))
 	s.Sync(nil)
 	assert.NoError(t, s.ActionErr, "the refusal outlived the turn it was about")
+}
+
+func seatIDs(b BaseState) []string {
+	ids := make([]string, len(b.Seats))
+	for i, seat := range b.Seats {
+		ids[i] = seat.ID
+	}
+	return ids
 }
