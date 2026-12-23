@@ -14,7 +14,7 @@ import (
 )
 
 func (m *model) renderHandOver() string {
-	h := gameview.HandOver{Hints: m.handOverHint()}
+	h := gameview.HandOver{Hints: m.handOverHints()}
 	h.ApplyMatchEnd(m.Base, m.matchComplete)
 	if m.Base.EndReason == game.EndReasonWin && len(m.coWinners) > 1 {
 		h.Title = m.tieTitle()
@@ -104,7 +104,7 @@ var (
 	keepPlaceHint    = styles.Hint{Key: components.KeyEsc, Label: "leave and keep your place"}
 )
 
-func (m *model) handOverHint() []styles.Hint {
+func (m *model) handOverHints() []styles.Hint {
 	if m.matchComplete {
 		return gameview.LobbyHints
 	}

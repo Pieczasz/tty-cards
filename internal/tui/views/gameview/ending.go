@@ -12,7 +12,7 @@ type Results func() map[string]int
 type ending struct {
 	flavour finale.Flavour
 	results Results
-	seen    bool
+	synced  bool
 	played  bool
 	showing bool
 	show    finale.Model
@@ -24,8 +24,8 @@ func (s *Session) OnMatchEnd(results Results) {
 
 // A view that opens on a table already over (a reconnect) missed the moment: it never plays the finale.
 func (s *Session) noteFirstSync() {
-	if !s.ending.seen {
-		s.ending.seen = true
+	if !s.ending.synced {
+		s.ending.synced = true
 		s.ending.played = s.Base.Phase == game.Finished
 	}
 }

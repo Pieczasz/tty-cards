@@ -101,7 +101,7 @@ func (m *model) pageCount() int {
 	return (len(m.rankings) + rows - 1) / rows
 }
 
-func (m *model) needsFetch(page int) int {
+func (m *model) rowsToFetch(page int) int {
 	rows := m.rowsPerPage()
 	if page*rows < len(m.rankings) || m.exhausted {
 		return 0
@@ -120,11 +120,11 @@ func (m *model) load(limit, wantPage int) tea.Cmd {
 	}
 	m.querying = true
 	gameSlug := m.gameFilter()
-	reqCtx, users := m.global.RequestContext(), m.global.Leaderboard
+	reqCtx, leaderboard := m.global.RequestContext(), m.global.Leaderboard
 	return m.global.Load(func() tea.Msg {
 		ctx, cancel := context.WithTimeout(reqCtx, views.RequestTimeout)
 		defer cancel()
-		rankings, err := users.BestPlayers(ctx, gameSlug, limit)
+		rankings, err := leaderboard.BestPlayers(ctx, gameSlug, limit)
 		return loadedMsg{rankings: rankings, err: err, gameSlug: gameSlug, wantPage: wantPage, limit: limit}
 	})
 }
@@ -160,12 +160,12 @@ func (m *model) goPage(delta int) (tea.Model, tea.Cmd) {
 	if next < 0 {
 		return m, nil
 	}
-	if need := m.needsFetch(next); need > 0 {
+	if rows := m.rowsToFetch(next); rows > 0 {
 		if m.querying {
 			return m, nil
 		}
 		m.loading = true
-		cmd := m.load(need, next)
+		cmd := m.load(rows, next)
 		return m, cmd
 	}
 	if next >= m.pageCount() {
