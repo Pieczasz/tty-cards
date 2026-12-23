@@ -20,17 +20,22 @@ import (
 
 func gamesFinished(t *testing.T, gameType string) int64 {
 	t.Helper()
+	return counted(t, "ttycards.games.finished", "game_type", gameType)
+}
+
+func counted(t *testing.T, counter, label, value string) int64 {
+	t.Helper()
 	var rm metricdata.ResourceMetrics
 	require.NoError(t, testMetrics.Collect(t.Context(), &rm))
 	var n int64
 	for _, sm := range rm.ScopeMetrics {
 		for _, mt := range sm.Metrics {
 			sum, ok := mt.Data.(metricdata.Sum[int64])
-			if mt.Name != "ttycards.games.finished" || !ok {
+			if mt.Name != counter || !ok {
 				continue
 			}
 			for _, dp := range sum.DataPoints {
-				if v, ok := dp.Attributes.Value(attribute.Key("game_type")); ok && v.AsString() == gameType {
+				if v, ok := dp.Attributes.Value(attribute.Key(label)); ok && v.AsString() == value {
 					n += dp.Value
 				}
 			}

@@ -29,7 +29,16 @@ func (l *Lobby) watchLocked(engine *game.Engine) (gameStart, error) {
 		game:      db.GameRef{Slug: l.game.Slug, Name: l.game.Name},
 		isRanked:  l.options.isRanked,
 		startedAt: time.Now(),
+		playerIDs: l.seatIDsLocked(),
 	}}, nil
+}
+
+func (l *Lobby) seatIDsLocked() []string {
+	ids := make([]string, 0, l.seatCountLocked())
+	for p := range l.seatsLocked() {
+		ids = append(ids, p.ID)
+	}
+	return ids
 }
 
 func (m *Manager) watchGame(l *Lobby, start gameStart) {

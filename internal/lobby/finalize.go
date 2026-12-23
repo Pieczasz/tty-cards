@@ -20,6 +20,7 @@ type finalizeRequest struct {
 	game      db.GameRef
 	isRanked  bool
 	startedAt time.Time
+	playerIDs []string
 }
 
 type finishedGame struct {
@@ -28,13 +29,17 @@ type finishedGame struct {
 	reason game.EndReason
 }
 
+func (over finishedGame) logger() *slog.Logger {
+	return slog.With("lobby", over.lobbyCode, "game", over.game.Slug, "ranked", over.isRanked,
+		"reason", over.reason.String(), "player_ids", over.playerIDs)
+}
+
 func (m *Manager) finalize(over finishedGame) {
 	if m.matchRepo == nil {
 		return
 	}
 	if over.game.Slug == "" {
-		slog.ErrorContext(m.appCtx, "finished match dropped; the lobby recorded no game",
-			"lobby", over.lobbyCode, "ranked", over.isRanked)
+		over.logger().ErrorContext(m.appCtx, "finished match dropped; the lobby recorded no game")
 		observability.MatchFinalize(m.appCtx, "dropped", over.isRanked)
 		return
 	}
@@ -78,8 +83,7 @@ func (m *Manager) persist(ctx context.Context, over finishedGame) {
 	rated := over.isRanked && m.mayRate(ctx, over)
 	written, err := m.recordFinishedMatch(ctx, res, rated)
 	if err != nil {
-		slog.ErrorContext(ctx, "record finished match",
-			"error", err, "lobby", over.lobbyCode, "game", over.game.Slug, "ranked", rated)
+		over.logger().ErrorContext(ctx, "record finished match", "error", err, "rated", rated)
 		observability.MatchFinalize(ctx, "error", over.isRanked)
 		return
 	}
@@ -90,15 +94,13 @@ func (m *Manager) persist(ctx context.Context, over finishedGame) {
 func (over finishedGame) resultToRecord(ctx context.Context) (matchResult, bool) {
 	standings := over.engine.Standings()
 	if len(standings) == 0 {
-		slog.WarnContext(ctx, "finished match had no standings; nothing recorded",
-			"lobby", over.lobbyCode, "game", over.game.Slug, "ranked", over.isRanked, "reason", over.reason.String())
+		over.logger().WarnContext(ctx, "finished match had no standings; nothing recorded")
 		return matchResult{}, false
 	}
 	res := matchResult{ref: over.game, interrupted: over.reason == game.EndReasonInterrupted}
 	for i, s := range standings {
 		if s.Player == nil || s.Player.UserID == uuid.Nil() {
-			slog.ErrorContext(ctx, "standing player has no database user; match not recorded",
-				"lobby", over.lobbyCode, "game", over.game.Slug, "ranked", over.isRanked, "player_index", i)
+			over.logger().ErrorContext(ctx, "standing player has no database user; match not recorded", "player_index", i)
 			return matchResult{}, false
 		}
 		res.seats = append(res.seats, db.Seat{UserID: s.Player.UserID, Place: s.Place, Left: s.Left})
