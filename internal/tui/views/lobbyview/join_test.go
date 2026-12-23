@@ -783,3 +783,23 @@ func TestJoin_PastingAnotherCodeClearsTheLastCodesError(t *testing.T) {
 
 	assert.NoError(t, view.err, "the error outlived the code it was about")
 }
+
+func TestJoin_ARefusalIsNotShownBesideTheNextTable(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{"up", "down", "g", "m", "o", "c"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			view := newJoinModel(t, newManager(t))
+			view.entries = manyTables(3)
+			pressJoin(t, view, "enter")
+			require.Error(t, view.err, "a table that is gone has to be refused for this to mean anything")
+			view.Update(refreshMsg{owner: view})
+			require.Error(t, view.err, "the refusal stays until the player does something")
+
+			pressJoin(t, view, key)
+
+			assert.NoError(t, view.err)
+		})
+	}
+}

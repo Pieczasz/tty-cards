@@ -161,6 +161,7 @@ func (m *joinModel) handleCodeEntry(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *joinModel) handleBrowsing(key string) (tea.Model, tea.Cmd) {
+	m.err = nil
 	if cmd, ok := views.NavigateOn(key); ok {
 		return m, cmd
 	}
