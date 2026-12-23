@@ -304,3 +304,30 @@ func TestState_RecordDraw(t *testing.T) {
 	s.recordDraw(true)
 	assert.Equal(t, 0, s.Passes)
 }
+
+func TestStock_IsShuffledWheneverSeenCardsGoBack(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the discard pile everybody watched", func(t *testing.T) {
+		t.Parallel()
+		seen := deck.Standard()
+		state := shedState(nil, seen)
+
+		refillEmptyStockFromDiscard(state)
+
+		assert.ElementsMatch(t, seen[:len(seen)-1], state.Deck.Cards())
+		assert.NotEqual(t, seen[:len(seen)-1], state.Deck.Cards(), "whoever counted the discards knows every draw to come")
+	})
+
+	t.Run("cards turned over looking for an opener", func(t *testing.T) {
+		t.Parallel()
+		cards := deck.Standard()
+		state := shedState(cards, nil)
+		half := len(cards) / 2
+
+		_, err := OpenDiscard(state, func(c deck.Card) bool { return c == cards[half] })
+
+		require.NoError(t, err)
+		assert.NotEqual(t, cards[:half], state.Deck.Cards()[:half], "the set-aside cards went back in order")
+	})
+}

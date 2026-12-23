@@ -185,3 +185,34 @@ func TestScoreHand_LogsOnceAHandThroughTheTableLogger(t *testing.T) {
 		assert.Equal(t, gametest.SinkLobby, rec["lobby"], "%v", rec["msg"])
 	}
 }
+
+func playHandByTimeouts(t *testing.T, engine *game.Engine) {
+	t.Helper()
+	var over bool
+	for step := 0; !over; step++ {
+		require.Less(t, step, 100, "one hand is three passes and 52 plays")
+		var act game.Action
+		engine.WithState(func(s *game.State) { act = s.Rules.TimeoutAction(s) })
+		require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), act))
+		engine.WithState(func(s *game.State) { over = gametest.Extra[*State](t, s).HandComplete() })
+	}
+}
+
+func TestMatch_EveryHandStartsClean(t *testing.T) {
+	t.Parallel()
+	engine := game.NewEngine(&Rules{}, fourPlayers(), game.WithTurnTimeout(0))
+	require.NoError(t, engine.Start())
+	t.Cleanup(engine.Close)
+
+	for hand := 1; hand <= 3; hand++ {
+		engine.WithState(func(s *game.State) {
+			extra := gametest.Extra[*State](t, s)
+			assert.Zero(t, extra.TricksPlayed, "hand %d", hand)
+			assert.False(t, extra.HeartsBroken, "hand %d opens with hearts already broken", hand)
+			assert.Empty(t, extra.HandPoints, "hand %d opens with the last hand's points", hand)
+		})
+		playHandByTimeouts(t, engine)
+		require.False(t, engine.IsFinished())
+		require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), ActionNextHand{}))
+	}
+}

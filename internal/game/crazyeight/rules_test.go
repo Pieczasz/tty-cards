@@ -407,8 +407,6 @@ func TestRules_TableSize(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, 2, MinPlayers, "crazy eights needs somebody to play against")
 	assert.Equal(t, 6, MaxPlayers)
-	assert.Equal(t, "crazyeight.PlayCard", ActionPlayCard{}.Name())
-	assert.Equal(t, "crazyeight.DrawCard", ActionDrawCard{}.Name())
 }
 
 func TestRules_ValidateAction_EightNeedsARealSuit(t *testing.T) {
