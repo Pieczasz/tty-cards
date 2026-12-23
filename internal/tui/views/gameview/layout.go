@@ -220,6 +220,14 @@ func RenderHeroBand(t *styles.Theme, actionErr error, rows ...string) string {
 	return styles.JoinVertical(lg.Center, parts...)
 }
 
+func (s *Session) RenderHero(pack components.Pack, staged map[int]struct{}, rows int) string {
+	t := s.Global.Palette()
+	hand := Hand{Pack: pack, Cards: s.Base.Hand, Cursor: s.Selected, Staged: staged}
+	return RenderHeroBand(t, s.ActionErr,
+		RenderStatus(t, s.Base.CurrentPlayerName, s.Base.MyTurn, s.Base.TurnRemaining),
+		RenderHand(t, hand, HandWidth(s.Global.Width), rows))
+}
+
 func RenderStatus(t *styles.Theme, currentPlayer string, isMyTurn bool, remaining time.Duration) string {
 	statusStyle := t.Dim.MarginTop(1).MarginBottom(1)
 	statusStr := "Current turn: " + currentPlayer
