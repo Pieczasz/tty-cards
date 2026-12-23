@@ -62,9 +62,9 @@ func (m *model) handleTableKey(key string) {
 		m.beginRaise()
 	case "1", "2", "3", "4":
 		m.addChip(key)
-	case "[", "h":
+	case "[", "h", "left":
 		m.stepRaise(-1)
-	case "]", "l":
+	case "]", "l", "right":
 		m.stepRaise(+1)
 	case "enter":
 		m.confirm()

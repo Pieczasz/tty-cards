@@ -266,7 +266,7 @@ func (m *model) callOption() styles.Hint {
 var (
 	allInHints = []styles.Hint{{Key: "y", Label: "yes"}, {Label: "any other key cancels"}}
 	raiseHints = []styles.Hint{
-		{Key: "[/]", Label: "adjust"}, {Key: components.KeyEnter, Label: "confirm"}, {Key: components.KeyEsc, Label: "cancel"},
+		{Key: "←/→", Label: "adjust"}, {Key: components.KeyEnter, Label: "confirm"}, {Key: components.KeyEsc, Label: "cancel"},
 	}
 )
 

@@ -507,7 +507,7 @@ func TestHandleKey_DispatchesEveryAdvertisedAction(t *testing.T) {
 func TestHandleKey_RaiseNudgesAreInertUntilThePromptIsOpen(t *testing.T) {
 	t.Parallel()
 
-	for _, key := range []string{"[", "]", "h", "l", "1", "4"} {
+	for _, key := range []string{"[", "]", "h", "l", "left", "right", "1", "4"} {
 		t.Run(key, func(t *testing.T) {
 			t.Parallel()
 			m := tableOf(120, 50, 3)
@@ -518,18 +518,24 @@ func TestHandleKey_RaiseNudgesAreInertUntilThePromptIsOpen(t *testing.T) {
 		})
 	}
 
-	t.Run("with the prompt open they move the amount", func(t *testing.T) {
-		t.Parallel()
-		m := tableOf(120, 50, 3)
-		_, _ = m.Update(tuitest.Key("r"))
-		opened := m.raiseAmount
+	for _, keys := range []struct{ less, more string }{{"left", "right"}, {"[", "]"}, {"h", "l"}} {
+		t.Run("with the prompt open "+keys.more+" raises and "+keys.less+" lowers the amount", func(t *testing.T) {
+			t.Parallel()
+			m := tableOf(120, 50, 3)
+			_, _ = m.Update(tuitest.Key("r"))
+			opened := m.raiseAmount
+			assert.Contains(t, tuitest.StripANSI(m.View().Content), "←/→ adjust")
 
-		_, _ = m.Update(tuitest.Key("]"))
-		assert.Greater(t, m.raiseAmount, opened)
+			_, _ = m.Update(tuitest.Key(keys.more))
+			assert.Greater(t, m.raiseAmount, opened)
 
-		_, _ = m.Update(tuitest.Key("1"))
-		assert.Greater(t, m.raiseAmount, opened)
-	})
+			_, _ = m.Update(tuitest.Key(keys.less))
+			assert.Equal(t, opened, m.raiseAmount)
+
+			_, _ = m.Update(tuitest.Key("1"))
+			assert.Greater(t, m.raiseAmount, opened)
+		})
+	}
 }
 
 func TestConfirm_LeavesOnlyAFinishedMatch(t *testing.T) {
