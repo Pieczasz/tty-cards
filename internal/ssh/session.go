@@ -59,6 +59,8 @@ func (st *sessionState) filter(m tea.Model, msg tea.Msg) tea.Msg {
 	return st.size.filter(msg)
 }
 
+func (st *sessionState) send(msg tea.Msg) { st.program.Load().Send(msg) }
+
 func sentByTerminal(msg tea.Msg) bool {
 	switch msg.(type) {
 	case nil:
