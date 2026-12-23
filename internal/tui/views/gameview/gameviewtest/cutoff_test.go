@@ -6,7 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
+	"github.com/Pieczasz/tty-cards/internal/game/gametest"
+	"github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
@@ -26,7 +29,7 @@ type refuser interface{ Refuse(err error) }
 
 var errRefusal = errors.New("you cannot play that card on this one")
 
-func crowdedTable(t *testing.T, slug string, seats int) (*game.Engine, tea.Model) {
+func crowdedTable(t *testing.T, slug string, seats int, arrange func(*game.State)) tea.Model {
 	t.Helper()
 	entry := gameEntry(t, slug)
 	players := testutil.Players(seats)
@@ -36,6 +39,7 @@ func crowdedTable(t *testing.T, slug string, seats int) (*game.Engine, tea.Model
 	engine := game.NewEngine(entry.Factory(), players)
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
+	engine.WithState(arrange)
 
 	global := router.GlobalContext{
 		Player: players[0], LobbyManager: lobby.NewManager(t.Context(), nil, game.NewRegistry()),
@@ -43,7 +47,7 @@ func crowdedTable(t *testing.T, slug string, seats int) (*game.Engine, tea.Model
 	}
 	m := entry.View(global, game.Bind(engine, players[0].ID), slug)
 	t.Cleanup(m.(router.Closer).Close)
-	return engine, m
+	return m
 }
 
 func atNarrowSizes(m tea.Model, check func(frame, size string)) {
@@ -62,8 +66,7 @@ func TestCrowdedTable_EveryOpponentAndTheirCardCountIsOnTheFrame(t *testing.T) {
 			for _, turn := range []int{0, 1, seats / 2, seats - 1} {
 				t.Run(fmt.Sprintf("%s/%d/turn=%d", slug, seats, turn), func(t *testing.T) {
 					t.Parallel()
-					engine, m := crowdedTable(t, slug, seats)
-					engine.WithState(func(s *game.State) { s.CurrentTurn = turn })
+					m := crowdedTable(t, slug, seats, func(s *game.State) { s.CurrentTurn = turn })
 					m.(refuser).Refuse(errRefusal)
 
 					atNarrowSizes(m, func(frame, size string) {
@@ -74,6 +77,39 @@ func TestCrowdedTable_EveryOpponentAndTheirCardCountIsOnTheFrame(t *testing.T) {
 					})
 				})
 			}
+		}
+	}
+}
+
+func TestCrowdedTable_ThePokerBoardAndEverySeatAreOnTheFrame(t *testing.T) {
+	t.Parallel()
+	board := []deck.Card{
+		{Rank: deck.Ten, Suit: deck.Hearts}, {Rank: deck.Ten, Suit: deck.Spades}, {Rank: deck.Ten, Suit: deck.Clubs},
+		{Rank: deck.Ten, Suit: deck.Diamonds}, {Rank: deck.Nine, Suit: deck.Hearts},
+	}
+	for seats := 2; seats <= gameEntry(t, "poker").MaxPlayers; seats++ {
+		for turn := range seats {
+			t.Run(fmt.Sprintf("%d/turn=%d", seats, turn), func(t *testing.T) {
+				t.Parallel()
+				m := crowdedTable(t, "poker", seats, func(s *game.State) {
+					s.CurrentTurn = turn
+					extra := gametest.Extra[*poker.State](t, s)
+					extra.Table = board
+					for _, held := range extra.Seats {
+						held.Bet = 5000
+					}
+				})
+
+				atNarrowSizes(m, func(frame, size string) {
+					if boardIsDrawnLarge := strings.Contains(frame, "╭"); !boardIsDrawnLarge {
+						assert.Contains(t, frame, "[10♥][10♠][10♣][10♦][ 9♥]", "%s\n%s", size, frame)
+					}
+					for seat := range seats {
+						assert.Contains(t, frame, longName(seat)[:readableName], "%s\n%s", size, frame)
+					}
+					assert.Equal(t, seats, strings.Count(frame, "bet 5000"), "%s\n%s", size, frame)
+				})
+			})
 		}
 	}
 }

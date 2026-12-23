@@ -3,6 +3,7 @@ package poker
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -291,7 +292,7 @@ func TestRenderHandOver_ABustedSeatIsOutNotFolded(t *testing.T) {
 
 	m := tableOf(120, 50, 3)
 	m.seats[2].Chips, m.seats[2].Folded = 0, true
-	assert.Contains(t, tuitest.StripANSI(m.renderSeatStack(m.seats[2])), "out")
+	assert.Contains(t, tuitest.StripANSI(m.renderSeatStack(m.seats[2], m.Global.Width)), "out")
 
 	m.handComplete = true
 	out := tuitest.StripANSI(m.View().Content)
@@ -670,6 +671,29 @@ func TestRenderTable_NoCardIsCutOffBetweenTheSideSeats(t *testing.T) {
 				out := m.View().Content
 				assert.Equal(t, -1, tuitest.ClippedBoxRow(out), "%d seats at %dx%d:\n%s",
 					seats, width, height, tuitest.StripANSI(out))
+			}
+		}
+	}
+}
+
+func TestRenderSeat_ACompactSeatStaysInsideTheWidthItIsGiven(t *testing.T) {
+	t.Parallel()
+	m := tableOf(styles.MinWidth, styles.MinHeight, 4)
+	narrowestSide := gameview.SideRoom(styles.MinWidth, styles.Width(m.renderBoard(true)))
+
+	for name, s := range map[string]seat{
+		"on turn": {Name: "sixteen_chars_aa", Chips: 4000, Bet: 5000, IsTurn: true, IsSB: true, HandSize: 2},
+		"all in":  {Name: "sixteen_chars_aa", Bet: 9000, AllIn: true, IsDealer: true, IsBB: true, HandSize: 2},
+	} {
+		for _, side := range []gameview.Orientation{gameview.OrientationLeft, gameview.OrientationRight} {
+			for width := narrowestSide; width <= 40; width++ {
+				out := tuitest.StripANSI(m.renderSeat(s, seatLook{compact: true, width: width}, side))
+
+				assert.LessOrEqual(t, styles.Width(out), width, "%s:\n%s", name, out)
+				assert.Contains(t, out, "sixt")
+				assert.Contains(t, out, strconv.FormatUint(uint64(s.Bet), 10))
+				assert.Equal(t, s.AllIn, strings.Contains(out, "ALL-IN"))
+				assert.Equal(t, s.IsTurn, strings.Contains(out, "0:15"), "the clock is lost:\n%s", out)
 			}
 		}
 	}
