@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/observability"
+	"github.com/Pieczasz/tty-cards/internal/ratelimit"
 
 	"charm.land/ssh"
 	gossh "golang.org/x/crypto/ssh"
@@ -61,16 +62,17 @@ func closeSessionless(timeout time.Duration) ssh.ConnCallback {
 func limitSessionChannels(next ssh.ChannelHandler) ssh.ChannelHandler {
 	return func(srv *ssh.Server, conn *gossh.ServerConn, newChan gossh.NewChannel, ctx ssh.Context) {
 		cs, _ := ctx.Value(ctxKeyConnSessions).(*connSessions)
+	warned := ratelimit.New(1, refusalWarnEvery)
 		if cs.opened.Add(1) > maxChannelsPerConnection {
 			// Closed without a refusal: writing one would wait on a client that has stopped reading.
 			_ = conn.Close()
-			noteRefusal(ctx, conn, "rejected_channel_total", "too many sessions opened on this connection")
+			noteRefusal(ctx, warned, "rejected_channel_total", "too many sessions opened on this connection")
 			return
 		}
 		if cs.open.Add(1) > maxSessionsPerConnection {
 			cs.open.Add(-1)
 			const reason = "too many sessions open on this connection"
-			noteRefusal(ctx, conn, "rejected_channel_limit", reason)
+			noteRefusal(ctx, warned, "rejected_channel_limit", reason)
 			_ = newChan.Reject(gossh.ResourceShortage, reason)
 			return
 		}
@@ -79,9 +81,10 @@ func limitSessionChannels(next ssh.ChannelHandler) ssh.ChannelHandler {
 	}
 }
 
-func noteRefusal(ctx ssh.Context, conn *gossh.ServerConn, outcome, reason string) {
+func noteRefusal(ctx ssh.Context, warned *ratelimit.SlidingWindow, outcome, reason string) {
 	observability.SSHSession(ctx, outcome)
-	slog.WarnContext(ctx, reason, "remote_addr", conn.RemoteAddr().String())
+	host, _ := clientHost(ctx.RemoteAddr())
+	slog.Log(ctx, refusalLogLevel(warned, host), reason, "remote_addr", addrString(ctx.RemoteAddr()))
 }
 
 type sessionChannel struct {
