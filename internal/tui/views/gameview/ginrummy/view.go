@@ -68,7 +68,7 @@ func (m *model) keyHints() []styles.Hint {
 }
 
 func (m *model) handLayout() (rows int, miniPiles bool) {
-	return gameview.HandLayout(m.Global.Width, m.Global.Height, len(m.Base.Hand))
+	return gameview.HandLayout(m.Global.Width, m.Global.Height, len(m.Base.Hand), len(m.Base.Opponents))
 }
 
 func (m *model) renderPiles() string {

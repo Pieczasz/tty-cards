@@ -44,14 +44,25 @@ func RenderOpponentTop(t *styles.Theme, base BaseState, width int, compact bool)
 	if len(zones.Top) == 0 {
 		return ""
 	}
-	budget := seatBudget(width, len(zones.Top)) - seatPaddingColumns
+	share := seatBudget(width, len(zones.Top)) - seatPaddingColumns
 
 	parts := make([]string, 0, len(zones.Top))
 	minimal := minimalSeats(base, compact)
 	for _, o := range zones.Top {
-		parts = append(parts, styles.PadSides(seatPaddingColumns/2, renderOpponentSeat(t, base, o, OrientationTop, budget, minimal)))
+		parts = append(parts, styles.PadSides(seatPaddingColumns/2, renderOpponentSeat(t, base, o, OrientationTop, share, minimal)))
 	}
-	return styles.Clamp(width, 0, styles.JoinHorizontal(lg.Bottom, parts...))
+	if row := styles.JoinHorizontal(lg.Bottom, parts...); styles.Width(row) <= width {
+		return row
+	}
+	return renderTopLabels(t, base, zones.Top, share)
+}
+
+func renderTopLabels(t *styles.Theme, base BaseState, seats []game.PlayerSnapshot, share int) string {
+	parts := make([]string, 0, len(seats))
+	for _, o := range seats {
+		parts = append(parts, styles.PadSides(seatPaddingColumns/2, renderStackedLabel(t, base, o, share)))
+	}
+	return styles.JoinHorizontal(lg.Bottom, parts...)
 }
 
 func RenderOpponentSides(t *styles.Theme, base BaseState, height int, compact bool) (left, right string) {
@@ -63,20 +74,25 @@ func RenderOpponentSides(t *styles.Theme, base BaseState, height int, compact bo
 
 func FitOpponentSides(t *styles.Theme, base BaseState, width, height int, compact bool) (left, right string) {
 	left, right = RenderOpponentSides(t, base, height, compact)
-	if max(styles.Width(left), styles.Width(right)) <= maxSideWidth(width) {
+	side := maxSideWidth(width)
+	if max(styles.Width(left), styles.Width(right)) <= side {
 		return left, right
 	}
 	zones := SplitZones(base.Opponents)
-	return renderStackedLabels(t, base, zones.Left), renderStackedLabels(t, base, zones.Right)
+	return renderStackedLabels(t, base, zones.Left, side), renderStackedLabels(t, base, zones.Right, side)
 }
 
-func renderStackedLabels(t *styles.Theme, base BaseState, seats []game.PlayerSnapshot) string {
+func renderStackedLabels(t *styles.Theme, base BaseState, seats []game.PlayerSnapshot, width int) string {
 	parts := make([]string, 0, len(seats))
 	for _, o := range seats {
-		name, count := seatLabel(t, o, base.CurrentPlayerID == o.ID)
-		parts = append(parts, styles.JoinVertical(lg.Center, name, count))
+		parts = append(parts, renderStackedLabel(t, base, o, width))
 	}
 	return styles.JoinVertical(lg.Center, parts...)
+}
+
+func renderStackedLabel(t *styles.Theme, base BaseState, o game.PlayerSnapshot, width int) string {
+	name, count := seatLabel(t, o, base.CurrentPlayerID == o.ID, width)
+	return styles.JoinVertical(lg.Center, name, count)
 }
 
 func minimalSeats(base BaseState, compact bool) bool {

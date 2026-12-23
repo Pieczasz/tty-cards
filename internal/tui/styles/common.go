@@ -118,6 +118,13 @@ func PadTruncate(s string, width int) string {
 	return string(runes[:width-3]) + "..."
 }
 
+func Truncate(s string, width int) string {
+	if len([]rune(s)) <= width {
+		return s
+	}
+	return PadTruncate(s, width)
+}
+
 type figureKey struct {
 	text string
 	font string

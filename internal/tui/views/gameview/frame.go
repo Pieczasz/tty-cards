@@ -108,17 +108,26 @@ const (
 	opponentRowsUnmargined = 1
 )
 
-const miniTableRows = 4
+const (
+	miniTableRows = 4
+	stackedTopRow = 1
+	refusalRow    = 1
+)
 
-func HandLayout(width, height, handSize int) (rows int, miniPiles bool) {
+func HandLayout(width, height, handSize, opponents int) (rows int, miniPiles bool) {
 	rows = HandRows(width, height)
 	if FansHand(handSize, HandWidth(width), rows) {
 		return rows, false
 	}
-	if mini := handRowsBeside(width, height, miniTableRows); FansHand(handSize, HandWidth(width), mini) {
+	if mini := handRowsBeside(width, height, max(miniTableRows, crowdRows(opponents))); FansHand(handSize, HandWidth(width), mini) {
 		return mini, true
 	}
 	return rows, false
+}
+
+func crowdRows(opponents int) int {
+	sideSeats := len(SplitZones(make([]struct{}, opponents)).Left)
+	return sideSeats*seatLabelRows + stackedTopRow + refusalRow
 }
 
 func HandRows(width, height int) int {
