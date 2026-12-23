@@ -54,7 +54,7 @@ func TestRate(t *testing.T) {
 				Seats:   []Seat{stayed(a, 1), stayed(b, 2)},
 				Current: map[uuid.UUID]Standing{a: established(1500), b: established(1500)},
 			},
-			want: []Write{{a, 1516, 16}, {b, 1484, -16}},
+			want: []Write{{UserID: a, Elo: 1516, Delta: 16}, {UserID: b, Elo: 1484, Delta: -16}},
 		},
 		{
 			name: "beating a seat with too few results pays the established one nothing",
@@ -64,7 +64,7 @@ func TestRate(t *testing.T) {
 					a: established(1500), b: {Elo: 1500, MatchesPlayed: provisionalMatches - 1},
 				},
 			},
-			want: []Write{{a, 1500, 0}, {b, 1484, -16}},
+			want: []Write{{UserID: a, Elo: 1500, Delta: 0}, {UserID: b, Elo: 1484, Delta: -16}},
 		},
 		{
 			name: "beating a young account pays the established one nothing, however many results it has",
@@ -72,7 +72,7 @@ func TestRate(t *testing.T) {
 				Seats:   []Seat{stayed(a, 1), young(stayed(b, 2))},
 				Current: map[uuid.UUID]Standing{a: established(1500), b: {Elo: 1500, MatchesPlayed: 100}},
 			},
-			want: []Write{{a, 1500, 0}, {b, 1484, -16}},
+			want: []Write{{UserID: a, Elo: 1500, Delta: 0}, {UserID: b, Elo: 1484, Delta: -16}},
 		},
 		{
 			name: "losing to a provisional seat still costs the established one",
@@ -80,7 +80,7 @@ func TestRate(t *testing.T) {
 				Seats:   []Seat{stayed(a, 1), stayed(b, 2)},
 				Current: map[uuid.UUID]Standing{a: {Elo: 1500, MatchesPlayed: 0}, b: established(1500)},
 			},
-			want: []Write{{a, 1516, 16}, {b, 1484, -16}},
+			want: []Write{{UserID: a, Elo: 1516, Delta: 16}, {UserID: b, Elo: 1484, Delta: -16}},
 		},
 		{
 			name: "two provisional seats rate like any pair",
@@ -88,7 +88,7 @@ func TestRate(t *testing.T) {
 				Seats:   []Seat{young(stayed(a, 1)), stayed(b, 2)},
 				Current: map[uuid.UUID]Standing{a: established(1500), b: {Elo: 1500}},
 			},
-			want: []Write{{a, 1516, 16}, {b, 1484, -16}},
+			want: []Write{{UserID: a, Elo: 1516, Delta: 16}, {UserID: b, Elo: 1484, Delta: -16}},
 		},
 		{
 			name: "an even draw moves nobody",
@@ -96,7 +96,7 @@ func TestRate(t *testing.T) {
 				Seats:   []Seat{stayed(a, 1), stayed(b, 1)},
 				Current: map[uuid.UUID]Standing{a: established(1500), b: established(1500)},
 			},
-			want: []Write{{a, 1500, 0}, {b, 1500, 0}},
+			want: []Write{{UserID: a, Elo: 1500, Delta: 0}, {UserID: b, Elo: 1500, Delta: 0}},
 		},
 		{
 			name: "a pair one short of its daily budget still pays",
@@ -105,7 +105,7 @@ func TestRate(t *testing.T) {
 				Current:       map[uuid.UUID]Standing{a: established(1500), b: established(1500)},
 				RatedPairings: map[Pair]int{pairOf(a, b): MaxSamePairingPerDay - 1},
 			},
-			want: []Write{{a, 1516, 16}, {b, 1484, -16}},
+			want: []Write{{UserID: a, Elo: 1516, Delta: 16}, {UserID: b, Elo: 1484, Delta: -16}},
 		},
 		{
 			name: "a pair that spent its daily budget is written and not moved",
@@ -114,7 +114,7 @@ func TestRate(t *testing.T) {
 				Current:       map[uuid.UUID]Standing{a: established(1500), b: established(1500)},
 				RatedPairings: map[Pair]int{pairOf(b, a): MaxSamePairingPerDay},
 			},
-			want:       []Write{{a, 1500, 0}, {b, 1500, 0}},
+			want:       []Write{{UserID: a, Elo: 1500, Delta: 0}, {UserID: b, Elo: 1500, Delta: 0}},
 			wantCapped: 1,
 		},
 		{
@@ -124,7 +124,7 @@ func TestRate(t *testing.T) {
 				Current:       map[uuid.UUID]Standing{a: established(1500), b: established(1800), c: established(1400)},
 				RatedPairings: map[Pair]int{pairOf(b, c): MaxSamePairingPerDay},
 			},
-			want:       []Write{{a, 1519, 19}, {b, 1786, -14}, {c, 1394, -6}},
+			want:       []Write{{UserID: a, Elo: 1519, Delta: 19}, {UserID: b, Elo: 1786, Delta: -14}, {UserID: c, Elo: 1394, Delta: -6}},
 			wantCapped: 1,
 		},
 		{
@@ -133,7 +133,7 @@ func TestRate(t *testing.T) {
 				Seats:   []Seat{stayed(a, 1), left(b, 2), left(c, 2)},
 				Current: map[uuid.UUID]Standing{a: established(1500), b: established(1800), c: established(1500)},
 			},
-			want: []Write{{a, 1522, 22}, {b, 1786, -14}, {c, 1492, -8}},
+			want: []Write{{UserID: a, Elo: 1522, Delta: 22}, {UserID: b, Elo: 1786, Delta: -14}, {UserID: c, Elo: 1492, Delta: -8}},
 		},
 		{
 			name: "an interrupted match writes only its leaver, and a seat with no row plays at the default",
@@ -142,7 +142,7 @@ func TestRate(t *testing.T) {
 				Current: map[uuid.UUID]Standing{b: established(1500), c: established(1500)},
 				Scope:   LeaversOnly,
 			},
-			want: []Write{{c, 1484, -16}},
+			want: []Write{{UserID: c, Elo: 1484, Delta: -16}},
 		},
 		{
 			name: "two tied leavers of an interrupted match are each charged",
@@ -151,7 +151,7 @@ func TestRate(t *testing.T) {
 				Current: map[uuid.UUID]Standing{a: established(1500), b: established(1600), d: established(1400)},
 				Scope:   LeaversOnly,
 			},
-			want: []Write{{b, 1590, -10}, {d, 1394, -6}},
+			want: []Write{{UserID: b, Elo: 1590, Delta: -10}, {UserID: d, Elo: 1394, Delta: -6}},
 		},
 		{
 			name: "an interrupted match with nobody left to charge is not rated",
@@ -172,6 +172,9 @@ func TestRate(t *testing.T) {
 			got, err := Rate(tt.table)
 
 			require.NoError(t, err)
+			for i := range tt.want {
+				tt.want[i].Played = tt.table.Current[tt.want[i].UserID].MatchesPlayed + 1
+			}
 			assert.Equal(t, tt.want, got.Writes)
 			assert.Equal(t, tt.wantCapped, got.CappedPairs)
 			assert.Equal(t, tt.wantCapped > 0, got.Damped())

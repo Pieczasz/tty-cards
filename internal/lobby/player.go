@@ -27,10 +27,10 @@ func NewPlayer(u *db.User) *game.Player {
 }
 
 // A copy, never a write through p: snapshots, sessions and browse rows read seated players without a lock.
-func withRatings(p *game.Player, ratings map[string]uint32) *game.Player {
+func withRatings(p *game.Player, ratings map[string]db.StoredRating) *game.Player {
 	next := p
 	for slug, rating := range ratings {
-		if next.Ratings[slug] == rating {
+		if next.Ratings[slug] == rating.Elo {
 			continue
 		}
 		if next == p {
@@ -41,12 +41,12 @@ func withRatings(p *game.Player, ratings map[string]uint32) *game.Player {
 			}
 			next = &cp
 		}
-		next.Ratings[slug] = rating
+		next.Ratings[slug] = rating.Elo
 	}
 	return next
 }
 
-func (l *Lobby) refreshRatings(written map[string]map[string]uint32) *broadcaster.Broadcaster[Event] {
+func (l *Lobby) refreshRatings(written map[string]map[string]db.StoredRating) *broadcaster.Broadcaster[Event] {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	changed := false

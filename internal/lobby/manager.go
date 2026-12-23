@@ -34,7 +34,7 @@ type Manager struct {
 	mu           sync.RWMutex
 	lobbies      map[string]*Lobby
 	playerLobby  map[string]*Lobby
-	freshRatings map[string]map[string]uint32
+	freshRatings map[string]map[string]db.StoredRating
 	games        *game.Registry
 	browse       browseCache
 	matchRepo    db.MatchRepository
@@ -53,7 +53,7 @@ func NewManager(ctx context.Context, matchRepo db.MatchRepository, games *game.R
 	return &Manager{
 		lobbies:      make(map[string]*Lobby),
 		playerLobby:  make(map[string]*Lobby),
-		freshRatings: make(map[string]map[string]uint32),
+		freshRatings: make(map[string]map[string]db.StoredRating),
 		games:        games,
 		grace:        newGraceTimers(),
 		matchRepo:    matchRepo,
