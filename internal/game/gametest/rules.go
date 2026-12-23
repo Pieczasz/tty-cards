@@ -4,6 +4,7 @@ package gametest
 import (
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -21,7 +22,6 @@ type Game struct {
 const (
 	clockOnlySteps = 5000
 	soakSteps      = 200
-	maxSoakSeats   = 6
 	leaveOdds      = 20
 	leaveEndsOdds  = 200
 )
@@ -77,9 +77,11 @@ func SoakAmongRandomMoves(t *testing.T, g Game) {
 	rapid.Check(t, func(rt *rapid.T) {
 		engine := g.table(rt, g.drawSeats(rt))
 		defer engine.Close()
+		// rapid's own ranges favour small numbers, and would end most tables within a few moves.
+		luck := rand.New(rand.NewPCG(rapid.Uint64().Draw(rt, "leave seed"), 0)) //nolint:gosec // it has to replay, not to be secret
 
 		for step := 0; step < soakSteps && !engine.IsFinished(); step++ {
-			if leaver, ok := g.drawLeaver(rt, engine, step); ok {
+			if leaver, ok := g.drawLeaver(luck, engine); ok {
 				engine.RemovePlayer(leaver)
 				continue
 			}
@@ -105,19 +107,19 @@ func (g Game) table(t TB, n int) *game.Engine {
 }
 
 func (g Game) drawSeats(t *rapid.T) int {
-	return rapid.IntRange(g.MinPlayers, min(g.MaxPlayers, maxSoakSeats)).Draw(t, "players")
+	return rapid.IntRange(g.MinPlayers, g.MaxPlayers).Draw(t, "players")
 }
 
-func (g Game) drawLeaver(t *rapid.T, engine *game.Engine, step int) (string, bool) {
+func (g Game) drawLeaver(luck *rand.Rand, engine *game.Engine) (string, bool) {
 	seats := engine.Snapshot().Players
 	odds := leaveOdds
 	if len(seats) <= g.MinPlayers {
 		odds = leaveEndsOdds
 	}
-	if rapid.IntRange(1, odds).Draw(t, fmt.Sprintf("leave%d", step)) != 1 {
+	if luck.IntN(odds) != 0 {
 		return "", false
 	}
-	return rapid.SampledFrom(seats).Draw(t, fmt.Sprintf("who%d", step)).ID, true
+	return seats[luck.IntN(len(seats))].ID, true
 }
 
 func (g Game) legalMoves(t *rapid.T, s *game.State, step int) []game.Action {
