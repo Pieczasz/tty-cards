@@ -49,21 +49,19 @@ func catalogGames(t *testing.T) []gametest.Game {
 	return out
 }
 
+//nolint:paralleltest // seeds the process-wide crypto/rand
 func TestGames_KeepTheRulesContract(t *testing.T) {
-	t.Parallel()
 	for _, g := range catalogGames(t) {
 		t.Run(g.Slug, func(t *testing.T) {
-			t.Parallel()
 			gametest.RunRules(t, g)
 		})
 	}
 }
 
+//nolint:paralleltest // seeds the process-wide crypto/rand
 func TestGames_TimeoutActionIsLegalAmongRandomMoves(t *testing.T) {
-	t.Parallel()
 	for _, g := range catalogGames(t) {
 		t.Run(g.Slug, func(t *testing.T) {
-			t.Parallel()
 			gametest.SoakAmongRandomMoves(t, g)
 		})
 	}

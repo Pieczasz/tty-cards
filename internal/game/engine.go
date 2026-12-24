@@ -3,10 +3,11 @@
 package game
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
+	"math/big"
 	"runtime/debug"
 	"slices"
 	"sync"
@@ -107,13 +108,18 @@ func (e *Engine) Start() (err error) {
 	if err := e.checkCanStartLocked(); err != nil {
 		return err
 	}
-	e.state.CurrentTurn = rand.IntN(len(e.state.Players)) //nolint:gosec // G404: not a secret
+	e.state.CurrentTurn = randomSeat(len(e.state.Players))
 	if err := e.state.Rules.OnGameStart(e.state); err != nil {
 		return fmt.Errorf("set up game: %w", err)
 	}
 	e.state.Phase = Playing
 	e.settleTurnLocked()
 	return nil
+}
+
+func randomSeat(seats int) int {
+	seat, _ := rand.Int(rand.Reader, big.NewInt(int64(seats)))
+	return int(seat.Int64())
 }
 
 func (e *Engine) checkCanStartLocked() error {

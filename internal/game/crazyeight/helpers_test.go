@@ -19,7 +19,7 @@ var suite = gametest.Shed{
 	Draw:      ActionDrawCard{},
 }
 
+//nolint:paralleltest // seeds the process-wide crypto/rand
 func TestShedContract(t *testing.T) {
-	t.Parallel()
 	gametest.RunShed(t, suite)
 }
