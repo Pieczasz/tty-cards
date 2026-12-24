@@ -3,11 +3,11 @@ package styles_test
 import (
 	"fmt"
 	"image/color"
-	"math"
 	"reflect"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 
 	lg "charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
@@ -31,10 +31,7 @@ var (
 	}
 )
 
-const (
-	wcagMinBodyContrast   = 4.5
-	wcagMinObjectContrast = 3.0
-)
+const wcagMinObjectContrast = 3.0
 
 func TestTheme_TextContrast(t *testing.T) {
 	t.Parallel()
@@ -76,8 +73,8 @@ func TestTheme_TextContrast(t *testing.T) {
 
 			for name, fg := range text {
 				for bgName, bg := range tc.backgrounds {
-					got := contrastRatio(fg, hex(bg))
-					assert.GreaterOrEqual(t, got, wcagMinBodyContrast,
+					got := tuitest.ContrastRatio(fg, hex(bg))
+					assert.GreaterOrEqual(t, got, tuitest.MinTextContrast,
 						"%s on %s (%s) is %.2f:1, below WCAG AA for text", name, bgName, bg, got)
 				}
 			}
@@ -111,7 +108,7 @@ func TestTheme_ObjectContrast(t *testing.T) {
 
 			for name, fg := range objects {
 				for bgName, bg := range tc.backgrounds {
-					got := contrastRatio(fg, hex(bg))
+					got := tuitest.ContrastRatio(fg, hex(bg))
 					assert.GreaterOrEqual(t, got, wcagMinObjectContrast,
 						"%s on %s (%s) is %.2f:1, below WCAG AA for non-text", name, bgName, bg, got)
 				}
@@ -125,8 +122,8 @@ func TestTheme_TurnBadgeContrastsWithItsOwnBackground(t *testing.T) {
 
 	for _, isDark := range []bool{true, false} {
 		theme := styles.NewTheme(isDark)
-		got := contrastRatio(theme.TurnFg, theme.TurnBg)
-		assert.GreaterOrEqual(t, got, wcagMinBodyContrast,
+		got := tuitest.ContrastRatio(theme.TurnFg, theme.TurnBg)
+		assert.GreaterOrEqual(t, got, tuitest.MinTextContrast,
 			"turn badge (dark=%v) is %.2f:1", isDark, got)
 	}
 }
@@ -139,8 +136,8 @@ func TestTheme_UnoInkReadsOnEveryUnoColour(t *testing.T) {
 		for name, bg := range map[string]color.Color{
 			"red": theme.UnoRed, "yellow": theme.UnoYellow, "green": theme.UnoGreen, "blue": theme.UnoBlue,
 		} {
-			got := contrastRatio(theme.UnoInk, bg)
-			assert.GreaterOrEqual(t, got, wcagMinBodyContrast, "ink on a %s card (dark=%v) is %.2f:1", name, isDark, got)
+			got := tuitest.ContrastRatio(theme.UnoInk, bg)
+			assert.GreaterOrEqual(t, got, tuitest.MinTextContrast, "ink on a %s card (dark=%v) is %.2f:1", name, isDark, got)
 		}
 	}
 }
@@ -154,7 +151,8 @@ func TestNewTheme_PicksOppositeEndsOfThePalette(t *testing.T) {
 	assert.True(t, dark.Dark)
 	assert.False(t, light.Dark)
 	assert.NotEqual(t, dark.Text, light.Text, "the same token must differ between modes")
-	assert.Greater(t, relativeLuminance(dark.Text), relativeLuminance(light.Text),
+	black := hex("#000000")
+	assert.Greater(t, tuitest.ContrastRatio(dark.Text, black), tuitest.ContrastRatio(light.Text, black),
 		"body text is light on a dark terminal and dark on a light one")
 }
 
@@ -164,24 +162,6 @@ func hex(s string) color.Color {
 		panic("bad hex in test: " + s)
 	}
 	return color.RGBA{R: r, G: g, B: b, A: 0xFF}
-}
-
-func relativeLuminance(c color.Color) float64 {
-	r16, g16, b16, _ := c.RGBA()
-	channel := func(v uint32) float64 {
-		s := float64(v) / 0xFFFF
-		if s <= 0.03928 {
-			return s / 12.92
-		}
-		return math.Pow((s+0.055)/1.055, 2.4)
-	}
-	return 0.2126*channel(r16) + 0.7152*channel(g16) + 0.0722*channel(b16)
-}
-
-func contrastRatio(a, b color.Color) float64 {
-	la, lb := relativeLuminance(a), relativeLuminance(b)
-	lighter, darker := max(la, lb), min(la, lb)
-	return (lighter + 0.05) / (darker + 0.05)
 }
 
 func TestTheme_EveryTextStyleReadsOnItsBackground(t *testing.T) {
@@ -209,8 +189,8 @@ func TestTheme_EveryTextStyleReadsOnItsBackground(t *testing.T) {
 				continue
 			}
 			for bgName, bg := range styleBackgrounds(style, tc.backgrounds) {
-				got := contrastRatio(fg, hex(bg))
-				assert.GreaterOrEqual(t, got, wcagMinBodyContrast, "%s on %s is %.2f:1", name, bgName, got)
+				got := tuitest.ContrastRatio(fg, hex(bg))
+				assert.GreaterOrEqual(t, got, tuitest.MinTextContrast, "%s on %s is %.2f:1", name, bgName, got)
 			}
 		}
 	}
