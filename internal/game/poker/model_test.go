@@ -310,7 +310,7 @@ func (mm *modelMatch) dealUnevenStacks(s *game.State, extra *State) {
 		extra.Seats[p.ID] = &Seat{Chips: DefaultBigBlind + 1 + uint(mm.luck.IntN(400))}
 	}
 	extra.HandNumber = 0
-	require.NoError(mm.t, beginHandOrFinish(s, extra, extra.DealerIndex))
+	require.NoError(mm.t, beginHand(s, extra, extra.DealerIndex))
 	s.CurrentTurn, s.OverrideNextTurn = *s.OverrideNextTurn, nil
 }
 

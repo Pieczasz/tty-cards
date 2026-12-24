@@ -7,14 +7,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 )
 
-func (s *Seat) canAct() bool {
-	return !s.Folded && !s.AllIn && s.funded()
-}
-
-func (s *Seat) funded() bool {
-	return s.Chips > 0
-}
-
 func checkBettingReopened(extra *State, seat *Seat) error {
 	if seat.Acted && extra.CurrentBet-seat.LastBetLevel < extra.MinRaise {
 		return errors.New("betting is not reopened, you may only call or fold")
@@ -134,25 +126,4 @@ func reopenBettingForEveryoneBut(state *game.State, extra *State, raiserID strin
 		}
 		seat.Acted = false
 	}
-}
-
-func resolveAfterChange(state *game.State, extra *State, from int) error {
-	live := contenders(state, extra)
-	if len(live) == 1 {
-		awardUncontested(extra, live[0])
-		extra.Winners = live
-		return finishHand(state, extra)
-	}
-	if !bettingRoundComplete(state, extra) {
-		state.SetTurn(nextToAct(state, extra, from))
-		return nil
-	}
-	if err := settleAndAdvance(state, extra); err != nil {
-		return err
-	}
-	if extra.HandComplete() {
-		return finishHand(state, extra)
-	}
-	state.SetTurn(firstToActPostflop(state, extra))
-	return nil
 }

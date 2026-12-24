@@ -200,7 +200,7 @@ func TestFirstToActPostflop(t *testing.T) {
 	})
 }
 
-func TestSettleAndAdvance_RunsOutTheBoardWhenBettingCannotContinue(t *testing.T) {
+func TestDealNextStreets_RunsOutTheBoardWhenBettingCannotContinue(t *testing.T) {
 	t.Parallel()
 
 	t.Run("two who can still bet stop at the flop", func(t *testing.T) {
@@ -211,7 +211,7 @@ func TestSettleAndAdvance_RunsOutTheBoardWhenBettingCannotContinue(t *testing.T)
 			seat{id: "c", chips: 500, folded: true},
 		)
 
-		require.NoError(t, settleAndAdvance(state, extra))
+		require.NoError(t, dealNextStreets(state, extra))
 
 		assert.Equal(t, PhaseFlop, extra.Phase, "there is still betting to do")
 		assert.Len(t, extra.Table, 3)
@@ -224,7 +224,7 @@ func TestSettleAndAdvance_RunsOutTheBoardWhenBettingCannotContinue(t *testing.T)
 			seat{id: "b", chips: 0, bet: 100, acted: true},
 		)
 
-		require.NoError(t, settleAndAdvance(state, extra))
+		require.NoError(t, dealNextStreets(state, extra))
 
 		assert.Equal(t, PhaseShowdown, extra.Phase, "a lone live player just sees the board")
 		assert.Len(t, extra.Table, 5)
@@ -238,7 +238,7 @@ func TestSettleAndAdvance_RunsOutTheBoardWhenBettingCannotContinue(t *testing.T)
 		)
 		extra.Phase = PhaseRiver
 
-		require.NoError(t, settleAndAdvance(state, extra))
+		require.NoError(t, dealNextStreets(state, extra))
 
 		assert.Equal(t, PhaseShowdown, extra.Phase)
 		assert.True(t, extra.ReachedShowdown)
@@ -757,7 +757,7 @@ func TestAfterPlayerRemoved_LeavesTheCursorOnARealSeat(t *testing.T) {
 	}
 }
 
-func TestResolveAfterChange_SeatZeroCanBeNext(t *testing.T) {
+func TestContinueHand_SeatZeroCanBeNext(t *testing.T) {
 	t.Parallel()
 	state, extra := seatedRound(100,
 		seat{id: "a", chips: 900, bet: 50, acted: true},
@@ -766,7 +766,7 @@ func TestResolveAfterChange_SeatZeroCanBeNext(t *testing.T) {
 	extra.Phase = PhaseFlop
 	state.CurrentTurn = 1
 
-	require.NoError(t, resolveAfterChange(state, extra, state.CurrentTurn))
+	require.NoError(t, continueHand(state, extra, state.CurrentTurn))
 
 	require.NotNil(t, state.OverrideNextTurn)
 	assert.Equal(t, 0, *state.OverrideNextTurn, "seat 0 still owes chips, so it is on turn")

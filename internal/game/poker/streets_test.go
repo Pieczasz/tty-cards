@@ -781,7 +781,7 @@ func TestLeave_HeadsUpAllInDoesNotForfeit(t *testing.T) {
 	})
 }
 
-func TestSettleAndAdvance_RunsOutTheBoardFromAnyStreet(t *testing.T) {
+func TestDealNextStreets_RunsOutTheBoardFromAnyStreet(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -811,7 +811,7 @@ func TestSettleAndAdvance_RunsOutTheBoardFromAnyStreet(t *testing.T) {
 				extra.Table = append(extra.Table, c)
 			}
 
-			require.NoError(t, settleAndAdvance(state, extra))
+			require.NoError(t, dealNextStreets(state, extra))
 
 			assert.Equal(t, PhaseShowdown, extra.Phase)
 			assert.Len(t, extra.Table, BoardSize, "the board always finishes at five cards")
@@ -950,7 +950,7 @@ func TestSettleFailure_EndsTheMatch(t *testing.T) {
 		t.Parallel()
 		state, extra := brokenTable()
 
-		require.ErrorContains(t, resolveAfterChange(state, extra, state.CurrentTurn), "deck empty")
+		require.ErrorContains(t, continueHand(state, extra, state.CurrentTurn), "deck empty")
 		assert.False(t, extra.HandComplete(), "no showdown paid the pot, so the hand is not closed")
 	})
 
@@ -1155,7 +1155,7 @@ func placeOf(t *testing.T, state *game.State, id string) int {
 	return 0
 }
 
-func TestSettleAndAdvance_ClearsAnAllInLeaverBet(t *testing.T) {
+func TestDealNextStreets_ClearsAnAllInLeaverBet(t *testing.T) {
 	t.Parallel()
 	engine := startTable(t, 3)
 	t.Cleanup(engine.Close)

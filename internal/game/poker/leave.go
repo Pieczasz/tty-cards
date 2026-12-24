@@ -31,7 +31,7 @@ func (r *Rules) AfterPlayerRemoved(state *game.State, removedIndex int) (game.Le
 	}
 
 	seatBeforeTheCursor := game.SeatAt(state.CurrentTurn-1, seated)
-	if err := resolveAfterChange(state, extra, seatBeforeTheCursor); err != nil {
+	if err := continueHand(state, extra, seatBeforeTheCursor); err != nil {
 		return game.LeaveSettled, err
 	}
 	if extra.HandComplete() {
@@ -44,7 +44,7 @@ func payAllInLeavers(state *game.State, extra *State) error {
 	if len(contenders(state, extra)) == 0 || extra.HandComplete() {
 		return nil
 	}
-	return resolveAfterChange(state, extra, 0)
+	return continueHand(state, extra, 0)
 }
 
 func adjustSeatIndex(seat, removed, nAfter int) int {
