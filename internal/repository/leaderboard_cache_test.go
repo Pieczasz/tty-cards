@@ -73,8 +73,7 @@ func seedLeaderboard(t *testing.T, database *gorm.DB, names ...string) []*db.Use
 	require.NoError(t, database.Create(game).Error)
 	users := make([]*db.User, 0, len(names))
 	for _, name := range names {
-		u := &db.User{Username: name}
-		require.NoError(t, database.Create(u).Error)
+		u := createUser(t, database, name)
 		require.NoError(t, database.Create(&db.Ranking{UserID: u.ID, GameID: game.ID, Elo: 1600, MatchesPlayed: 9}).Error)
 		users = append(users, u)
 	}

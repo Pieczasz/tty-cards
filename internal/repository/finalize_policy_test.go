@@ -35,10 +35,7 @@ func TestFinalizeRankedMatchSkipsAnErasedSeat(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, written, erased, "a rating was reported for a seat nothing was written for")
 
-	var rows int64
-	require.NoError(t, gormDB.Unscoped().Model(&db.Ranking{}).
-		Where("user_id = ?", erased.String()).Count(&rows).Error)
-	assert.Zero(t, rows, "the finalize re-created the erased account's ranking")
+	assertNeverRanked(t, gormDB, erased, "the finalize re-created the erased account's ranking")
 
 	best, err := users.BestPlayers(ctx, "", 10)
 	require.NoError(t, err)
@@ -76,10 +73,14 @@ func TestFinalizeQueuedBehindAnErasureLeavesTheAccountUnrated(t *testing.T) {
 		require.NoError(t, <-errs)
 	}
 
+	assertNeverRanked(t, gormDB, erased, "a finalize that waited for the erasure rated the erased account again")
+}
+
+func assertNeverRanked(t *testing.T, gormDB *gorm.DB, id uuid.UUID, why string) {
+	t.Helper()
 	var rows int64
-	require.NoError(t, gormDB.Unscoped().Model(&db.Ranking{}).
-		Where("user_id = ?", erased.String()).Count(&rows).Error)
-	assert.Zero(t, rows, "a finalize that waited for the erasure rated the erased account again")
+	require.NoError(t, gormDB.Unscoped().Model(&db.Ranking{}).Where("user_id = ?", id.String()).Count(&rows).Error)
+	assert.Zero(t, rows, why)
 }
 
 func holdUserRow(t *testing.T, gormDB *gorm.DB, id uuid.UUID) (release func()) {
@@ -105,8 +106,7 @@ func TestRecordCasualMatchDoesNotWaitOnTheGameRow(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
-	u := &db.User{Username: "solo"}
-	require.NoError(t, gormDB.Create(u).Error)
+	u := createUser(t, gormDB, "solo")
 	repo := repository.NewMatchRepository(gormDB)
 	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), testutil.FinishOrder(u.ID)))
 
@@ -129,8 +129,7 @@ func TestFinalizeInterruptedMatchChargesOnlyTheLeaver(t *testing.T) {
 		seat{elo: 1600, played: 10}, seat{elo: 1500, played: 10}, seat{elo: 1500, played: 10})
 	first, second, leaver := ids[0], ids[1], ids[2]
 
-	newcomer := db.User{Username: "newcomer"}
-	require.NoError(t, gormDB.Create(&newcomer).Error)
+	newcomer := createUser(t, gormDB, "newcomer")
 	seats := []db.Seat{
 		{UserID: first, Place: 1}, {UserID: second, Place: 2}, {UserID: newcomer.ID, Place: 3}, {UserID: leaver, Place: 4, Left: true},
 	}
@@ -144,9 +143,7 @@ func TestFinalizeInterruptedMatchChargesOnlyTheLeaver(t *testing.T) {
 		assert.Equal(t, was, r.Elo, "a seated rating moved")
 		assert.Equal(t, uint64(10), r.MatchesPlayed, "a seated player was counted for an unfinished match")
 	}
-	var newcomerRows int64
-	require.NoError(t, gormDB.Model(&db.Ranking{}).Where("user_id = ?", newcomer.ID.String()).Count(&newcomerRows).Error)
-	assert.Zero(t, newcomerRows, "the seated newcomer was seeded onto the leaderboard")
+	assertNeverRanked(t, gormDB, newcomer.ID, "the seated newcomer was seeded onto the leaderboard")
 
 	quit := rankingOf(t, gormDB, leaver, gameID)
 	assert.Less(t, quit.Elo, uint32(1500), "the leaver quit for free")
