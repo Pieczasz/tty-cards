@@ -105,18 +105,23 @@ func TestSlidingWindow_EvictionKeepsTheTableBounded(t *testing.T) {
 }
 
 func BenchmarkAllow(b *testing.B) {
-	for _, keys := range []int{1, 64, 10_000} {
-		b.Run(fmt.Sprintf("keys=%d", keys), func(b *testing.B) {
-			l := ratelimit.New(1_000_000, time.Minute)
-			ids := make([]string, keys)
-			for i := range keys {
+	const limit = 120
+	for _, table := range []struct{ keys, hitsPerKey int }{{1, limit - 1}, {64, limit - 1}, {10_000, 1}} {
+		b.Run(fmt.Sprintf("keys=%d/hits=%d", table.keys, table.hitsPerKey), func(b *testing.B) {
+			l := ratelimit.New(limit, time.Hour)
+			ids := make([]string, table.keys)
+			for i := range ids {
 				ids[i] = strconv.Itoa(i)
-				l.Allow(ids[i])
+				for range table.hitsPerKey {
+					l.Allow(ids[i])
+				}
 			}
 
 			b.ReportAllocs()
 			for i := 0; b.Loop(); i++ {
-				l.Allow(ids[i%keys])
+				id := ids[i%len(ids)]
+				l.Allow(id)
+				l.Refund(id)
 			}
 		})
 	}
@@ -242,6 +247,23 @@ func TestSlidingWindow_Refund(t *testing.T) {
 	require.True(t, limiter.Allow("b"))
 	limiter.Refund("b")
 	assert.Equal(t, 1, limiter.Size(), "a key refunded to nothing is still tracked")
+}
+
+func TestSlidingWindow_RefundGivesBackTheNewestHit(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const window = time.Minute
+		limiter := ratelimit.New(2, window)
+		require.True(t, limiter.Allow("a"))
+		time.Sleep(window / 2)
+		require.True(t, limiter.Allow("a"))
+
+		limiter.Refund("a")
+
+		time.Sleep(window / 2)
+		require.True(t, limiter.Allow("a"))
+		assert.True(t, limiter.Allow("a"), "the older hit was refunded, so the refunded attempt still counts")
+	})
 }
 
 func TestAllow_ACrowdDoesNotMakeItForgetWhoIsOverTheLimit(t *testing.T) {
