@@ -156,11 +156,11 @@ func TestBeginHand_ShortBlindsDoNotMakeTheTableLookHeadsUp(t *testing.T) {
 	assert.Equal(t, 3, state.CurrentTurn, "the seat after the big blind is under the gun, not the button")
 }
 
-func TestBeginHandOrFinish_ClosesAHandTheDealAlreadyFinished(t *testing.T) {
+func TestBeginHand_ClosesAHandTheDealAlreadyFinished(t *testing.T) {
 	t.Parallel()
 	state, extra := tableWithChips(20, 20)
 
-	require.NoError(t, beginHandOrFinish(state, extra, 0))
+	require.NoError(t, beginHand(state, extra, 0))
 
 	require.True(t, extra.HandComplete(), "nobody could act, so the board ran out")
 	assert.Equal(t, PhaseShowdown, extra.Phase, "the hand was closed, not left hanging")
@@ -190,7 +190,7 @@ func TestBeginHand_ABlindThatCoversTheOtherAllInRunsTheBoardOutWithNobodyOnTurn(
 			state, extra := tableWithChips(tt.button, tt.bigBlind)
 			atStake := min(tt.button, tt.bigBlind)
 
-			require.NoError(t, beginHandOrFinish(state, extra, 0))
+			require.NoError(t, beginHand(state, extra, 0))
 
 			require.True(t, extra.HandComplete(), "neither seat has a decision to make")
 			assert.True(t, extra.ReachedShowdown, "the hand is shown down, not folded")

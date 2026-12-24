@@ -66,7 +66,7 @@ func (r *Rules) OnGameStart(state *game.State) error {
 	extra := newMatch(state.Players)
 	state.Extra = extra
 	seatTheEnginePutOnTurn := state.CurrentTurn
-	return beginHandOrFinish(state, extra, seatTheEnginePutOnTurn)
+	return beginHand(state, extra, seatTheEnginePutOnTurn)
 }
 
 func newMatch(players []*game.Player) *State {
@@ -166,12 +166,12 @@ func validateBet(state *game.State, extra *State, action game.Action) error {
 func (r *Rules) ApplyAction(state *game.State, action game.Action) error {
 	extra := game.ExtraOf[State](state)
 	if _, isNextHand := action.(ActionNextHand); isNextHand {
-		return beginHandOrFinish(state, extra, nextFundedSeat(state, extra, extra.DealerIndex))
+		return beginHand(state, extra, nextFundedSeat(state, extra, extra.DealerIndex))
 	}
 	if err := applyBet(state, extra, action); err != nil {
 		return err
 	}
-	return resolveAfterChange(state, extra, state.CurrentTurn)
+	return continueHand(state, extra, state.CurrentTurn)
 }
 
 func applyBet(state *game.State, extra *State, action game.Action) error {

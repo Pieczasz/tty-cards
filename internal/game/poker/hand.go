@@ -27,27 +27,13 @@ var (
 	errChipsBroken = errors.New("poker chip conservation broken")
 )
 
-func beginHandOrFinish(state *game.State, extra *State, dealer int) error {
-	if err := beginHand(state, extra, dealer); err != nil {
-		return err
-	}
-	if extra.HandComplete() {
-		return finishHand(state, extra)
-	}
-	return nil
-}
-
 func beginHand(state *game.State, extra *State, dealer int) error {
 	openNextHand(state, extra)
 	if err := dealHoleCards(state, extra); err != nil {
 		return err
 	}
 	bigBlind := postBlinds(state, extra, dealer)
-	if bettingRoundComplete(state, extra) {
-		return settleAndAdvance(state, extra)
-	}
-	state.SetTurn(nextToAct(state, extra, bigBlind))
-	return nil
+	return continueHand(state, extra, bigBlind)
 }
 
 func openNextHand(state *game.State, extra *State) {
@@ -130,14 +116,6 @@ func recordBustouts(state *game.State, extra *State) {
 	}
 }
 
-func fundedPlayers(state *game.State, extra *State) []*game.Player {
-	return seatedWhere(state, extra, (*Seat).funded)
-}
-
-func nextFundedSeat(state *game.State, extra *State, from int) int {
-	return nextSeatWhere(state, extra, from, (*Seat).funded)
-}
-
 func finishHand(state *game.State, extra *State) error {
 	extra.Phase = PhaseShowdown
 	if err := checkChipConservation(extra); err != nil {
@@ -160,4 +138,12 @@ func checkChipConservation(extra *State) error {
 		return fmt.Errorf("hand %d: %w: %d at the deal, %d now", extra.HandNumber, errChipsBroken, extra.handStartChips, total)
 	}
 	return nil
+}
+
+func chipsInPlay(extra *State) uint {
+	total := extra.Pool
+	for _, seat := range extra.Seats {
+		total += seat.Chips
+	}
+	return total
 }

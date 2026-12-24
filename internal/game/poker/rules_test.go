@@ -245,7 +245,7 @@ func TestRules_CheckWinCondition(t *testing.T) {
 		extra.handStartChips = chipsInPlay(extra)
 		extra.Seats["p2"].Folded = true
 		extra.Seats["p3"].Folded = true
-		require.NoError(t, resolveAfterChange(state, extra, state.CurrentTurn))
+		require.NoError(t, continueHand(state, extra, state.CurrentTurn))
 		assert.True(t, extra.HandComplete())
 		assert.True(t, (&Rules{}).CheckWinCondition(state))
 		assert.Equal(t, uint(1150), extra.Seats["p1"].Chips)
