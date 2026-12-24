@@ -3,7 +3,6 @@ package poker
 import (
 	"fmt"
 	"slices"
-	"strconv"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
@@ -100,21 +99,17 @@ func (m *model) boardsLargestFirst() []gameview.HandOverBody {
 
 var (
 	forfeitChipsHint = styles.Hint{Key: components.KeyEsc, Label: "forfeit chips and leave"}
-	keepPlaceHint    = styles.Hint{Key: components.KeyEsc, Label: "leave and keep your place"}
+	bustedHints      = []styles.Hint{
+		{Label: "out of chips, watching until the match ends"}, {Key: components.KeyEsc, Label: "leave and keep your place"},
+	}
 )
 
 func (m *model) handOverHints() []styles.Hint {
 	if m.matchComplete {
 		return gameview.LobbyHints
 	}
-	next, leave := styles.Hint{Label: "waiting for the next hand"}, forfeitChipsHint
-	switch {
-	case m.heroBusted():
-		next.Label, leave = "out of chips, watching until the match ends", keepPlaceHint
-	case m.canDeal():
-		next = styles.Hint{Key: components.KeyEnter, Label: "deal hand " + strconv.Itoa(m.handNumber+1)}
-	case m.Base.CurrentPlayerName != "":
-		next.Label = "waiting for " + m.Base.CurrentPlayerName + " to deal hand " + strconv.Itoa(m.handNumber+1)
+	if m.heroBusted() {
+		return bustedHints
 	}
-	return []styles.Hint{next, leave}
+	return m.DealHints(m.handNumber+1, forfeitChipsHint)
 }

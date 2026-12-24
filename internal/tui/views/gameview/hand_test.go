@@ -274,7 +274,7 @@ func TestInterruptedTitle_NamesWhoLeft(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "MATCH ENDED EARLY", interruptedTitle(""))
 	assert.Equal(t, "MATCH ENDED EARLY - dave left the table", interruptedTitle("dave"))
-	assert.Equal(t, "MATCH ENDED EARLY - carol, dave left the table", interruptedTitle(BaseState{Leavers: []game.PlayerSnapshot{{Name: "carol"}, {Name: "dave"}}}.LeaverNames()))
+	assert.Equal(t, "MATCH ENDED EARLY - carol and dave left the table", interruptedTitle(BaseState{Leavers: []game.PlayerSnapshot{{Name: "carol"}, {Name: "dave"}}}.LeaverNames()))
 }
 
 func TestRenderHand_TheCursorIsMarkedApartFromTheStagedCards(t *testing.T) {

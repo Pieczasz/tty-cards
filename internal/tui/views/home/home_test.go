@@ -97,7 +97,7 @@ func TestHome_View_FitsTheTerminal(t *testing.T) {
 
 func TestHome_View_ShowsTheNoticeItWasOpenedWith(t *testing.T) {
 	t.Parallel()
-	const notice = "You were removed from the table by a_sixteen_chars_."
+	const notice = "You were removed from the lobby by a_sixteen_chars_."
 	for _, size := range tuitest.FitSizes {
 		t.Run(size.Name, func(t *testing.T) {
 			t.Parallel()

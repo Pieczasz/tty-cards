@@ -336,7 +336,7 @@ func TestJoin_ViewSaysWhenNothingMatches(t *testing.T) {
 
 	rendered := tuitest.StripANSI(view.View().Content)
 
-	assert.Contains(t, rendered, "No tables match")
+	assert.Contains(t, rendered, "No lobbies match")
 }
 
 func TestJoin_TheCodePromptNoticeOffersNoFilterKeys(t *testing.T) {
@@ -346,7 +346,7 @@ func TestJoin_TheCodePromptNoticeOffersNoFilterKeys(t *testing.T) {
 	pressJoin(t, view, "c")
 	out := tuitest.StripANSI(view.View().Content)
 
-	assert.Contains(t, out, "No tables match", "the empty list still says why it is empty")
+	assert.Contains(t, out, "No lobbies match", "the empty list still says why it is empty")
 	assert.NotContains(t, out, "to widen", "the code field takes these keys as text")
 
 	pressJoin(t, view, "esc")
@@ -359,7 +359,7 @@ func TestJoin_TheWidenHintNamesOnlyTheFiltersThatAreNarrowed(t *testing.T) {
 	view := newJoinModel(t, newManager(t))
 	hint := func() string {
 		out := strings.Join(strings.Fields(tuitest.StripANSI(view.View().Content)), " ")
-		_, after, found := strings.Cut(out, "No tables match right now")
+		_, after, found := strings.Cut(out, "No lobbies match right now")
 		require.True(t, found, "no empty-list notice on screen:\n%s", out)
 		return after
 	}
@@ -397,7 +397,7 @@ func TestJoin_TheCodePromptKeepsTheNoticeInPlace(t *testing.T) {
 
 	column := func() int {
 		for line := range strings.SplitSeq(tuitest.StripANSI(view.View().Content), "\n") {
-			if c := strings.Index(line, "No tables match"); c >= 0 {
+			if c := strings.Index(line, "No lobbies match"); c >= 0 {
 				return c
 			}
 		}

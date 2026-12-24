@@ -14,9 +14,9 @@ import (
 )
 
 var (
-	keyHintsPlay = []styles.Hint{gameview.PickHint, gameview.JumpHint, {Key: components.KeyEnter, Label: "play"}, gameview.LeaveHint}
+	keyHintsPlay = []styles.Hint{gameview.SelectHint, gameview.JumpHint, {Key: components.KeyEnter, Label: "play"}, gameview.LeaveHint}
 	keyHintsPass = []styles.Hint{
-		gameview.PickHint, {Key: components.KeySpace, Label: "choose"}, {Key: components.KeyEnter, Label: "pass 3"}, gameview.LeaveHint,
+		gameview.SelectHint, {Key: components.KeySpace, Label: "pick"}, {Key: components.KeyEnter, Label: "pass 3"}, gameview.LeaveHint,
 	}
 )
 
@@ -144,7 +144,7 @@ func (m *model) renderPassDirection() string {
 	case !m.Base.MyTurn:
 		return direction
 	case len(m.passSelected) < logic.CardsToPass:
-		return direction + t.Dim.Render(fmt.Sprintf(" · %d/%d chosen", len(m.passSelected), logic.CardsToPass))
+		return direction + t.Dim.Render(fmt.Sprintf(" · %d/%d picked", len(m.passSelected), logic.CardsToPass))
 	}
 	return direction + t.Accented.Render(" · enter: pass these 3")
 }
@@ -163,7 +163,7 @@ func (m *model) renderScoreboard() string {
 		Subtitle: m.moonShotLine(),
 		Header:   scoreboardHeader(),
 		Rows:     m.scoreboardRows(),
-		Hints:    m.NextHandHints(),
+		Hints:    m.DealHints(m.handNumber+1, gameview.LeaveHint),
 	}
 	h.ApplyMatchEnd(m.Base, m.matchComplete)
 	return gameview.RenderHandOver(m.Global.Terminal, h)

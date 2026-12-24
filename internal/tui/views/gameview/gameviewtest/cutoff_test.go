@@ -134,7 +134,7 @@ func TestTable_TheMiddleIsWholeBesideNamesOfEveryLength(t *testing.T) {
 		middle  []string
 		arrange func(*testing.T, *game.State)
 	}{
-		"hearts": {[]string{"Hearts: not yet broken", "Pass: across", "0/3 chosen"}, func(t *testing.T, s *game.State) {
+		"hearts": {[]string{"Hearts: not yet broken", "Pass: across", "0/3 picked"}, func(t *testing.T, s *game.State) {
 			t.Helper()
 			gametest.Extra[*hearts.State](t, s).PassDirection = hearts.PassAcross
 		}},

@@ -11,6 +11,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
@@ -202,4 +203,23 @@ func TestRenderBands_TheKeyLineIsOneRowAtEverySupportedWidth(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestDealHints_SayWhoDealsWhichHandAndFit(t *testing.T) {
+	t.Parallel()
+
+	s := Session{Base: BaseState{CurrentPlayerName: "sixteen_chars_aa"}}
+	for _, size := range tuitest.FitSizes {
+		width := HandOverWidth(terminal(size.Width, size.Height))
+		bar := tuitest.StripANSI(styles.NewTheme(true).KeyBar(width, s.DealHints(50, LeaveHint)...))
+		assert.Contains(t, bar, "waiting for sixteen_chars_aa to deal hand 50", size.Name)
+		assert.Contains(t, bar, "esc leave", size.Name)
+		assert.LessOrEqual(t, lg.Width(bar), width, size.Name)
+	}
+
+	s.Base.MyTurn = true
+	assert.Equal(t, styles.Hint{Key: "enter", Label: "deal hand 2"}, s.DealHints(2, LeaveHint)[0])
+
+	s.Base = BaseState{}
+	assert.Equal(t, "waiting for the next hand", s.DealHints(2, LeaveHint)[0].Label)
 }

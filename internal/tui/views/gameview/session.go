@@ -187,7 +187,7 @@ func (s *Session) nextClockTick() tea.Cmd {
 
 var (
 	errNotSeated = errors.New("you are not seated at this table")
-	errFeedLost  = errors.New("live table updates unavailable, leave and rejoin")
+	errFeedLost  = errors.New("live updates stopped; close this window and log in again")
 )
 
 func (s *Session) Refuse(err error) {

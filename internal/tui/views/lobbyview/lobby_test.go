@@ -466,7 +466,7 @@ func TestFeedEnd_AKickedGuestGoesHome(t *testing.T) {
 	change, ok := cmd().(router.ChangeViewMsg)
 	require.True(t, ok)
 	assert.Equal(t, router.RouteHome, change.ViewName)
-	assert.Equal(t, "You were removed from the table by alice.", change.Payload.Notice, "a kick says who")
+	assert.Equal(t, "You were removed from the lobby by alice.", change.Payload.Notice, "a kick says who")
 	assert.Nil(t, m.lobbyChan)
 }
 
@@ -584,7 +584,7 @@ func TestHandleLobbyEvent_PlayerNoLongerInTheRosterGoesHomeOnce(t *testing.T) {
 	change, ok := cmd().(router.ChangeViewMsg)
 	require.True(t, ok)
 	assert.Equal(t, router.RouteHome, change.ViewName)
-	assert.Equal(t, "You were removed from the table by alice.", change.Payload.Notice, "a kick says who")
+	assert.Equal(t, "You were removed from the lobby by alice.", change.Payload.Notice, "a kick says who")
 	assert.Nil(t, guestModel.lobbyChan)
 
 	_, cmd = guestModel.Update(lobbyMsg{Type: lobby.EventPlayersUpdated, src: guestModel.lobbyChan})

@@ -8,6 +8,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/views"
 
 	lg "charm.land/lipgloss/v2"
 )
@@ -67,7 +68,7 @@ func forfeitReason(standings []shedStanding, width int) string {
 			leavers = append(leavers, s.name)
 		}
 	}
-	named := strings.Join(leavers, ", ") + " left the table."
+	named := views.WordList(leavers, "and") + " left the table."
 	if len(leavers) == 0 || styles.Width(named) > width {
 		return "The other players left the table."
 	}

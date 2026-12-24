@@ -332,7 +332,7 @@ func (m *joinModel) visibleWindow(rows int) (start, end int) {
 
 func (m *joinModel) renderList(rows int) string {
 	if len(m.entries) == 0 {
-		return besideMarker(m.renderNoTables())
+		return besideMarker(m.renderNoLobbies())
 	}
 
 	start, end := m.visibleWindow(rows)
@@ -347,24 +347,24 @@ func (m *joinModel) renderList(rows int) string {
 	return tbl.Render(m.global.Palette(), cells) + "\n" + besideMarker(pager)
 }
 
-const noTablesMatch = "No tables match right now."
+const noLobbiesMatch = "No lobbies match right now."
 
-func (m *joinModel) renderNoTables() string {
+func (m *joinModel) renderNoLobbies() string {
 	muted := m.global.Palette().Muted
-	withFilterHint := lg.Wrap(muted.Render(m.noTablesNotice()), m.textWidth(), "")
+	withFilterHint := lg.Wrap(muted.Render(m.noLobbiesNotice()), m.textWidth(), "")
 	if !m.writingCode {
 		return withFilterHint
 	}
 	w, h := lg.Size(withFilterHint)
-	return lg.NewStyle().Width(w).Height(h).Render(muted.Render(noTablesMatch))
+	return lg.NewStyle().Width(w).Height(h).Render(muted.Render(noLobbiesMatch))
 }
 
-func (m *joinModel) noTablesNotice() string {
+func (m *joinModel) noLobbiesNotice() string {
 	keys := m.narrowedFilterKeys()
 	if len(keys) == 0 {
-		return noTablesMatch
+		return noLobbiesMatch
 	}
-	return noTablesMatch + " Press " + views.WordList(keys, "or") + " to widen the filters."
+	return noLobbiesMatch + " Press " + views.WordList(keys, "or") + " to widen the filters."
 }
 
 func (m *joinModel) narrowedFilterKeys() []string {
