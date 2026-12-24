@@ -325,13 +325,17 @@ policy promises. On Backblaze B2 the script deletes for good by itself.
 | `BACKUP_KEEP` | `14` | archives kept, here and remotely |
 | `BACKUP_REMOTE` | unset | an rclone `remote:path`; unset means no off-host copy |
 | `RCLONE_CONFIG` | `~/.config/rclone/rclone.conf` | |
+| `BACKUP_ALLOW_PLAINTEXT` | unset | `1` uploads to a remote that is not `crypt` |
 | `DRILL_MIN_USERS` | `1` | the drill fails with fewer `users` rows |
 
 An archive on the database's disk is not a backup of it, and an archive is the
 whole user base plus the host's private key: make the remote an rclone `crypt`
 remote over the storage you use (`rclone config`: first the storage remote, then a
 `crypt` remote wrapping a path on it; keep the crypt passwords somewhere other than
-this host).
+this host). The script asks rclone for the type of the remote `BACKUP_REMOTE` names. If that
+is not `crypt` it uploads nothing and fails, so the timer's alert fires; the local archive is
+kept. An `alias` over a `crypt` remote counts as not encrypted: name the `crypt` remote itself,
+or set `BACKUP_ALLOW_PLAINTEXT=1`.
 
 ```bash
 make backup                                        # ./scripts/backup.sh

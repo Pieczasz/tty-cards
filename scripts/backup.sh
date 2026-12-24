@@ -8,6 +8,7 @@
 #   BACKUP_KEEP    how many archives to keep, here and remotely   (14)
 #   BACKUP_REMOTE  an rclone remote:path; unset means no off-host copy
 #   RCLONE_CONFIG  the rclone config file   (~/.config/rclone/rclone.conf)
+#   BACKUP_ALLOW_PLAINTEXT  1 uploads to a remote that is not an rclone crypt remote
 #
 # Each run writes one tty-cards-<UTC stamp>.tar holding db.dump (pg_dump custom
 # format, already compressed) and ssh-keys.tar (the contents of the backend's /data/ssh).
@@ -67,7 +68,17 @@ rclone() {
 		-v "$(cd "$(dirname "$config")" && pwd):/config/rclone" \
 		rclone --config "/config/rclone/$(basename "$config")" "$@" </dev/null
 }
+# rclone answers for the config file and for remotes set in its environment alike.
+is_crypt() {
+	case $1 in :crypt[,:]*) return 0 ;; esac
+	local crypts
+	crypts=$(rclone listremotes --exact --type crypt) || die "rclone cannot list its remotes; $dir/$name was not copied"
+	grep -qxF "${1%%[,:]*}:" <<<"$crypts"
+}
 remote=${BACKUP_REMOTE%/}
+if [ "${BACKUP_ALLOW_PLAINTEXT:-}" != 1 ] && ! is_crypt "$remote"; then
+	die "$remote is not an rclone crypt remote, and the archive holds the ssh host key; $dir/$name was not copied (BACKUP_ALLOW_PLAINTEXT=1 copies it anyway)"
+fi
 rclone copyto "/backups/$name" "$remote/$name"
 echo "copied to $remote/$name"
 # Backblaze B2 only hides a deleted file unless told otherwise; other remotes ignore the flag.
