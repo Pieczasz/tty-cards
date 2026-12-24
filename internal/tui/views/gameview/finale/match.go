@@ -10,6 +10,7 @@ import (
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/views"
 )
 
 type Player struct {
@@ -156,11 +157,7 @@ func listNames(ss []standing) string {
 			names[i] = "you"
 		}
 	}
-	if len(names) == 1 {
-		return names[0]
-	}
-	last := len(names) - 1
-	return strings.Join(names[:last], ", ") + " and " + names[last]
+	return views.WordList(names, "and")
 }
 
 func (o outcome) result(s standing) string {
