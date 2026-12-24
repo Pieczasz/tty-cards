@@ -2,6 +2,8 @@ package gameview
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -400,8 +402,6 @@ func TestSession_HandleLeaveKey(t *testing.T) {
 		assert.Nil(t, manager.FindLobbyByPlayer(alice), "y is the forfeit")
 	})
 
-	t.Run("anything else disarms and is swallowed", func(t *testing.T) {
-		t.Parallel()
 	t.Run("a capital Y is a yes", func(t *testing.T) {
 		t.Parallel()
 		manager, alice, s := seatedSession(t)
@@ -412,6 +412,8 @@ func TestSession_HandleLeaveKey(t *testing.T) {
 		assert.Nil(t, manager.FindLobbyByPlayer(alice))
 	})
 
+	t.Run("anything else disarms and is swallowed", func(t *testing.T) {
+		t.Parallel()
 		manager, alice, s := seatedSession(t)
 
 		s.HandleLeaveKey("esc")
@@ -582,4 +584,31 @@ func seatIDs(b BaseState) []string {
 		ids[i] = seat.ID
 	}
 	return ids
+}
+
+func TestSession_AScoreboardHoldsEnterBackOncePerHand(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var s Session
+		passes := func(key string) bool {
+			reached := false
+			s.Dispatch(tuitest.Key(key), func() {}, func(string) tea.Cmd {
+				reached = true
+				return nil
+			})
+			return reached
+		}
+		require.True(t, passes("enter"))
+
+		s.NoteResult(1)
+		assert.False(t, passes("enter"))
+		assert.True(t, passes("esc"), "between hands esc only asks")
+
+		time.Sleep(finale.CarryOverGuard)
+		s.NoteResult(1)
+		assert.True(t, passes("enter"), "the same scoreboard synced again starts nothing")
+
+		s.NoteResult(2)
+		assert.False(t, passes("enter"), "blinds that put everyone all in go from one scoreboard to the next")
+	})
 }

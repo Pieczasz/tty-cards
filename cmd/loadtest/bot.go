@@ -52,6 +52,9 @@ const (
 	settleTimeout = 5 * time.Second
 	joinTimeout   = 15 * time.Second
 	lobbyPatience = 60 * time.Second
+
+	// The server drops enter and esc for 400ms after a picker or a result comes up.
+	unreadScreenPause = 450 * time.Millisecond
 )
 
 var errParked = errors.New("bot parked")
@@ -247,7 +250,7 @@ func (b *bot) leaveGameOver() error {
 	if firstVisit && b.host {
 		b.stats.recordGame()
 	}
-	if !b.sleep(b.pace.think()) {
+	if !b.sleep(max(b.pace.think(), unreadScreenPause)) {
 		return errParked
 	}
 	b.leftGameOverAt = time.Now()
@@ -282,7 +285,7 @@ func (b *bot) forgetLobbyAndGameOver() {
 }
 
 func (b *bot) confirmFirstSuit(t crazyTable) error {
-	if !b.sleep(b.pace.key()) {
+	if !b.sleep(max(b.pace.key(), unreadScreenPause)) {
 		return errParked
 	}
 	b.pending = &pendingMove{at: time.Now(), hand: len(t.hand)}

@@ -62,9 +62,11 @@ func (t *ShedTable) handleKey(key string, moves ShedMoves) tea.Cmd {
 }
 
 func (t *ShedTable) step(dx, dy int) {
-	if !t.Picker.Step(dx, dy) {
-		t.moveCursor(dx)
+	if t.Picker.Step(dx, dy) {
+		t.releaseEnter()
+		return
 	}
+	t.moveCursor(dx)
 }
 
 func (t *ShedTable) play(moves ShedMoves) {
@@ -82,6 +84,7 @@ func (t *ShedTable) play(moves ShedMoves) {
 
 	if moves.Wild(card) {
 		t.Picker.Show()
+		t.holdEnter()
 		return
 	}
 	t.SubmitOnTurn(moves.Play(card, deck.NoSuit))

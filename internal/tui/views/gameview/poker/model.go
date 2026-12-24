@@ -85,6 +85,9 @@ func (m *model) syncState() {
 	sameDecision := m.Base.MyTurn && t.handNumber == m.handNumber && t.street == m.street && t.handComplete == m.handComplete
 	m.tableState = t
 	m.PlayedOut = m.heroPlayedOut()
+	if m.handComplete {
+		m.NoteResult(m.handNumber)
+	}
 
 	if !sameDecision {
 		m.raising = false

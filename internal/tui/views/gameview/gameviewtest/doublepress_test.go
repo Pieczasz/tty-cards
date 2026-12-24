@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -98,22 +99,25 @@ func TestDoublePress_OnTheLastHeartsPassIsNotAnError(t *testing.T) {
 
 func TestDoublePress_OnAWildDrawFourDoesNotOpenThePickerOnTheNextCard(t *testing.T) {
 	t.Parallel()
-	tb := startTable(t, gameEntry(t, "uno"))
-	wild, five := deck.Card{Rank: uno.WildDrawFour, Suit: uno.ColorWild}, deck.Card{Rank: deck.Five, Suit: uno.ColorBlue}
-	tb.engine.WithState(func(state *game.State) {
-		state.CurrentTurn = 0
-		state.Discard.Add(deck.Card{Rank: deck.Nine, Suit: uno.ColorGreen})
-		gametest.Extra[*uno.State](t, state).CurrentColor = uno.ColorGreen
-		state.Players[0].Cards = []deck.Card{wild, five, five}
+	synctest.Test(t, func(t *testing.T) {
+		tb := startTable(t, gameEntry(t, "uno"))
+		wild, five := deck.Card{Rank: uno.WildDrawFour, Suit: uno.ColorWild}, deck.Card{Rank: deck.Five, Suit: uno.ColorBlue}
+		tb.engine.WithState(func(state *game.State) {
+			state.CurrentTurn = 0
+			state.Discard.Add(deck.Card{Rank: deck.Nine, Suit: uno.ColorGreen})
+			gametest.Extra[*uno.State](t, state).CurrentColor = uno.ColorGreen
+			state.Players[0].Cards = []deck.Card{wild, five, five}
+		})
+		m := tb.open(t)
+		_, _ = m.Update(tuitest.Key("enter"))
+		require.Contains(t, m.Screen(), "enter pick")
+
+		time.Sleep(theGuardIsOver)
+		pressEnterTwice(m)
+
+		require.Contains(t, m.Screen(), "YOUR TURN", "heads up the turn comes straight back")
+		assert.NotContains(t, m.Screen(), "enter pick")
 	})
-	m := tb.open(t)
-	_, _ = m.Update(tuitest.Key("enter"))
-	require.Contains(t, m.Screen(), "enter pick")
-
-	pressEnterTwice(m)
-
-	require.Contains(t, m.Screen(), "YOUR TURN", "heads up the turn comes straight back")
-	assert.NotContains(t, m.Screen(), "enter pick")
 }
 
 func (tb table) openOnTurn(t *testing.T) *gameviewtest.Seat {
