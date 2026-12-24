@@ -1,5 +1,3 @@
--- Fresh schema: one migration, no upgrade path. Recreate the volume to apply.
-
 CREATE TABLE users (
     -- uuidv7() is Postgres 18; time-ordered, not gen_random_uuid().
     id UUID PRIMARY KEY DEFAULT uuidv7(),
