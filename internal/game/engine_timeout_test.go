@@ -2,7 +2,6 @@ package game
 
 import (
 	"errors"
-	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -133,19 +132,8 @@ func TestEngine_TurnTimeout_TakesTheSeatAfterMaxMissesInARow(t *testing.T) {
 	assert.Zero(t, engine.missedTurns(firstToAct),
 		"the count is reaped with the seat, so a future re-entry starts clean")
 
-	var idleFor string
-	for {
-		select {
-		case ev := <-events:
-			if ev.Type == EventPlayerIdle {
-				idleFor = ev.PlayerID
-			}
-			continue
-		default:
-		}
-		break
-	}
-	assert.Equal(t, firstToAct, idleFor, "the idle player must be named so their session can end")
+	assert.Contains(t, drainEvents(events), Event{Type: EventPlayerIdle, PlayerID: firstToAct},
+		"the idle player must be named so their session can end")
 
 	assert.Len(t, rules.appliedActions(), (MaxMissedTurns-1)*2)
 }
@@ -279,28 +267,27 @@ func TestEngine_TurnTimeout_RefusedMoveBeforeTheExpiryStillLosesTheSeat(t *testi
 	engine := newTimeoutEngine(t, rules, "a", "b")
 
 	victim := engine.CurrentPlayerID()
-	engine.mu.Lock()
-	engine.clock.missed[victim] = MaxMissedTurns - 1
-	seq := engine.clock.generation
-	engine.mu.Unlock()
+	missAllButOne(engine, victim)
 
 	rules.reject = true
 	require.Error(t, engine.SubmitAction(victim, namedAction{name: "refused"}))
 	require.Equal(t, MaxMissedTurns-1, engine.missedTurns(victim),
 		"a refused move does not clear the count")
 
-	engine.onTurnTimeout(seq)
+	fireTurnTimeout(t, engine)
 
-	engine.WithState(func(state *State) {
-		seated := false
-		for _, p := range state.Players {
-			if p.ID == victim {
-				seated = true
-				break
-			}
-		}
-		assert.False(t, seated, "garbage input is not playing: the seat is taken")
-	})
+	assertNotSeated(t, engine, victim, "garbage input is not playing: the seat is taken")
+}
+
+func missAllButOne(e *Engine, playerID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.clock.missed[playerID] = MaxMissedTurns - 1
+}
+
+func assertNotSeated(t *testing.T, e *Engine, playerID, why string) {
+	t.Helper()
+	e.WithState(func(state *State) { assert.Negative(t, state.SeatIndex(playerID), why) })
 }
 
 func TestEngine_TurnTimeout_EventShipsWithTheMiss(t *testing.T) {
@@ -311,20 +298,12 @@ func TestEngine_TurnTimeout_EventShipsWithTheMiss(t *testing.T) {
 	events, err := engine.Subscribe()
 	require.NoError(t, err)
 
-	engine.mu.Lock()
-	seq := engine.clock.generation
-	engine.mu.Unlock()
-
 	expired := engine.CurrentPlayerID()
-	engine.onTurnTimeout(seq)
+	fireTurnTimeout(t, engine)
 
-	select {
-	case ev := <-events:
-		assert.Equal(t, EventTurnTimedOut, ev.Type)
-		assert.Equal(t, expired, ev.PlayerID)
-	default:
-		t.Fatal("the expiry was charged without being announced")
-	}
+	published := drainEvents(events)
+	require.NotEmpty(t, published, "the expiry was charged without being announced")
+	assert.Equal(t, Event{Type: EventTurnTimedOut, PlayerID: expired}, published[0])
 }
 
 func TestEngine_TurnTimeout_TakingTheSeatSkipsTheTimedOutEvent(t *testing.T) {
@@ -334,32 +313,16 @@ func TestEngine_TurnTimeout_TakingTheSeatSkipsTheTimedOutEvent(t *testing.T) {
 	engine := newTimeoutEngine(t, rules, "a", "b")
 
 	victim := engine.CurrentPlayerID()
-	engine.mu.Lock()
-	engine.clock.missed[victim] = MaxMissedTurns - 1
-	seq := engine.clock.generation
-	engine.mu.Unlock()
-
+	missAllButOne(engine, victim)
 	events, err := engine.Subscribe()
 	require.NoError(t, err)
 
-	engine.onTurnTimeout(seq)
+	fireTurnTimeout(t, engine)
 
-	var types []EventType
-	for {
-		select {
-		case ev := <-events:
-			types = append(types, ev.Type)
-			continue
-		default:
-		}
-		break
-	}
+	types := eventTypes(drainEvents(events))
 	assert.NotContains(t, types, EventTurnTimedOut)
 	assert.Contains(t, types, EventPlayerIdle)
-	engine.WithState(func(state *State) {
-		assert.False(t, slices.ContainsFunc(state.Players, func(p *Player) bool { return p.ID == victim }),
-			"the seat was taken")
-	})
+	assertNotSeated(t, engine, victim, "the seat was taken")
 }
 
 type stretchedRules struct {
@@ -427,27 +390,12 @@ func TestEngine_TurnTimeout_RulesPanicEndsOnlyThisTable(t *testing.T) {
 
 	events, err := engine.Subscribe()
 	require.NoError(t, err)
-	engine.mu.Lock()
-	seq := engine.clock.generation
-	engine.mu.Unlock()
 
-	require.NotPanics(t, func() { engine.onTurnTimeout(seq) }, "the timer goroutine must recover")
+	require.NotPanics(t, func() { fireTurnTimeout(t, engine) }, "the timer goroutine must recover")
 
 	assert.True(t, engine.IsFinished(), "the table with the buggy rules is over")
-	var ended *Event
-	for {
-		select {
-		case ev := <-events:
-			if ev.Type == EventGameEnded {
-				ended = &ev
-			}
-			continue
-		default:
-		}
-		break
-	}
-	require.NotNil(t, ended, "the end is announced so the lobby can finalize")
-	assert.Equal(t, EndReasonRulesError, ended.Reason, "a panic is a rules error: the match is not rated")
+	assert.Equal(t, EndReasonRulesError, endedEvent(t, drainEvents(events)).Reason,
+		"a panic is a rules error: the match is not rated")
 }
 
 func TestEngine_TurnTimeout_OnIdleRemovedNamesEachTakenSeat(t *testing.T) {

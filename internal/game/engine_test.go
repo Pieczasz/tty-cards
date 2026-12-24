@@ -520,21 +520,9 @@ func TestEngine_GameEndedNamesTheWinner(t *testing.T) {
 
 	require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), action))
 
-	var ended []Event
-	for {
-		select {
-		case ev := <-events:
-			if ev.Type == EventGameEnded {
-				ended = append(ended, ev)
-			}
-			continue
-		default:
-		}
-		break
-	}
-	require.Len(t, ended, 1)
-	assert.Equal(t, "p2", ended[0].PlayerID, "the winner has to be named on the wire")
-	assert.Equal(t, EndReasonWin, ended[0].Reason, "and a real win has to be rateable")
+	ended := endedEvent(t, drainEvents(events))
+	assert.Equal(t, "p2", ended.PlayerID, "the winner has to be named on the wire")
+	assert.Equal(t, EndReasonWin, ended.Reason, "and a real win has to be rateable")
 }
 
 func TestEngine_SubscriberHeadroomAbovePlayerCount(t *testing.T) {
@@ -753,15 +741,9 @@ func TestEngine_GameEndedCarriesItsReason(t *testing.T) {
 				engine.RemovePlayer(id)
 			}
 
-			var ended []Event
-			for _, ev := range drainEvents(ch) {
-				if ev.Type == EventGameEnded {
-					ended = append(ended, ev)
-				}
-			}
-			require.Len(t, ended, 1, "a game ends exactly once")
-			assert.Equal(t, tt.want, ended[0].Reason)
-			assert.Equal(t, tt.wantWin, ended[0].PlayerID)
+			ended := endedEvent(t, drainEvents(ch))
+			assert.Equal(t, tt.want, ended.Reason)
+			assert.Equal(t, tt.wantWin, ended.PlayerID)
 		})
 	}
 }
