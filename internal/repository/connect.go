@@ -18,8 +18,12 @@ type Pool struct {
 }
 
 func Connect(dsn string, pool Pool) (*gorm.DB, error) {
-	// Open logs the failure it also returns, and the caller logs that.
-	conn, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
+	conn, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
+		// Open logs the failure it also returns, and the caller logs that.
+		Logger: logger.Discard,
+		// A prepared SELECT * fails once on every open connection after a migration adds a column.
+		QueryFields: true,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("connect to the database: %w", err)
 	}
