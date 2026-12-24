@@ -102,8 +102,8 @@ func (m *joinModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.refreshOnOwnTick(tick)
 		return m, cmd
 	}
-	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
-		return m, cmd
+	if m.global.Apply(msg) {
+		return m, nil
 	}
 
 	key, isKey := msg.(tea.KeyPressMsg)
