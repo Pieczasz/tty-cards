@@ -547,10 +547,10 @@ What players see:
 **A failed migration.** `deploy.sh` stops there, and the old backend keeps running
 against the schema as the failed migration left it. Do not run `docker compose up -d`
 until it is fixed: compose removes the old backend before it runs `migrate`, so the game
-would go down and stay down. The error is in the deploy's own output. A
-Postgres migration file runs as one transaction only if it says so, so a failure
-can leave part of it applied and `schema_migrations` marked dirty at that version.
-Either undo the partial change by hand and force the previous version:
+would go down and stay down. The error is in the deploy's own output. `migrate` sends a
+file to Postgres in one piece, so a failure undoes the whole file (unless it holds a
+`COMMIT` of its own) and leaves only `schema_migrations` marked dirty at that version.
+Either force the previous version, which clears the mark:
 
 ```sh
 docker compose run --rm migrate -path=/migrations \
