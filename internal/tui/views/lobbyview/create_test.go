@@ -57,13 +57,11 @@ func TestCreate_SwitchingGameClampsMaxPlayers(t *testing.T) {
 	require.NotEqual(t, -1, crazyIdx, "Crazy Eights must be offered")
 
 	m.gameIndex = pokerIdx
-	m.maxPlayers = 9
-	m.clampMaxPlayers()
-	assert.Equal(t, 9, m.maxPlayers, "poker allows nine seats")
+	m.seatsAsked = 9
+	assert.Equal(t, 9, m.maxPlayers(), "poker allows nine seats")
 
 	m.gameIndex = crazyIdx
-	m.clampMaxPlayers()
-	assert.Equal(t, 6, m.maxPlayers, "crazy eights caps at six, so the setting must come down")
+	assert.Equal(t, 6, m.maxPlayers(), "crazy eights caps at six, so the setting must come down")
 }
 
 func TestNewCreate_OpensAtASeatCountTheFirstGameAccepts(t *testing.T) {
@@ -104,7 +102,7 @@ func TestCreate_AGameWithOneSeatCountKeepsIt(t *testing.T) {
 
 	for _, delta := range []int{-1, 1} {
 		m.adjustSetting(delta)
-		assert.Equal(t, 4, m.maxPlayers, "hearts seats exactly four")
+		assert.Equal(t, 4, m.maxPlayers(), "hearts seats exactly four")
 	}
 }
 
@@ -112,18 +110,16 @@ func TestCreate_ClampRaisesBelowMinimum(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
 
-	m.maxPlayers = 1
-	m.clampMaxPlayers()
-	assert.GreaterOrEqual(t, m.maxPlayers, 2, "no game starts with fewer than two seats")
+	m.seatsAsked = 1
+	assert.GreaterOrEqual(t, m.maxPlayers(), 2, "no game starts with fewer than two seats")
 }
 
 func TestCreate_ClampLeavesValidValueAlone(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
 
-	m.maxPlayers = 4
-	m.clampMaxPlayers()
-	assert.Equal(t, 4, m.maxPlayers)
+	m.seatsAsked = 4
+	assert.Equal(t, 4, m.maxPlayers())
 }
 
 func TestCreate_OffersOnlyWhatTheSessionHas(t *testing.T) {
@@ -229,7 +225,7 @@ func TestCreate_AdjustSettingPerRow(t *testing.T) {
 			check: func(t *testing.T, m *createModel) {
 				t.Helper()
 				_, maxP := m.playerBounds()
-				assert.Equal(t, maxP, m.maxPlayers)
+				assert.Equal(t, maxP, m.maxPlayers())
 			},
 		},
 		{
@@ -237,7 +233,7 @@ func TestCreate_AdjustSettingPerRow(t *testing.T) {
 			keys: []string{"h", "h", "h", "l"},
 			check: func(t *testing.T, m *createModel) {
 				t.Helper()
-				assert.Equal(t, 2, m.maxPlayers)
+				assert.Equal(t, 2, m.maxPlayers())
 			},
 		},
 		{
@@ -266,7 +262,7 @@ func TestCreate_AdjustSettingPerRow(t *testing.T) {
 			check: func(t *testing.T, m *createModel) {
 				t.Helper()
 				assert.Zero(t, m.gameIndex)
-				assert.Equal(t, 4, m.maxPlayers)
+				assert.Equal(t, 4, m.maxPlayers())
 				assert.True(t, m.isPrivate)
 				assert.False(t, m.isRanked)
 			},
@@ -305,7 +301,7 @@ func TestCreate_SubmitBuildsTheLobbyFromTheForm(t *testing.T) {
 	t.Parallel()
 	m := newCreateModel(t)
 	m.global.LobbyManager = newManager(t)
-	m.maxPlayers = 5
+	m.seatsAsked = 5
 	m.isPrivate = false
 	m.isRanked = true
 	m.cursor = createCursorSubmit
@@ -438,4 +434,31 @@ func columnOf(t *testing.T, m tea.Model, label string) int {
 	}
 	require.Failf(t, "not on the screen", "%q", label)
 	return 0
+}
+
+func TestCreate_BrowsingGamesKeepsThePlayerCountTheyChose(t *testing.T) {
+	t.Parallel()
+	m := newCreateModel(t)
+	m.gameOptions = []game.Module{
+		{Name: "Crazy Eights", Slug: "crazy_eights", MinPlayers: 2, MaxPlayers: 6},
+		{Name: "Gin Rummy", Slug: "gin_rummy", MinPlayers: 2, MaxPlayers: 2},
+		{Name: "Poker", Slug: "poker", MinPlayers: 2, MaxPlayers: 9},
+	}
+	pressAndRead := func(keys ...string) string {
+		for _, key := range keys {
+			_, _ = m.Update(tuitest.Key(key))
+		}
+		return tuitest.StripANSI(m.View().Content)
+	}
+
+	require.Contains(t, pressAndRead(), "Max Players: < 4 >")
+	assert.Contains(t, pressAndRead("right"), "Max Players: < 2 >", "gin rummy seats two")
+	assert.Contains(t, pressAndRead("right"), "Max Players: < 4 >", "poker seats the four asked for")
+
+	require.Contains(t, pressAndRead("down", "right", "right", "right", "up"), "Max Players: < 7 >")
+	assert.Contains(t, pressAndRead("right"), "Max Players: < 6 >", "crazy eights caps at six")
+	assert.Contains(t, pressAndRead("left"), "Max Players: < 7 >")
+
+	require.Contains(t, pressAndRead("right", "down", "left", "up"), "Max Players: < 5 >", "a change starts from the number shown")
+	assert.Contains(t, pressAndRead("left"), "Max Players: < 5 >", "and is the choice from then on")
 }

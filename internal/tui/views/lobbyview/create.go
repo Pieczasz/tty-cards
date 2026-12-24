@@ -31,20 +31,18 @@ type createModel struct {
 	cursor      int
 	isPrivate   bool
 	isRanked    bool
-	maxPlayers  int
+	seatsAsked  int
 	gameOptions []game.Module
 	gameIndex   int
 }
 
 func NewCreate(global router.GlobalContext) tea.Model {
-	m := &createModel{
+	return &createModel{
 		global:      global,
 		isPrivate:   true,
-		maxPlayers:  defaultMaxPlayers,
+		seatsAsked:  defaultMaxPlayers,
 		gameOptions: global.Games,
 	}
-	m.clampMaxPlayers()
-	return m
 }
 
 func (m *createModel) Init() tea.Cmd {
@@ -82,14 +80,13 @@ func (m *createModel) adjustSetting(delta int) {
 	switch m.cursor {
 	case createCursorGame:
 		m.gameIndex = components.CycleIndex(m.gameIndex, delta, len(m.gameOptions))
-		m.clampMaxPlayers()
 	case createCursorVisibility:
 		m.isPrivate = !m.isPrivate
 	case createCursorMode:
 		m.isRanked = !m.isRanked
 	case createCursorPlayers:
 		minP, maxP := m.playerBounds()
-		m.maxPlayers = cycleSeats(m.maxPlayers, delta, minP, maxP)
+		m.seatsAsked = cycleSeats(m.maxPlayers(), delta, minP, maxP)
 	case createCursorSubmit:
 	}
 }
@@ -112,7 +109,7 @@ func (m *createModel) createLobby() (tea.Model, tea.Cmd) {
 
 	l, err := m.global.LobbyManager.CreateLobby(m.global.Player,
 		lobby.WithCardGame(slug),
-		lobby.WithMaxPlayers(m.maxPlayers),
+		lobby.WithMaxPlayers(m.maxPlayers()),
 		lobby.WithPrivate(m.isPrivate),
 		lobby.WithRanked(m.isRanked),
 	)
@@ -142,9 +139,9 @@ func cycleSeats(seats, delta, fewest, most int) int {
 	return fewest + components.CycleIndex(seats-fewest, delta, most-fewest+1)
 }
 
-func (m *createModel) clampMaxPlayers() {
+func (m *createModel) maxPlayers() int {
 	minP, maxP := m.playerBounds()
-	m.maxPlayers = max(min(m.maxPlayers, maxP), minP)
+	return max(min(m.seatsAsked, maxP), minP)
 }
 
 const (
@@ -210,7 +207,7 @@ func (m *createModel) renderForm() string {
 	on := func(row int) bool { return m.cursor == row }
 	return styles.JoinVertical(lg.Left,
 		renderOption(t, on(createCursorGame), "Game", m.gameName(), m.gameNames()...),
-		renderOption(t, on(createCursorPlayers), "Max Players", strconv.Itoa(m.maxPlayers)),
+		renderOption(t, on(createCursorPlayers), "Max Players", strconv.Itoa(m.maxPlayers())),
 		renderOption(t, on(createCursorVisibility), "Visibility", visibilityLabel(m.isPrivate), visibilityLabel(!m.isPrivate)),
 		renderOption(t, on(createCursorMode), "Mode", modeLabel(m.isRanked)),
 		"",
