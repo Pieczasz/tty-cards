@@ -18,8 +18,10 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
+const unlimitedRows = 0
+
 func fanFits(maxRows int) bool {
-	return maxRows <= 0 || maxRows > components.FanRows
+	return maxRows <= unlimitedRows || maxRows > components.FanRows
 }
 
 func FansHand(handSize, maxWidth, maxRows int) bool {

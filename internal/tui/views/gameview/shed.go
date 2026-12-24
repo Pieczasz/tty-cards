@@ -97,7 +97,7 @@ func (t *ShedTable) handLayout() (rows int, miniPiles bool) {
 
 func stripRowsBesidePicker(width, height int) int {
 	if !IsCompact(width, height) {
-		return 0
+		return unlimitedRows
 	}
 	return min(HandRows(width, height), components.FanRows)
 }
