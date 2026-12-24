@@ -54,9 +54,6 @@ type joinModel struct {
 	entries []lobby.BrowseEntry
 	filter  lobby.BrowseFilter
 	games   []game.Module
-
-	lastKey  string
-	lastView string
 }
 
 func NewJoin(global router.GlobalContext) tea.Model {
@@ -381,14 +378,6 @@ func (m *joinModel) narrowedFilterKeys() []string {
 	return keys
 }
 
-func (m *joinModel) View() tea.View {
-	key := m.renderKey()
-	if key != m.lastKey || m.lastView == "" {
-		m.lastKey, m.lastView = key, m.render()
-	}
-	return tea.NewView(m.lastView)
-}
-
 var (
 	codeEntryHints = []styles.Hint{{Key: components.KeyEnter, Label: "join"}, {Key: components.KeyEsc, Label: "cancel"}}
 	enterCodeHint  = styles.Hint{Key: "c", Label: "enter code"}
@@ -396,15 +385,15 @@ var (
 	emptyListHints = []styles.Hint{enterCodeHint}
 )
 
-func (m *joinModel) render() string {
+func (m *joinModel) View() tea.View {
 	if m.writingCode {
-		return views.RenderSeatedScreen(m.global.Terminal, screenTitle, codeEntryHints, m.renderContent)
+		return tea.NewView(views.RenderSeatedScreen(m.global.Terminal, screenTitle, codeEntryHints, m.renderContent))
 	}
 	hints := browseHints
 	if len(m.entries) == 0 {
 		hints = emptyListHints
 	}
-	return views.RenderScreen(m.global.Terminal, screenTitle, hints, m.renderContent)
+	return tea.NewView(views.RenderScreen(m.global.Terminal, screenTitle, hints, m.renderContent))
 }
 
 func (m *joinModel) renderContent(contentHeight int) string {
@@ -444,15 +433,4 @@ func (m *joinModel) codePrompt() string {
 		return "Entering private lobby code:"
 	}
 	return "Have a private lobby code? Press c."
-}
-
-func (m *joinModel) renderKey() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%dx%d|%v|%d|%v|%+v|%v|%s",
-		m.global.Width, m.global.Height, m.global.Palette().Dark,
-		m.cursor, m.writingCode, m.filter, m.err, m.textInput.View())
-	for _, e := range m.entries {
-		fmt.Fprintf(&b, "|%s:%s:%d/%d:%v:%d:%d", e.Code, e.GameName, e.Players, e.MaxPlayers, e.Ranked, e.AvgElo, e.EloDelta)
-	}
-	return b.String()
 }
