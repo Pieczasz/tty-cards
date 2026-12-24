@@ -2,6 +2,7 @@ package crazyeight
 
 import (
 	"fmt"
+	"image/color"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	lg "charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func handOf(n int) []deck.Card {
@@ -175,4 +177,18 @@ func TestView_ShrinksThePilesBeforeTheHand(t *testing.T) {
 	m = viewAt(120, 50, "bob")
 	m.Base.Hand = handOf(7)
 	assert.Contains(t, tuitest.StripANSI(m.View().Content), "╭─────────╮   ╭─────────╮", "with room to spare the piles keep their art")
+}
+
+func TestRenderCurrentSuitIndicator_HasTheColorOfTheCards(t *testing.T) {
+	t.Parallel()
+	m := viewAt(80, 40, "bob")
+	theme := m.Global.Palette()
+	for suit, tone := range map[deck.Suit]color.Color{
+		deck.Hearts: theme.SuitRed, deck.Diamonds: theme.SuitRed, deck.Spades: theme.SuitDark, deck.Clubs: theme.SuitDark,
+	} {
+		m.currentSuit = suit
+		choice, ok := suitPicker.Lookup(suit)
+		require.True(t, ok)
+		assert.Contains(t, m.renderCurrentSuitIndicator(), lg.NewStyle().Bold(true).Foreground(tone).Render(choice.Label))
+	}
 }

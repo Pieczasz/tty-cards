@@ -21,5 +21,5 @@ func (m *model) renderCurrentSuitIndicator() string {
 		return ""
 	}
 	return m.Global.Palette().Muted.Render("Current Suit: ") +
-		lg.NewStyle().Bold(true).Foreground(m.Global.Palette().Text).Render(c.Label)
+		lg.NewStyle().Bold(true).Foreground(c.Tone(m.Global.Palette())).Render(c.Label)
 }

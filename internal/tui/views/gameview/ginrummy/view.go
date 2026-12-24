@@ -15,8 +15,6 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-const nameInTextWidth = 12
-
 var (
 	keyHintsDraw    = []styles.Hint{{Key: "s", Label: "draw stock"}, {Key: "t", Label: "take discard"}, gameview.LeaveHint}
 	keyHintsDiscard = []styles.Hint{
@@ -198,34 +196,44 @@ func (m *model) outcomeBanner(outcome logic.Outcome) string {
 }
 
 func (m *model) knockLine(result *logic.HandResult) string {
-	knocker, defender := m.knockerAndDefender(result)
-	knocked := fmt.Sprintf("%s knocked on %d", knocker, result.KnockerDeadwoodPoints)
-	if result.Outcome == logic.OutcomeGin {
-		knocked = knocker + " went gin"
-	}
-	return m.Global.Palette().Dim.Render(
-		fmt.Sprintf("%s · %s held %d", knocked, defender, result.DefenderDeadwoodPoints))
+	names := m.sidesOf(result)
+	return m.Global.Palette().Dim.Render(gameview.FirstFitting(gameview.HandOverWidth(m.Global.Terminal),
+		knockSentence(names, result), knockSentence(names.short(), result)))
 }
 
-func (m *model) knockerAndDefender(result *logic.HandResult) (knocker, defender string) {
+func knockSentence(names sides, result *logic.HandResult) string {
+	knocked := fmt.Sprintf("%s knocked on %d", names.knocker, result.KnockerDeadwoodPoints)
+	if result.Outcome == logic.OutcomeGin {
+		knocked = names.knocker + " went gin"
+	}
+	return fmt.Sprintf("%s · %s held %d", knocked, names.defender, result.DefenderDeadwoodPoints)
+}
+
+type sides struct{ knocker, defender string }
+
+func (m *model) sidesOf(result *logic.HandResult) sides {
 	names := m.Base.SeatNames()
-	return styles.Truncate(names[result.Knocker], nameInTextWidth), styles.Truncate(names[result.Defender], nameInTextWidth)
+	return sides{knocker: names[result.Knocker], defender: names[result.Defender]}
+}
+
+func (s sides) short() sides {
+	names := gameview.ShortNames([]string{s.knocker, s.defender})
+	return sides{knocker: names[0], defender: names[1]}
 }
 
 type handLabels struct {
 	knockerMelds, knockerDeadwood, defenderDeadwood, laidOff string
 }
 
-func (m *model) handLabels(result *logic.HandResult) handLabels {
-	knocker, defender := m.knockerAndDefender(result)
+func labelsFor(names sides, result *logic.HandResult) handLabels {
 	labels := handLabels{
-		knockerMelds:     knocker + "'s melds",
-		knockerDeadwood:  knocker + "'s deadwood",
-		defenderDeadwood: defender + "'s deadwood after layoffs",
-		laidOff:          "laid off by " + defender,
+		knockerMelds:     names.knocker + "'s melds",
+		knockerDeadwood:  names.knocker + "'s deadwood",
+		defenderDeadwood: names.defender + "'s deadwood after layoffs",
+		laidOff:          "laid off by " + names.defender,
 	}
 	if result.Outcome == logic.OutcomeGin {
-		labels.defenderDeadwood = defender + "'s deadwood"
+		labels.defenderDeadwood = names.defender + "'s deadwood"
 	}
 	return labels
 }
@@ -240,7 +248,7 @@ func (m *model) renderHandCards(art cardArt) string {
 	if !ok {
 		return ""
 	}
-	labels := m.handLabels(result)
+	labels := labelsFor(m.sidesOf(result), result)
 	rows := []string{
 		m.renderKnockerGroups(labels, result, art),
 		m.renderCardRow(labels.defenderDeadwood, result.DefenderDeadwood, false, art),
@@ -271,31 +279,34 @@ func (m *model) renderHandCardsInline() string {
 	if !ok {
 		return ""
 	}
-	labels := m.handLabels(result)
+	names := m.sidesOf(result)
+	whole, short := labelsFor(names, result), labelsFor(names.short(), result)
 	melds := make([]string, 0, len(result.KnockerMelds))
 	for _, meld := range result.KnockerMelds {
 		melds = append(melds, m.miniCards(meld, false))
 	}
-	lines := []string{m.inlineRow(labels.knockerMelds, strings.Join(melds, " "))}
+	lines := []string{m.inlineRow(strings.Join(melds, " "), whole.knockerMelds, short.knockerMelds)}
 	if len(result.KnockerDeadwood) > 0 {
-		lines = append(lines, m.inlineRow(labels.knockerDeadwood, m.miniCards(result.KnockerDeadwood, false)))
+		lines = append(lines, m.inlineRow(m.miniCards(result.KnockerDeadwood, false), whole.knockerDeadwood, short.knockerDeadwood))
 	}
-	lines = append(lines, m.inlineRow(labels.defenderDeadwood, m.miniCards(result.DefenderDeadwood, false)))
+	lines = append(lines, m.inlineRow(m.miniCards(result.DefenderDeadwood, false), whole.defenderDeadwood, short.defenderDeadwood))
 	if len(result.LaidOffCards) > 0 {
-		lines = append(lines, m.inlineRow(labels.laidOff, m.miniCards(result.LaidOffCards, false)))
+		lines = append(lines, m.inlineRow(m.miniCards(result.LaidOffCards, false), whole.laidOff, short.laidOff))
 	}
 	return styles.JoinVertical(lg.Left, lines...)
 }
 
-func (m *model) inlineRow(label, cards string) string {
+func (m *model) inlineRow(cards, whole, short string) string {
 	if cards == "" {
 		cards = "-"
 	}
-	labelled := m.Global.Palette().Muted.Render(label+": ") + cards
-	if styles.Width(labelled) <= gameview.HandOverWidth(m.Global.Terminal) {
-		return labelled
+	muted, width := m.Global.Palette().Muted, gameview.HandOverWidth(m.Global.Terminal)
+	for _, label := range []string{whole, short} {
+		if row := muted.Render(label+": ") + cards; styles.Width(row) <= width {
+			return row
+		}
 	}
-	return m.Global.Palette().Muted.Render(label+":") + "\n" + cards
+	return muted.Render(whole+":") + "\n" + cards
 }
 
 func (m *model) renderMeldGroups(label string, melds [][]deck.Card, art cardArt) string {
