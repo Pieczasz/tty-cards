@@ -135,7 +135,7 @@ func (m *model) confirm() {
 }
 
 func (m *model) beginRaise() {
-	if !m.canRaise() {
+	if m.raising || !m.canRaise() {
 		return
 	}
 	m.raising = true
