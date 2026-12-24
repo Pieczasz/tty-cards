@@ -32,11 +32,7 @@ func (m *model) View() tea.View {
 }
 
 func (m *model) seatZones() gameview.TableZones[seat] {
-	hero := slices.IndexFunc(m.seats, func(s seat) bool { return s.IsHero })
-	if hero < 0 {
-		return gameview.SplitZones(m.seats)
-	}
-	return gameview.SplitZones(slices.Concat(m.seats[hero+1:], m.seats[:hero]))
+	return gameview.SplitZones(gameview.OpponentsOf(m.seats, func(s seat) bool { return s.IsHero }))
 }
 
 func (m *model) renderTopRow(seats []seat, look seatLook, margin bool) string {
