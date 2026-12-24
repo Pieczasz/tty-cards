@@ -43,7 +43,7 @@ func TestModel_TicksAdvanceOneFramePerIntervalAndStopAtTheEnd(t *testing.T) {
 		elapsed := time.Since(start)
 
 		assert.Nil(t, cmd, "the still final frame schedules nothing")
-		assert.Equal(t, m.tl.frames(), frames)
+		assert.Equal(t, lastFrame, frames)
 		assert.Equal(t, time.Duration(frames)*frameInterval, elapsed)
 		assert.LessOrEqual(t, float64(frames)/elapsed.Seconds(), 20.0, "capped at 20 fps")
 	})
@@ -67,7 +67,7 @@ func TestModel_AnyKeyJumpsToTheFinalFrame(t *testing.T) {
 }
 
 func finalView(m Model) string {
-	m.frame = m.lastFrame()
+	m.frame = lastFrame
 	return m.View()
 }
 
@@ -123,7 +123,7 @@ func TestModel_SkippingEndsTheTickChain(t *testing.T) {
 		m, next := runTick(t, m, pending)
 
 		assert.Nil(t, next, "the tick in flight when the key landed must not start a second chain")
-		assert.Equal(t, m.lastFrame(), m.frame)
+		assert.Equal(t, lastFrame, m.frame)
 	})
 }
 
@@ -158,7 +158,7 @@ func TestModel_ResizeMidAnimationKeepsTheClockAndFits(t *testing.T) {
 func TestModel_FollowsATerminalThemeChange(t *testing.T) {
 	t.Parallel()
 	m := New(pokerSix(), styles.NewTheme(true), 120, 40)
-	m.frame = m.lastFrame()
+	m.frame = lastFrame
 	dark := m.View()
 	m, _, consumed := m.Update(tea.BackgroundColorMsg{Color: color.White})
 
@@ -176,9 +176,15 @@ func TestModel_UnknownMessagesPassThrough(t *testing.T) {
 	assert.Nil(t, cmd)
 }
 
-func TestModel_ZeroSizeRendersNothing(t *testing.T) {
+func TestModel_RendersNothingUntilTheTerminalIsLargeEnough(t *testing.T) {
 	t.Parallel()
-	assert.Empty(t, New(pokerSix(), nil, 0, 0).View())
+	for _, size := range [][2]int{{0, 0}, {1, 1}, {styles.MinWidth - 1, 40}, {120, styles.MinHeight - 1}} {
+		m := New(pokerSix(), nil, size[0], size[1])
+		assert.Empty(t, m.View(), "%dx%d", size[0], size[1])
+
+		m, _, _ = m.Update(tea.WindowSizeMsg{Width: styles.MinWidth, Height: styles.MinHeight})
+		assertFits(t, m.View(), styles.MinWidth, styles.MinHeight)
+	}
 }
 
 func TestWanted_OnlyEndingsWithAResult(t *testing.T) {
@@ -194,9 +200,9 @@ func TestWanted_OnlyEndingsWithAResult(t *testing.T) {
 func TestBudget_FrameRateAndDuration(t *testing.T) {
 	t.Parallel()
 	assert.GreaterOrEqual(t, frameInterval, 50*time.Millisecond, "at most 20 fps over ssh")
-	tl := newTimeline()
-	assert.LessOrEqual(t, tl.total, 4*time.Second)
-	assert.GreaterOrEqual(t, tl.total, 3*time.Second)
-	assert.LessOrEqual(t, tl.trace.end(), tl.total, "the frame closes on the last frame, not after it")
-	assert.LessOrEqual(t, tl.sparks.end(), tl.total, "every spark is gone by the still frame")
+	assert.LessOrEqual(t, duration, 4*time.Second)
+	assert.GreaterOrEqual(t, duration, 3*time.Second)
+	assert.Zero(t, duration%frameInterval, "the last frame is the end of the animation")
+	assert.LessOrEqual(t, borderBeat.end(), duration, "the frame closes on the last frame, not after it")
+	assert.LessOrEqual(t, sparksBeat.end(), duration, "every spark is gone by the still frame")
 }

@@ -17,7 +17,7 @@ var (
 )
 
 func (u Unit) of(n int) string {
-	if n == 1 || n == -1 {
+	if n == 1 {
 		return u.One
 	}
 	return u.Many

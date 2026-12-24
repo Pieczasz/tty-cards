@@ -8,30 +8,62 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const fadeSteps = 3
+type fade [3]string
 
-type fade [fadeSteps]string
-
-func (f fade) at(p float64) (string, bool) {
-	if p <= 0 {
+func (f fade) at(progress float64) (pen string, visible bool) {
+	if progress <= 0 {
 		return "", false
 	}
-	return f[min(int(p*fadeSteps), fadeSteps-1)], true
+	step := int(progress * float64(len(f)))
+	return f[min(step, len(f)-1)], true
+}
+
+type columnPens struct {
+	edge, fill string
 }
 
 type pens struct {
-	text, bold, muted, dim  string
-	accent, heading, sheen  string
-	border, floor, tip, you string
+	text, bold, muted, dim string
+	you, warning           string
+	accent, heading, sheen string
+	border, floor          string
 
-	alarm string
+	ring      fade
+	podium    [podiumSlots]columnPens
+	left      columnPens
+	particles []string
+}
 
-	textFade, ringFade fade
+func newPens(t *styles.Theme, f Flavour) pens {
+	p := pens{
+		text: fg(t.Text), bold: boldFg(t.Text), muted: fg(t.TextMuted), dim: fg(t.TextDim),
+		you: boldFg(t.Selection), warning: fg(t.Warning),
+		accent: boldFg(t.Accent), heading: boldFg(t.Heading), sheen: boldFg(sheenColour(t)),
+		border: fg(t.Border), floor: fg(t.BorderMuted),
+	}
+	p.ring = fade{p.dim, fg(t.Heading), p.accent}
+	p.left = columnPens{edge: p.dim, fill: filled(t.UnoInk, t.TextDim)}
+	for i, c := range t.Placements {
+		p.podium[i] = columnPens{edge: fg(c), fill: filled(t.UnoInk, c)}
+	}
+	for _, c := range f.Inks(t) {
+		p.particles = append(p.particles, boldFg(c))
+	}
+	return p
+}
 
-	podium, fill  [3]string
-	gone, goneInk string
+func (p pens) fadeIn(final string, progress float64) (pen string, visible bool) {
+	return fade{p.dim, p.muted, final}.at(progress)
+}
 
-	sparks []string
+func (p pens) nameOf(s standing, anyoneElse string) string {
+	switch {
+	case s.Left:
+		return p.dim
+	case s.viewer:
+		return p.you
+	}
+	return anyoneElse
 }
 
 func fg(c color.Color) string {
@@ -44,24 +76,6 @@ func boldFg(c color.Color) string {
 
 func filled(ink, paper color.Color) string {
 	return ansi.Style{}.Bold().ForegroundColor(ink).BackgroundColor(paper).String()
-}
-
-func newPens(t *styles.Theme, f Flavour) pens {
-	p := pens{
-		text: fg(t.Text), bold: boldFg(t.Text), muted: fg(t.TextMuted), dim: fg(t.TextDim),
-		accent: boldFg(t.Accent), heading: boldFg(t.Heading), sheen: boldFg(sheenColour(t)),
-		border: fg(t.Border), floor: fg(t.BorderMuted), tip: boldFg(t.Accent), you: boldFg(t.Selection),
-		alarm: fg(t.Warning), gone: fg(t.TextDim), goneInk: filled(t.UnoInk, t.TextDim),
-	}
-	p.textFade = fade{fg(t.TextDim), fg(t.TextMuted), fg(t.Text)}
-	p.ringFade = fade{fg(t.TextDim), fg(t.Heading), boldFg(t.Accent)}
-	for i, c := range t.Placements {
-		p.podium[i], p.fill[i] = fg(c), filled(t.UnoInk, c)
-	}
-	for _, c := range f.Inks(t) {
-		p.sparks = append(p.sparks, boldFg(c))
-	}
-	return p
 }
 
 func sheenColour(t *styles.Theme) color.Color {
