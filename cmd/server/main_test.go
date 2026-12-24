@@ -87,18 +87,17 @@ func testConfig() *config.Config {
 	return &config.Config{ServerHost: "127.0.0.1", ServerPort: 0, MaxConnections: 4}
 }
 
-func runServe(t *testing.T, server sshServer) error {
+func runServe(t *testing.T, deps serveDeps) error {
 	t.Helper()
+	deps.config = testConfig()
 	errCh := make(chan error, 1)
-	go func() {
-		errCh <- serve(t.Context(), serveDeps{config: testConfig(), sshServer: server})
-	}()
+	go func() { errCh <- serve(t.Context(), deps) }()
 
 	select {
 	case err := <-errCh:
 		return err
 	case <-time.After(5 * time.Second):
-		t.Fatal("serve blocked after the accept loop ended instead of returning")
+		t.Fatal("serve never returned")
 		return nil
 	}
 }
@@ -106,7 +105,7 @@ func runServe(t *testing.T, server sshServer) error {
 func TestServe_AcceptLoopFailureIsReturned(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("listener exploded")
-	err := runServe(t, &fakeServer{serveErr: errOnce(boom)})
+	err := runServe(t, serveDeps{sshServer: &fakeServer{serveErr: errOnce(boom)}})
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, boom, "the cause must survive so operators can see it")
@@ -165,7 +164,7 @@ func TestDrainServer_NoGameStartsInTheWindow(t *testing.T) {
 
 func TestServe_UnexpectedCleanStopIsReturned(t *testing.T) {
 	t.Parallel()
-	err := runServe(t, &fakeServer{serveErr: errOnce(charmssh.ErrServerClosed)})
+	err := runServe(t, serveDeps{sshServer: &fakeServer{serveErr: errOnce(charmssh.ErrServerClosed)}})
 
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "accept loop failed")
@@ -175,26 +174,12 @@ func TestServe_UnexpectedCleanStopIsReturned(t *testing.T) {
 func TestServe_StatsAPIFailureStopsTheServer(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("bind: address already in use")
-	apiErr := make(chan error, 1)
-	apiErr <- boom
-
 	server := &fakeServer{serveErr: make(chan error)}
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- serve(t.Context(), serveDeps{
-			config:    testConfig(),
-			sshServer: server,
-			apiErr:    apiErr,
-		})
-	}()
 
-	select {
-	case err := <-errCh:
-		require.ErrorIs(t, err, boom)
-		assert.True(t, server.closed, "the ssh server was left running")
-	case <-time.After(5 * time.Second):
-		t.Fatal("a stats api failure never reached the error path")
-	}
+	err := runServe(t, serveDeps{sshServer: server, apiErr: errOnce(boom)})
+
+	require.ErrorIs(t, err, boom)
+	assert.True(t, server.closed, "the ssh server was left running")
 }
 
 func TestServe_SignalDrainsAndReturnsCleanly(t *testing.T) {
@@ -205,26 +190,17 @@ func TestServe_SignalDrainsAndReturnsCleanly(t *testing.T) {
 	server := &fakeServer{serveErr: make(chan error)}
 	var stopCalled, shutdownCalled bool
 
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- serve(t.Context(), serveDeps{
-			config:       testConfig(),
-			sshServer:    server,
-			signals:      signals,
-			stopNewGames: func() { stopCalled = true },
-			onShutdown:   func() { shutdownCalled = true },
-		})
-	}()
+	err := runServe(t, serveDeps{
+		sshServer:    server,
+		signals:      signals,
+		stopNewGames: func() { stopCalled = true },
+		onShutdown:   func() { shutdownCalled = true },
+	})
 
-	select {
-	case err := <-errCh:
-		require.NoError(t, err, "a requested shutdown is not a failure")
-		assert.True(t, stopCalled, "new games were never stopped")
-		assert.True(t, shutdownCalled, "live matches were never told the server is going away")
-		assert.True(t, server.closed, "the ssh server was left running")
-	case <-time.After(5 * time.Second):
-		t.Fatal("serve ignored the signal")
-	}
+	require.NoError(t, err, "a requested shutdown is not a failure")
+	assert.True(t, stopCalled, "new games were never stopped")
+	assert.True(t, shutdownCalled, "live matches were never told the server is going away")
+	assert.True(t, server.closed, "the ssh server was left running")
 }
 
 func TestServe_ListensOnAnIPv6LiteralHost(t *testing.T) {
@@ -245,13 +221,10 @@ func TestServe_ListensOnAnIPv6LiteralHost(t *testing.T) {
 
 func TestServe_ListenFailureIsReturned(t *testing.T) {
 	t.Parallel()
-	taken, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = taken.Close() })
 	cfg := testConfig()
-	cfg.ServerPort = taken.Addr().(*net.TCPAddr).Port
+	cfg.ServerPort = takenPort(t)
 
-	err = serve(t.Context(), serveDeps{config: cfg, sshServer: &fakeServer{}})
+	err := serve(t.Context(), serveDeps{config: cfg, sshServer: &fakeServer{}})
 	require.ErrorContains(t, err, "create tcp listener")
 }
 
@@ -371,6 +344,30 @@ func (lobbyCounts) Stats() (int, int) { return 0, 0 }
 
 type emptyUsers struct{ db.UserRepository }
 
+func alwaysHealthy(context.Context) error { return nil }
+
+func startEmptyStatsAPI(
+	t *testing.T, cfg *config.Config, health func(context.Context) error,
+) (stop func(), serveErr <-chan error, err error) {
+	t.Helper()
+	return startStatsAPI(t.Context(), cfg, onlineCount(0), lobbyCounts{}, emptyUsers{}, health)
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	port, err := strconv.Atoi(testutil.FreePort(t))
+	require.NoError(t, err)
+	return port
+}
+
+func takenPort(t *testing.T) int {
+	t.Helper()
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = taken.Close() })
+	return taken.Addr().(*net.TCPAddr).Port
+}
+
 func TestStartStatsAPI_RefusesAMissingDependency(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{ServerHost: "127.0.0.1", APIRequestsPerMinute: 1}
@@ -381,13 +378,9 @@ func TestStartStatsAPI_RefusesAMissingDependency(t *testing.T) {
 
 func TestStartStatsAPI_ServesAndStops(t *testing.T) {
 	t.Parallel()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := listener.Addr().(*net.TCPAddr).Port
-	require.NoError(t, listener.Close())
-
+	port := freePort(t)
 	cfg := &config.Config{ServerHost: "127.0.0.1", APIPort: port, APIRequestsPerMinute: 100}
-	stop, serveErr, err := startStatsAPI(t.Context(), cfg, onlineCount(0), lobbyCounts{}, emptyUsers{}, func(context.Context) error { return nil })
+	stop, serveErr, err := startEmptyStatsAPI(t, cfg, alwaysHealthy)
 	require.NoError(t, err)
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/healthz", port)
@@ -415,13 +408,12 @@ func TestStartStatsAPI_ServesAndStops(t *testing.T) {
 
 func TestStartStatsAPI_BelievesForwardedForOnlyFromTheTrustedNetworks(t *testing.T) {
 	t.Parallel()
-	port, err := strconv.Atoi(testutil.FreePort(t))
-	require.NoError(t, err)
+	port := freePort(t)
 	cfg := &config.Config{
 		ServerHost: "127.0.0.1", APIPort: port, APIRequestsPerMinute: 1, APITrustProxy: true,
 		ProxyTrustedCIDRs: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
 	}
-	stop, _, err := startStatsAPI(t.Context(), cfg, onlineCount(0), lobbyCounts{}, emptyUsers{}, func(context.Context) error { return nil })
+	stop, _, err := startEmptyStatsAPI(t, cfg, alwaysHealthy)
 	require.NoError(t, err)
 	t.Cleanup(stop)
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
@@ -441,12 +433,8 @@ func TestStartStatsAPI_BelievesForwardedForOnlyFromTheTrustedNetworks(t *testing
 
 func TestStartStatsAPI_BindFailureIsReturned(t *testing.T) {
 	t.Parallel()
-	taken, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = taken.Close() })
-
-	cfg := &config.Config{ServerHost: "127.0.0.1", APIPort: taken.Addr().(*net.TCPAddr).Port, APIRequestsPerMinute: 1}
-	stop, _, err := startStatsAPI(t.Context(), cfg, onlineCount(0), lobbyCounts{}, emptyUsers{}, func(context.Context) error { return nil })
+	cfg := &config.Config{ServerHost: "127.0.0.1", APIPort: takenPort(t), APIRequestsPerMinute: 1}
+	stop, _, err := startEmptyStatsAPI(t, cfg, alwaysHealthy)
 	if stop != nil {
 		t.Cleanup(stop)
 	}

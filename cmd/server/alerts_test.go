@@ -6,12 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strconv"
 	"testing"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/config"
-	"github.com/Pieczasz/tty-cards/internal/testutil"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,15 +30,14 @@ func TestDatabaseUnreachableAlert_CountsAProbeThatGaveUpWaiting(t *testing.T) {
 	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
 	t.Cleanup(func() { otel.SetMeterProvider(previous) })
 
-	port, err := strconv.Atoi(testutil.FreePort(t))
-	require.NoError(t, err)
+	port := freePort(t)
 	proberGone := make(chan struct{})
 	hungDatabase := func(context.Context) error {
 		<-proberGone
 		return errors.New("ping timed out")
 	}
 	cfg := &config.Config{ServerHost: "127.0.0.1", APIPort: port, APIRequestsPerMinute: 1}
-	stop, _, err := startStatsAPI(t.Context(), cfg, onlineCount(0), lobbyCounts{}, emptyUsers{}, hungDatabase)
+	stop, _, err := startEmptyStatsAPI(t, cfg, hungDatabase)
 	require.NoError(t, err)
 	t.Cleanup(stop)
 

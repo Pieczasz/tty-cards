@@ -89,6 +89,13 @@ func get(t *testing.T, h http.Handler, target string) *httptest.ResponseRecorder
 	return send(t, h, http.MethodGet, target, "203.0.113.7:5555", "")
 }
 
+func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+	t.Helper()
+	var body T
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	return body
+}
+
 func TestNewServer_RequiresEveryDependency(t *testing.T) {
 	t.Parallel()
 
@@ -129,8 +136,7 @@ func TestStats_ReportsLiveCounts(t *testing.T) {
 	rec := get(t, h, "/v1/stats")
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	var got statsResponse
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	got := decode[statsResponse](t, rec)
 	assert.Equal(t, statsResponse{PlayersOnline: 4, HandsInPlay: 2, TablesOpen: 3}, got)
 	assert.Contains(t, rec.Header().Get("Content-Type"), "application/json")
 	assert.Equal(t, "*", rec.Header().Get("Access-Control-Allow-Origin"))
@@ -157,8 +163,7 @@ func TestLeaderboard_ShapesRanks(t *testing.T) {
 	rec := get(t, handler(t, Deps{Users: users}), "/v1/leaderboard")
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	var got []leaderboardEntry
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	got := decode[[]leaderboardEntry](t, rec)
 	require.Len(t, got, 2)
 	assert.Equal(t, leaderboardEntry{Rank: 1, Username: "alice", Game: "Poker", Elo: 1800}, got[0])
 	assert.Equal(t, 2, got[1].Rank, "rank is the position, not anything from the row")
@@ -287,8 +292,7 @@ func TestErrorsAreJSON(t *testing.T) {
 
 			require.Equal(t, tt.wantCode, rec.Code)
 			assert.Contains(t, rec.Header().Get("Content-Type"), "application/json")
-			var got errorResponse
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			got := decode[errorResponse](t, rec)
 			assert.NotEmpty(t, got.Error)
 		})
 	}
@@ -313,8 +317,7 @@ func TestRateLimit_RefusalIsJSON(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, rec.Code)
 	assert.Contains(t, rec.Header().Get("Content-Type"), "application/json")
 	assert.Equal(t, "60", rec.Header().Get("Retry-After"))
-	var got errorResponse
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	got := decode[errorResponse](t, rec)
 	assert.Equal(t, "too many requests", got.Error)
 }
 
