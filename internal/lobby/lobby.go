@@ -78,7 +78,7 @@ func WithCardGame(slug string) Option {
 	}
 }
 
-const defaultMaxPlayers = 4
+const DefaultMaxPlayers = 4
 
 func WithMaxPlayers(limit int) Option {
 	return func(o *options) {

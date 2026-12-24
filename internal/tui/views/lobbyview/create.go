@@ -40,7 +40,7 @@ func NewCreate(global router.GlobalContext) tea.Model {
 	return &createModel{
 		global:      global,
 		isPrivate:   true,
-		seatsAsked:  defaultMaxPlayers,
+		seatsAsked:  lobby.DefaultMaxPlayers,
 		gameOptions: global.Games,
 	}
 }
@@ -119,8 +119,6 @@ func (m *createModel) createLobby() (tea.Model, tea.Cmd) {
 	}
 	return m, router.NavigateToLobby(l)
 }
-
-const defaultMaxPlayers = 4
 
 const (
 	fallbackMinPlayers = 2
