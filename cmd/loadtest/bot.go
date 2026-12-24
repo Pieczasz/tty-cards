@@ -41,13 +41,14 @@ func (t *table) publish(code string) {
 }
 
 type botStats interface {
-	moved(rtt time.Duration)
-	notApplied()
-	gameOver()
+	recordMove(rtt time.Duration)
+	recordUnappliedMove()
+	recordGame()
 	fail(err error)
 }
 
 const (
+	pollInterval  = time.Second
 	settleTimeout = 5 * time.Second
 	joinTimeout   = 15 * time.Second
 	lobbyPatience = 60 * time.Second
@@ -86,19 +87,17 @@ type pendingMove struct {
 func (b *bot) run() {
 	for {
 		lines, version, changed := b.scr.snapshot()
-		wait, err := time.Second, error(nil)
 		if b.serverHasReadLastKeys(version) {
-			wait, err = b.step(lines)
-		}
-		if err != nil {
-			b.park(err)
-			return
+			if err := b.step(lines); err != nil {
+				b.park(err)
+				return
+			}
 		}
 		select {
 		case <-b.stop:
 			return
 		case <-changed:
-		case <-time.After(wait):
+		case <-time.After(pollInterval):
 		}
 	}
 }
@@ -114,30 +113,30 @@ func (b *bot) park(err error) {
 	<-b.stop
 }
 
-func (b *bot) step(lines []string) (time.Duration, error) {
+func (b *bot) step(lines []string) error {
 	switch classify(lines) {
 	case viewHome:
-		return b.home()
+		return b.leaveHome()
 	case viewCreate:
-		return time.Second, b.press(createKey(lines, b.seats))
+		return b.press(createKey(lines, b.seats))
 	case viewJoin:
-		return b.join(lines)
+		return b.joinByCode(lines)
 	case viewLobby:
-		return b.lobby(lines)
+		return b.waitInLobby(lines)
 	case viewLobbyLeave, viewForfeit:
-		return time.Second, b.press(keyDecline)
+		return b.press(keyDecline)
 	case viewGame:
-		return b.game(lines)
+		return b.playGame(lines)
 	case viewGameOver:
-		return b.gameOverScreen()
+		return b.leaveGameOver()
 	case viewFinale:
 		b.settleWinningMove()
-		return time.Second, b.press(keySkip)
+		return b.press(keySkip)
 	case viewFinaleOver:
-		return time.Second, b.press(keyEnter)
+		return b.press(keyEnter)
 	case viewUnknown:
 	}
-	return time.Second, nil
+	return nil
 }
 
 func (b *bot) press(keys string) error {
@@ -168,38 +167,38 @@ func (b *bot) sleep(d time.Duration) bool {
 	}
 }
 
-func (b *bot) home() (time.Duration, error) {
+func (b *bot) leaveHome() error {
 	if b.seated {
-		return 0, errors.New("play: back on the home screen, the seat is gone")
+		return errors.New("play: back on the home screen, the seat is gone")
 	}
 	if b.host {
-		return time.Second, b.press(keyNewGame)
+		return b.press(keyNewGame)
 	}
 	select {
 	case <-b.stop:
-		return 0, errParked
+		return errParked
 	case <-b.table.ready:
 	}
-	return time.Second, b.press(keyJoinBrowser)
+	return b.press(keyJoinBrowser)
 }
 
-func (b *bot) join(lines []string) (time.Duration, error) {
+func (b *bot) joinByCode(lines []string) error {
 	codeTyped := !b.codeTypedAt.IsZero()
 	switch {
 	case codeTyped && time.Since(b.codeTypedAt) > joinTimeout:
-		return 0, errors.New("play: joining by code was refused: " + errorLine(lines))
+		return errors.New("play: joining by code was refused: " + errorLine(lines))
 	case codeTyped:
-		return time.Second, nil
+		return nil
 	case !strings.Contains(strings.Join(lines, "\n"), "Entering private lobby code"):
-		return time.Second, b.press(keyEnterCode)
+		return b.press(keyEnterCode)
 	}
 	for _, r := range b.table.code {
 		if err := b.press(string(r)); err != nil {
-			return 0, err
+			return err
 		}
 	}
 	b.codeTypedAt = time.Now()
-	return time.Second, b.press(keyEnter)
+	return b.press(keyEnter)
 }
 
 func errorLine(lines []string) string {
@@ -211,22 +210,22 @@ func errorLine(lines []string) string {
 	return "no error on screen"
 }
 
-func (b *bot) lobby(lines []string) (time.Duration, error) {
+func (b *bot) waitInLobby(lines []string) error {
 	if !b.seated || b.lobbySince.IsZero() {
 		b.seated, b.lobbySince = true, time.Now()
 	}
 	if b.host {
 		code := parseLobbyCode(lines)
 		if code == "" {
-			return time.Second, nil
+			return nil
 		}
 		b.table.publish(code)
 	}
 	if b.readied || !b.mayReady(lines) {
-		return time.Second, nil
+		return nil
 	}
 	b.readied = true
-	return time.Second, b.press(keyReady)
+	return b.press(keyReady)
 }
 
 func (b *bot) mayReady(lines []string) bool {
@@ -239,41 +238,41 @@ func (b *bot) mayReady(lines []string) bool {
 	return tableIsFull || waitedLongEnough
 }
 
-func (b *bot) gameOverScreen() (time.Duration, error) {
+func (b *bot) leaveGameOver() error {
 	b.settleWinningMove()
 	firstVisit := b.leftGameOverAt.IsZero()
 	if !firstVisit && time.Since(b.leftGameOverAt) < settleTimeout {
-		return time.Second, nil
+		return nil
 	}
 	if firstVisit && b.host {
-		b.stats.gameOver()
+		b.stats.recordGame()
 	}
 	if !b.sleep(b.pace.think()) {
-		return 0, errParked
+		return errParked
 	}
 	b.leftGameOverAt = time.Now()
-	return time.Second, b.send(keyEsc)
+	return b.send(keyEsc)
 }
 
 func (b *bot) settleWinningMove() {
 	if b.pending == nil {
 		return
 	}
-	b.stats.moved(time.Since(b.pending.at))
+	b.stats.recordMove(time.Since(b.pending.at))
 	b.pending = nil
 }
 
-func (b *bot) game(lines []string) (time.Duration, error) {
+func (b *bot) playGame(lines []string) error {
 	b.forgetLobbyAndGameOver()
 	t := parseCrazy(lines)
 	if b.pending != nil && !b.settle(t) {
-		return time.Second, nil
+		return nil
 	}
 	switch {
 	case t.picker && t.myTurn:
 		return b.confirmFirstSuit(t)
 	case !t.myTurn:
-		return time.Second, nil
+		return nil
 	}
 	return b.playTurn()
 }
@@ -282,28 +281,28 @@ func (b *bot) forgetLobbyAndGameOver() {
 	b.readied, b.leftGameOverAt, b.lobbySince = false, time.Time{}, time.Time{}
 }
 
-func (b *bot) confirmFirstSuit(t crazyTable) (time.Duration, error) {
+func (b *bot) confirmFirstSuit(t crazyTable) error {
 	if !b.sleep(b.pace.key()) {
-		return 0, errParked
+		return errParked
 	}
 	b.pending = &pendingMove{at: time.Now(), hand: len(t.hand)}
-	return time.Second, b.send(keyEnter)
+	return b.send(keyEnter)
 }
 
-func (b *bot) playTurn() (time.Duration, error) {
+func (b *bot) playTurn() error {
 	if !b.sleep(b.pace.think()) {
-		return 0, errParked
+		return errParked
 	}
 	t := b.tableAfterThinking()
 	if !t.myTurn || t.picker {
-		return 0, nil
+		return nil
 	}
 	m := t.choose()
 	if b.forceDraw {
 		m = drawMove
 	}
 	b.pending = &pendingMove{at: time.Now(), hand: len(t.hand), awaitsSuitPicker: m.wild}
-	return time.Second, b.send(m.keys)
+	return b.send(m.keys)
 }
 
 func (b *bot) tableAfterThinking() crazyTable {
@@ -319,11 +318,11 @@ func (b *bot) settle(t crazyTable) (freeToAct bool) {
 		b.pending = nil
 		return true
 	case !p.awaitsSuitPicker && turnEndedOrHandChanged:
-		b.stats.moved(time.Since(p.at))
+		b.stats.recordMove(time.Since(p.at))
 		b.pending, b.forceDraw = nil, false
 		return true
 	case time.Since(p.at) > settleTimeout:
-		b.stats.notApplied()
+		b.stats.recordUnappliedMove()
 		b.pending, b.forceDraw = nil, true
 		return true
 	}
