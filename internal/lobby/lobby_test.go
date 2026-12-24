@@ -622,9 +622,8 @@ func TestLobby_RecordFinishedMatch(t *testing.T) {
 			t.Parallel()
 			repo := new(MockMatchRepo)
 			tt.setup(repo)
-			m := newTestManager(t, repo)
 
-			_, err := m.recordFinishedMatch(t.Context(), matchResult{
+			_, err := matchRecorder{repo}.write(t.Context(), matchResult{
 				ref:         gameRef("Mock"),
 				seats:       testutil.FinishOrder(testutil.UID(1)),
 				interrupted: tt.reason == game.EndReasonInterrupted,

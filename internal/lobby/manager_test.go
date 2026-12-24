@@ -370,14 +370,13 @@ func TestFinalize_WriteOutlivesACancelledAppContext(t *testing.T) {
 	}), gameRef("Mock"), seatsOf(testutil.UID(1), testutil.UID(2))).Return(nil).Once()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	m := NewManager(ctx, repo, testGames)
 	cancel()
 	engine := game.NewEngine(&stubRules{}, seats)
 	t.Cleanup(engine.Close)
 
-	m.finalize(finishedGame{finalizeRequest{
+	matchRecorder{repo}.record(ctx, finishedGame{finalizeRequest{
 		lobbyCode: "FFFFFFFF", game: gameRef("Mock"), startedAt: time.Now(),
-	}, engine, game.EndReasonWin})
+	}, engine, game.EndReasonWin}, false)
 
 	repo.AssertExpectations(t)
 }

@@ -37,7 +37,7 @@ type Manager struct {
 	freshRatings map[string]map[string]db.StoredRating
 	games        *game.Registry
 	browse       browseCache
-	matchRepo    db.MatchRepository
+	matches      matchRecorder
 	appCtx       context.Context
 	joinLimiter  *ratelimit.SlidingWindow
 	watchers     drain.Gate
@@ -56,7 +56,7 @@ func NewManager(ctx context.Context, matchRepo db.MatchRepository, games *game.R
 		freshRatings: make(map[string]map[string]db.StoredRating),
 		games:        games,
 		grace:        newGraceTimers(),
-		matchRepo:    matchRepo,
+		matches:      matchRecorder{repo: matchRepo},
 		appCtx:       ctx,
 		joinLimiter:  ratelimit.New(joinRateLimitCount, joinRateLimitWindow),
 	}

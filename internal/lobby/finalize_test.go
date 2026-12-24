@@ -801,12 +801,11 @@ func TestFinalize_SilentDropsAreCountedAndLogged(t *testing.T) {
 			t.Cleanup(func() { slog.SetDefault(original) })
 
 			repo := new(MockMatchRepo)
-			m := newTestManager(t, repo)
 			engine := game.NewEngine(tt.rules, tt.seats)
 			t.Cleanup(engine.Close)
 
 			tt.req.playerIDs = []string{"p1", "p2"}
-			m.finalize(finishedGame{tt.req, engine, tt.reason})
+			matchRecorder{repo}.record(t.Context(), finishedGame{tt.req, engine, tt.reason}, false)
 
 			assert.True(t, logged.contains(tt.wantLog), "the drop was silent: %s", logged.String())
 			assert.True(t, logged.contains(`player_ids="[p1 p2]"`), "nobody can tell whose match it was: %s", logged.String())
@@ -859,13 +858,12 @@ func TestFinalize_AbandonedRankedMatchIsRecordedWithoutElo(t *testing.T) {
 	repo := new(MockMatchRepo)
 	repo.On("RecordCasualMatch", mock.Anything, gameRef("Mock"), seatsOf(testutil.UID(1), testutil.UID(2))).
 		Return(nil).Once()
-	m := newTestManager(t, repo)
 	engine := game.NewEngine(&stubRules{}, seats)
 	t.Cleanup(engine.Close)
 
-	m.finalize(finishedGame{finalizeRequest{
+	matchRecorder{repo}.record(t.Context(), finishedGame{finalizeRequest{
 		lobbyCode: "EEEEEEEE", game: gameRef("Mock"), isRanked: true, startedAt: time.Now(),
-	}, engine, game.EndReasonAbandoned})
+	}, engine, game.EndReasonAbandoned}, false)
 
 	repo.AssertExpectations(t)
 	repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything)
@@ -892,13 +890,12 @@ func TestFinalize_CasualMatchKeepsSharedPlaces(t *testing.T) {
 	repo.On("RecordCasualMatch", mock.Anything, gameRef("Mock"),
 		[]db.Seat{{UserID: testutil.UID(1), Place: 1}, {UserID: testutil.UID(2), Place: 1}, {UserID: testutil.UID(3), Place: 3}}).
 		Return(nil).Once()
-	m := newTestManager(t, repo)
 	engine := game.NewEngine(&sharedPlaceRules{}, seats)
 	t.Cleanup(engine.Close)
 
-	m.finalize(finishedGame{finalizeRequest{
+	matchRecorder{repo}.record(t.Context(), finishedGame{finalizeRequest{
 		lobbyCode: "FFFFFFFF", game: gameRef("Mock"), startedAt: time.Now(),
-	}, engine, game.EndReasonWin})
+	}, engine, game.EndReasonWin}, false)
 
 	repo.AssertExpectations(t)
 }
@@ -990,18 +987,13 @@ func TestFinalize_InterruptedMatchNamesItsLeavers(t *testing.T) {
 			t.Parallel()
 			repo := new(MockMatchRepo)
 			tt.expect(repo)
-			m := newTestManager(t, repo)
-			if tt.shutdown {
-				m.shuttingDown.Store(true)
-			}
-
 			engine := game.NewEngine(&stubRules{}, seated)
 			t.Cleanup(engine.Close)
 			engine.WithState(func(state *game.State) { state.LeftPlayers = []*game.Player{leaver} })
 
-			m.finalize(finishedGame{finalizeRequest{
+			matchRecorder{repo}.record(t.Context(), finishedGame{finalizeRequest{
 				lobbyCode: "CCCCCCCC", game: gameRef("Mock"), isRanked: tt.ranked, startedAt: time.Now(),
-			}, engine, game.EndReasonInterrupted})
+			}, engine, game.EndReasonInterrupted}, tt.shutdown)
 
 			repo.AssertExpectations(t)
 			repo.AssertNotCalled(t, "FinalizeRankedMatch", mock.Anything, mock.Anything, mock.Anything)
@@ -1036,14 +1028,13 @@ func TestFinalize_OrdinaryRankedFinishNamesItsLeavers(t *testing.T) {
 			t.Parallel()
 			repo := new(MockMatchRepo)
 			repo.On("FinalizeRankedMatch", mock.Anything, gameRef("Mock"), tt.want).Return(nil).Once()
-			m := newTestManager(t, repo)
 			engine := game.NewEngine(&stubRules{}, stayers)
 			t.Cleanup(engine.Close)
 			engine.WithState(func(state *game.State) { state.LeftPlayers = tt.left })
 
-			m.finalize(finishedGame{finalizeRequest{
+			matchRecorder{repo}.record(t.Context(), finishedGame{finalizeRequest{
 				lobbyCode: "CCCCCCCC", game: gameRef("Mock"), isRanked: true, startedAt: time.Now(),
-			}, engine, game.EndReasonForfeit})
+			}, engine, game.EndReasonForfeit}, false)
 
 			repo.AssertExpectations(t)
 			repo.AssertNotCalled(t, "FinalizeInterruptedMatch", mock.Anything, mock.Anything, mock.Anything)
