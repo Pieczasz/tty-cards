@@ -11,8 +11,9 @@ Security bugs do **not** go in an issue: see [`SECURITY.md`](SECURITY.md).
 
 ## Setup
 
-Go **1.27.5** (see `go.mod`; CI pins the same). PostgreSQL 18 for anything that
-touches the database. Docker for the integration suite.
+Go **1.27.5** (`go.mod`, which CI reads; it fails if the Dockerfile names another
+version). PostgreSQL 18 for anything that touches the database. Docker for the
+integration suite.
 
 ```bash
 cp .env.example .env
@@ -25,7 +26,7 @@ make build
 
 ### Linting locally
 
-CI runs golangci-lint **v2.16.0** via `golangci/golangci-lint-action@v7` with
+CI runs golangci-lint **v2.16.0** via `golangci/golangci-lint-action` with
 `install-mode: goinstall`: prebuilt binaries lag the module's Go version and
 refuse `go 1.27.x`. Match it locally the same way:
 

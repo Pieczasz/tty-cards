@@ -563,4 +563,5 @@ then fix the migration and deploy again; or go back to the backup step 1 took:
 **Image pins.** Every image in `compose.yaml` is pinned by tag and digest, and
 Dependabot moves them. The Postgres image is pinned twice: `compose.yaml`'s `db`
 service and `postgresImage` in `internal/testutil/db.go`, which CI requires to be
-equal, so a Postgres bump changes both in one pull request.
+equal, so a Postgres bump changes both in one pull request. The same goes for the
+Go image in `cmd/server/Dockerfile` and the version in `go.mod`.

@@ -21,7 +21,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.5'
+        go-version-file: go.mod
         cache: true
 
     - name: Download dependencies
@@ -40,7 +40,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.5'
+        go-version-file: go.mod
         cache: true
 
     - name: Download dependencies
@@ -73,7 +73,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.5'
+        go-version-file: go.mod
         cache: false
 
     - name: golangci-lint
@@ -106,7 +106,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.5'
+        go-version-file: go.mod
 
     - name: govulncheck
       run: make vulncheck
@@ -209,6 +209,10 @@ jobs:
         # Every image pinned by digest (backend is built, so it has none).
         unpinned=$(jq -r '.services | to_entries[] | select(.value.image != null and (.value.image | test("@sha256:[0-9a-f]{64}$") | not)) | .key' <<<"$cfg")
         [ -z "$unpinned" ] || fail "images not pinned by digest: $unpinned"
+        # What ships is built by the Go that CI tests with.
+        go_version=$(sed -n 's/^go //p' go.mod)
+        grep -q "^FROM .*golang:$go_version-alpine@" cmd/server/Dockerfile \
+          || fail "cmd/server/Dockerfile must build with go.mod's Go $go_version"
         # Integration tests run the database compose deploys, digest and all: a bump of
         # one without the other fails here.
         grep -qF "const postgresImage = \"$(jq -r .services.db.image <<<"$cfg")\"" internal/testutil/db.go \
