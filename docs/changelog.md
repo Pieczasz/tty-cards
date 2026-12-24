@@ -171,6 +171,9 @@ unnoticed for so long.
 
 ### Changed: sessions and security
 
+- **Login and lobby messages say what to do next.** A taken or invalid name says to put
+  another one in front of the @, a wrong code says what a code looks like, and a knock that is
+  refused says how much deadwood is allowed.
 - **A client that stops taking output is hung up on after 10 seconds.** Its session,
   or the refusal it was being told about, used to wait for it, and what it went on
   sending was kept.

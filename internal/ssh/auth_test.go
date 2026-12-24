@@ -95,7 +95,7 @@ func TestLoadOrRegisterUser_MapsRegistrationFailures(t *testing.T) {
 		},
 		{
 			name: "anything else", cause: errors.New("disk on fire"),
-			want: errRegistrationFailed, wantText: "registration failed",
+			want: errRegistrationFailed, wantText: "could not be created",
 		},
 	}
 

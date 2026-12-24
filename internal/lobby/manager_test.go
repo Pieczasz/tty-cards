@@ -174,14 +174,14 @@ func TestManager_Kick(t *testing.T) {
 	require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), guest2)))
 
 	require.ErrorIs(t, m.Kick(guest, leader), errNotLeader)
-	require.ErrorIs(t, m.Kick(intruder, guest), errHostNotInLobby)
+	require.ErrorIs(t, m.Kick(intruder, guest), errNotInLobby)
 	require.ErrorIs(t, m.Kick(leader, leader), errKickSelf)
 	require.ErrorContains(t, m.Kick(nil, guest), "required")
 	require.NoError(t, m.Kick(leader, guest))
 	assert.False(t, l.HasPlayer(guest))
 	assert.Nil(t, m.FindLobbyByPlayer(guest))
 	assert.True(t, l.HasPlayer(guest2))
-	require.ErrorIs(t, m.Kick(leader, guest), errNotInLobby)
+	require.ErrorIs(t, m.Kick(leader, guest), errGuestGone)
 }
 
 func TestKick_KeepsTheKickedPlayerOutOfThatLobbyOnly(t *testing.T) {

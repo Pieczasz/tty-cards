@@ -159,7 +159,7 @@ func validateKnock(extra *State, hand []deck.Card, discard deck.Card) error {
 		return err
 	}
 	if deadwood := Deadwood(deck.RemoveOne(hand, discard)); deadwood > knockThreshold {
-		return fmt.Errorf("deadwood %d exceeds limit %d", deadwood, knockThreshold)
+		return fmt.Errorf("you can knock at %d deadwood or less; this leaves %d", knockThreshold, deadwood)
 	}
 	return nil
 }

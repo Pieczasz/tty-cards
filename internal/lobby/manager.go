@@ -291,7 +291,7 @@ func (m *Manager) vacateGuest(host, target *game.Player) (departure, error) {
 	defer m.mu.Unlock()
 	l := m.playerLobby[host.ID]
 	if l == nil {
-		return departure{}, errHostNotInLobby
+		return departure{}, errNotInLobby
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()

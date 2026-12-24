@@ -44,7 +44,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		} {
 			err := joinErr(manager.JoinLobbyByCode(t.Context(), code, guest))
 			require.ErrorIs(t, err, lobby.ErrRefused, "code %q", code)
-			require.ErrorContains(t, err, "invalid lobby code", "code %q", code)
+			require.ErrorContains(t, err, "a lobby code is 8 letters and digits", "code %q", code)
 			_, findErr := manager.FindLobbyByCode(code)
 			require.ErrorIs(t, findErr, lobby.ErrRefused, "code %q", code)
 		}
@@ -55,7 +55,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		require.Equal(t, 1, l.Snapshot().Players())
 
 		lower := strings.ToLower(l.Code())
-		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), lower, guest)), "invalid lobby code")
+		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), lower, guest)), "a lobby code is 8 letters and digits")
 		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)))
 		require.True(t, seatedAt(l, guest))
 	})
@@ -90,7 +90,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		require.NotContains(t, browseCodes(manager, guest), l.Code())
 		require.Empty(t, codesFor(manager, lobby.BrowseFilter{Slug: "poker"}))
 
-		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), "", guest)), "invalid lobby code")
+		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), "", guest)), "a lobby code is 8 letters and digits")
 		require.Nil(t, manager.FindLobbyByPlayer(guest))
 
 		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)))
@@ -130,7 +130,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		require.NoError(t, manager.Kick(ps[0], ps[1]))
 		require.Nil(t, manager.FindLobbyByPlayer(ps[1]))
 		require.False(t, seatedAt(l, ps[1]))
-		require.ErrorContains(t, manager.ToggleReady(ps[1]), "not in lobby")
+		require.ErrorContains(t, manager.ToggleReady(ps[1]), "not in a lobby")
 
 		next, err := manager.CreateLobby(ps[1], lobby.WithCardGame("uno"), lobby.WithMaxPlayers(2))
 		require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		require.Equal(t, 10, notFound, "ten well-formed misses are the whole join budget")
 		require.Equal(t, 5, limited)
 
-		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), "nope", prober)), "invalid lobby code")
+		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), "nope", prober)), "a lobby code is 8 letters and digits")
 
 		host := nPlayers(2, 1)[0]
 		l := mustCreate(t, manager, host, "poker", 2, false)
@@ -670,7 +670,7 @@ func TestE2E_CrackPlayingAndSpamCreate(t *testing.T) {
 			err := manager.ToggleReady(p)
 			require.ErrorIs(t, err, lobby.ErrRefused)
 			if p == leaver {
-				require.ErrorContains(t, err, "not in lobby")
+				require.ErrorContains(t, err, "not in a lobby")
 				continue
 			}
 			require.ErrorContains(t, err, "already in progress")
