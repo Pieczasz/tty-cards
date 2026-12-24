@@ -3,6 +3,7 @@ package components
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ var unoFaces = []struct {
 	centre string
 }{
 	{logic.Zero, "0"}, {logic.One, "1"}, {deck.Two, "2"}, {deck.Five, "5"}, {deck.Nine, "9"},
-	{logic.Skip, "SKIP"}, {logic.Reverse, "REV"}, {logic.DrawTwo, "+2"},
+	{logic.Skip, "S K I P"}, {logic.Reverse, "REV"}, {logic.DrawTwo, "+ 2"},
 }
 
 func background(c color.Color) string {
@@ -86,7 +87,7 @@ func TestRenderUnoCard_AnUnplayedWildShowsEveryColour(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
 
-	for rank, face := range map[deck.Rank]string{logic.Wild: "WILD", logic.WildDrawFour: "W+4"} {
+	for rank, face := range map[deck.Rank]string{logic.Wild: "W I L D", logic.WildDrawFour: "W+4"} {
 		out := RenderPackCard(theme, UnoPack, deck.Card{Rank: rank})
 		assert.Contains(t, tuitest.StripANSI(out), face)
 		for _, colour := range unoColours {
@@ -102,9 +103,33 @@ func TestRenderUnoCard_APlayedWildShowsTheChosenColour(t *testing.T) {
 
 	for _, colour := range unoColours {
 		out := RenderPackCard(theme, UnoPack, deck.Card{Rank: logic.Wild, Suit: colour})
-		assert.Contains(t, tuitest.StripANSI(out), "WILD")
+		assert.Contains(t, tuitest.StripANSI(out), "W I L D")
 		assert.Contains(t, out, background(toneOf(theme, colour)))
 	}
+}
+
+func TestRenderUnoCard_TheTextIsCentred(t *testing.T) {
+	t.Parallel()
+	for _, card := range allUnoCards() {
+		row := unoFaceCells(card)[unoTextRow]
+		mirrored := slices.Clone(row)
+		slices.Reverse(mirrored)
+		for col := range row {
+			assert.Equal(t, row[col] == " ", mirrored[col] == " ", "%s is off centre: %q", UnoText(card), strings.Join(row, ""))
+		}
+	}
+}
+
+func TestRenderUnoCard_WildSpellsTheFourColours(t *testing.T) {
+	t.Parallel()
+	text := centredText(unoCentre(logic.Wild))
+	var inks []deck.Suit
+	for col, glyph := range text {
+		if glyph != " " {
+			inks = append(inks, wildInk(unoTextRow, col, text))
+		}
+	}
+	assert.Equal(t, wildTextInks, inks)
 }
 
 func allUnoCards() []deck.Card {

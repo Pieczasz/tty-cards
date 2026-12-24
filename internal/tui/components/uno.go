@@ -11,11 +11,12 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
+// Each is an odd number of columns, as the face is: an even one sits half a column off centre.
 var unoCentres = map[deck.Rank]string{
-	logic.Skip:         "SKIP",
+	logic.Skip:         "S K I P",
 	logic.Reverse:      "REV",
-	logic.DrawTwo:      "+2",
-	logic.Wild:         "WILD",
+	logic.DrawTwo:      "+ 2",
+	logic.Wild:         "W I L D",
 	logic.WildDrawFour: "W+4",
 }
 
@@ -27,7 +28,10 @@ var unoOval = [pipRows]string{
 	"  '---'  ",
 }
 
-const unoTextRow = 1 + pipRows/2
+const (
+	unoTextRow     = 1 + pipRows/2
+	unoOvalOpening = faceWidth - 2
+)
 
 func unoCentre(rank deck.Rank) string {
 	if centre, ok := unoCentres[rank]; ok {
@@ -42,7 +46,11 @@ func unoFaceCells(card deck.Card) [][]string {
 		art = append(art, strings.Split(line, ""))
 	}
 	rows := framedByCorners(UnoText(card), art)
-	for i, glyph := range centredText(unoCentre(card.Rank)) {
+	centre := unoCentre(card.Rank)
+	if touchesTheOval := len(centre) >= unoOvalOpening; touchesTheOval {
+		rows[unoTextRow] = blankRow()
+	}
+	for i, glyph := range centredText(centre) {
 		if glyph != " " {
 			rows[unoTextRow][i] = glyph
 		}
@@ -84,7 +92,7 @@ func wildInk(row, col int, text []string) deck.Suit {
 	case row == 0 || row == FaceHeight-1:
 		return bodyInk
 	case row == unoTextRow && text[col] != " ":
-		return wildTextInks[(col-firstGlyph(text))%len(wildTextInks)]
+		return wildTextInks[glyphsBefore(text, col)%len(wildTextInks)]
 	}
 	top, left := row <= unoTextRow, col < centreColumn
 	switch {
@@ -98,13 +106,14 @@ func wildInk(row, col int, text []string) deck.Suit {
 	return logic.ColorGreen
 }
 
-func firstGlyph(cells []string) int {
-	for i, c := range cells {
+func glyphsBefore(cells []string, col int) int {
+	n := 0
+	for _, c := range cells[:col] {
 		if c != " " {
-			return i
+			n++
 		}
 	}
-	return 0
+	return n
 }
 
 func unoFaceRows(t *styles.Theme, card deck.Card, width int, closed bool) []string {
