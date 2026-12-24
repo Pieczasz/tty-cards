@@ -7,6 +7,7 @@
 # (observability.SeedAlertedSeries): a counter otherwise has no series until its first event, and
 # increase() needs two samples. The zero reaches Prometheus with the first export, so
 # an event in the process's first minute is still that first sample and is missed.
+# DatabaseUnreachable needs no such zero: its counter grows for as long as the outage lasts.
 #
 # Unit tests: alerts_test.yml, with the image compose pins:
 #   docker run --rm --entrypoint promtool -v "$PWD/internal/config/prometheus:/rules:ro" \
@@ -22,16 +23,30 @@ groups:
         annotations:
           summary: "match results are being lost ({{ $value }} in 5m)"
 
+      # Compose probes /healthz every 15s and each probe pings the database, so more than
+      # 5 failures is Postgres gone for over a minute, not a restart of it. sum() because
+      # the series carries the HTTP and scope labels. A backend that cannot reach Postgres
+      # when it starts exits instead of answering probes: that is the next rule.
+      - alert: DatabaseUnreachable
+        expr: >-
+          sum(increase(http_server_request_duration_seconds_count{http_route="/healthz",http_response_status_code="503"}[5m])) > 5
+        labels:
+          severity: page
+        annotations:
+          summary: "the backend cannot reach Postgres (docker compose logs db)"
+
       # Latency: a pushed series has no staleness marker, so it stays present for the
       # 5m lookback after its last sample, and then `for` adds 2m. The alert fires 7-8
-      # minutes after the backend's last export.
+      # minutes after the backend's last export. The gauge is registered only once the
+      # database has answered, so a backend that restarts in a loop without it counts
+      # as absent too.
       - alert: BackendMetricsAbsent
         expr: absent(ttycards_ssh_sessions_active)
         for: 2m
         labels:
           severity: page
         annotations:
-          summary: "backend stopped reporting metrics"
+          summary: "the backend reports no metrics: it is down, or could not reach Postgres at start (docker compose ps)"
 
       - alert: SSHSessionPanics
         expr: increase(ttycards_ssh_session_panics_total[5m]) > 0
