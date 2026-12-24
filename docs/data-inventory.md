@@ -86,7 +86,7 @@ port (`docker compose config`: only `proxy` 22/80/443 and Grafana on `127.0.0.1:
 
 Two sources reach Loki:
 
-1. **The application**, via `slog` -> the OTLP bridge (`cmd/server/main.go` installs a
+1. **The application**, via `slog` -> the OTLP bridge (`cmd/server/logging.go` installs a
    MultiHandler: JSON to stderr *and* `otelslog`) -> Alloy -> Loki's OTLP endpoint. The
    stderr copy is dropped in Alloy (`internal/config/alloy/config.alloy`, `stage.drop`)
    so structured records are not stored twice. Only `service_name` and
@@ -94,11 +94,11 @@ Two sources reach Loki:
    `internal/config/loki/loki.yaml`); every record attribute below, and `trace_id`, is
    structured metadata on the line, kept and searchable for the same 14 days, never
    an index label.
-2. **Container stdout/stderr** for everything that is not a structured record:
-   panic dumps, Postgres, nginx.
+2. **Container stdout/stderr** for everything that has no OTLP copy: panic dumps, a
+   failed telemetry export, Postgres, nginx.
 
-Database statements are logged only when slow (over 200ms, at WARN) and only if they
-succeeded, as parameterised SQL with **no bound values**: GORM would otherwise inline
+Database statements are logged only when slow (over 200ms, at WARN; `ENV=development`
+logs every one at INFO) and only if they succeeded, as parameterised SQL with **no bound values**: GORM would otherwise inline
 them, and they include fingerprints and usernames (`gormLogger.ParamsFilter`,
 `internal/repository/connect.go`). A failed query is logged once, by its caller, not
 by GORM as well.
@@ -106,25 +106,38 @@ by GORM as well.
 Personal data in those logs today:
 
 - **Client network** under `client_net`, at **INFO on every connect and every
-  disconnect**: `internal/ssh/server.go` (`clientNet`, which is `ratelimit.NetKey` with
-  `"unknown"` as the fallback). This is a complete connection log of the user base with
-  durations, but at /64 granularity for IPv6 and full-address granularity for IPv4,
+  disconnect**: `internal/ssh/lifecycle.go` (`clientNet` in `internal/ssh/authlimit.go`,
+  which is `ratelimit.NetKey` with `"unknown"` as the fallback). This is a complete
+  connection log of the user base with durations, but at /64 granularity for IPv6 and full-address granularity for IPv4,
   where a single address is already what a household shares. Also at INFO when a
-  connection is hung up on: no session, no output taken, or no answer.
+  connection or a channel is hung up on (no session, no shell request, no output taken,
+  or no answer: `channel.go`, `keepalive.go`), and at WARN when a session sends too much
+  input (`program.go`).
 - **Full `remote_addr` on WARN and ERROR only**: an unkeyable address, a rate-limit
-  rejection (an auth flood or refused session channels log the first per /48 a minute
-  at WARN and the rest at DEBUG, which the default `LOG_LEVEL=INFO` does not record), a failed session, a
-  panic. Abuse investigation keeps what it needs; the
-  routine path does not.
-- **`client_version`** alongside both: the SSH client string, a weak fingerprinting
-  signal.
-- **`player_id` = `users.id`**, at INFO and above, across `internal/lobby/disconnect.go`
-  (disconnect, grace, resume), `internal/game/turnclock.go`, `internal/elo/elo.go`,
-  `internal/tui/views/gameview/session.go` and `internal/tui/views/lobbyview/lobby.go`, and as
-  map keys in the per-hand summaries in `internal/game/hearts/trick.go` and
-  `internal/game/ginrummy/rules.go`.
-- **Lobby codes** in `internal/lobby/finalize.go`, `manager.go` and `watch.go`: a live
-  join code for a private room, which is a secret more than it is personal data.
+  rejection (an auth flood, refused session starts and refused session channels each log
+  the first per /48 a minute at WARN and the rest at DEBUG, which the default
+  `LOG_LEVEL=INFO` does not record; the auth line also has the connection's
+  `session_id`), a session whose state was already gone, a panic. Abuse investigation
+  keeps what it needs; the routine path does not.
+- **`client_version`** on the connect and disconnect lines: the SSH client string, a weak
+  fingerprinting signal.
+- **`player_id` = `users.id`**, at INFO and above: `internal/lobby/disconnect.go`
+  (disconnect, grace, resume), `internal/game/turnclock.go` (a seat taken for idling, a
+  failed automatic move), `internal/game/engine.go` (a rules error),
+  `internal/tui/views/gameview/session.go` and `internal/tui/views/lobbyview/lobby.go` (a
+  lost event feed). The per-hand summaries carry the same id under other names:
+  `shooter` and the map keys of `hand_points` and `totals` in
+  `internal/game/hearts/trick.go`, `knocker` and `winner` in
+  `internal/game/ginrummy/settle.go`.
+- **`player_ids`, every account at one table**, on two lines. At INFO when a ranked match
+  has a pair past the 24-hour cap (`internal/repository/match.go`), to look into rating
+  farming. At ERROR, with the reason the game ended, when a finished match could not be
+  recorded (`internal/lobby/finalize.go`), so the operator can tell whose result is
+  missing and put it right.
+- **Lobby codes** under `lobby`: `internal/lobby/finalize.go`, and every line the engine
+  and the rules write about a table, whose logger carries the code
+  (`internal/lobby/lobby.go`). It is a live join code for a private room, which is a
+  secret more than it is personal data.
 - **Not logged anywhere: the SSH fingerprint and the username.** `internal/ssh/auth.go`
   logs neither, including on its failure paths. Postgres would: when two first logins
   race, its unique violation quotes the value they collided on in a `DETAIL` line, so
@@ -235,9 +248,10 @@ per-user endpoint, no writes, no auth.
 
 ## 7. Known gaps, for whoever picks them up
 
-1. **`player_id` (= `users.id`) at INFO across lobby, engine and TUI logs**, for 14
-   days. It survives account deletion, because the `users` row does. Correlating it
+1. **`player_id` (= `users.id`) at INFO across lobby, engine, rules and repository
+   logs**, for 14 days. It survives account deletion, because the `users` row does. Correlating it
    back to a person needs database access, so this is a lower-grade identifier than
-   what was here before, but it is still one. (lobby / game)
-2. **Lobby codes at INFO**: `internal/lobby/finalize.go`, `manager.go`, `watch.go`. A live join code
-   for a private room is a secret more than it is personal data. (lobby)
+   what was here before, but it is still one. (lobby / game / repository)
+2. **Lobby codes at INFO**: the table logger made in `internal/lobby/lobby.go`, and
+   `finalize.go` at WARN and above. A live join code for a private room is a secret more
+   than it is personal data. (lobby)
