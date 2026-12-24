@@ -327,12 +327,24 @@ func TestRenderCenter_ShowsThePotsOnceThereIsASidePot(t *testing.T) {
 	assert.NotContains(t, tuitest.StripANSI(m.renderCenter(true)), "main")
 
 	m.pots = []uint{1200, 900}
-	assert.Contains(t, tuitest.StripANSI(m.renderCenter(true)), "main 1200 | side 900")
+	assert.Contains(t, tuitest.StripANSI(m.renderCenter(true)), "main 1200 · side 900")
 
 	m.pots = []uint{1200, 900, 600, 300}
 	center := tuitest.StripANSI(m.renderCenter(true))
 	assert.Contains(t, center, "main 1200 + 3 side")
 	assert.Equal(t, lg.Width(tuitest.StripANSI(m.renderBoard(true))), lg.Width(center), "the line stays within the board")
+}
+
+func TestView_KeepsThePipeForTableColumns(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range tuitest.FitSizes {
+		m := tableOf(size.Width, size.Height, 9)
+		m.pots = []uint{1200, 900}
+		out := tuitest.StripANSI(m.renderTable())
+		assert.NotContains(t, out, "|", size.Name)
+		assert.Contains(t, out, " · hand ", size.Name)
+	}
 }
 
 func TestView_DrawsTheArtTableOnAStockLargeTerminal(t *testing.T) {
@@ -447,9 +459,7 @@ func TestRenderRaisePrompt_ShowsTheAmountItsBoundsAndTheRack(t *testing.T) {
 	assert.Contains(t, out, "RAISE TO 250")
 	assert.Contains(t, out, "min 100")
 	assert.Contains(t, out, "enter confirm")
-	for _, d := range chipDenoms {
-		assert.Contains(t, out, d.Glyph, "the rack doubles as the legend for the seat stacks")
-	}
+	assert.Contains(t, out, "1 ●100 · 2 ◆50 · 3 ▲25 · 4 ■10", "the rack doubles as the legend for the seat stacks")
 }
 
 func TestRaisePrompt_OpensAndCancelsWithoutSubmitting(t *testing.T) {
@@ -653,9 +663,9 @@ func TestHasRowsForArtSeats_NeverRulesOutATableThatFits(t *testing.T) {
 		for _, width := range []int{80, 120, 160, 220} {
 			for height := 40; height <= 90; height++ {
 				m := tableOf(width, height, seats)
-				zones, table := m.seatZones(), m.renderBoardAndHero(allArt)
-				if m.fits(m.withOpponents(table, zones, allArt)) {
-					assert.True(t, m.hasRowsForArtSeats(zones, table), "%d seats at %dx%d", seats, width, height)
+				zones, boardAndHero := m.seatZones(), m.renderBoardAndHero(allArt)
+				if m.fits(m.withOpponents(boardAndHero, zones, allArt)) {
+					assert.True(t, m.hasRowsForArtSeats(zones, boardAndHero), "%d seats at %dx%d", seats, width, height)
 				}
 			}
 		}
@@ -697,4 +707,13 @@ func TestRenderSeat_ACompactSeatStaysInsideTheWidthItIsGiven(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestRenderSeatName_HasTheColorTheOtherGamesUse(t *testing.T) {
+	t.Parallel()
+	m := tableOf(120, 40, 2)
+	theme := m.Global.Palette()
+
+	assert.Equal(t, theme.SectionHeading.Render("bob"), m.renderSeatName(seat{Name: "bob"}, 20))
+	assert.Equal(t, theme.TurnName.Render("bob"), m.renderSeatName(seat{Name: "bob", IsTurn: true}, 20))
 }

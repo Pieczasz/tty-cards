@@ -31,18 +31,21 @@ const (
 var lobbyCodePattern = regexp.MustCompile(`^[A-Z0-9]{` + strconv.Itoa(CodeLength) + `}$`)
 
 type Manager struct {
-	mu           sync.RWMutex
-	lobbies      map[string]*Lobby
-	playerLobby  map[string]*Lobby
-	freshRatings map[string]map[string]db.StoredRating
+	// mu guards lobbies, playerLobby and grace.
+	mu          sync.RWMutex
+	lobbies     map[string]*Lobby
+	playerLobby map[string]*Lobby
+	grace       graceTimers
+
+	browse  browseCache
+	ratings writtenRatings
+	matches matchRecorder
+
 	games        *game.Registry
-	browse       browseCache
-	matchRepo    db.MatchRepository
 	appCtx       context.Context
 	joinLimiter  *ratelimit.SlidingWindow
 	watchers     drain.Gate
 	shuttingDown atomic.Bool
-	grace        graceTimers
 	engineOpts   []game.EngineOption
 }
 
@@ -51,14 +54,14 @@ func NewManager(ctx context.Context, matchRepo db.MatchRepository, games *game.R
 		panic("lobby.NewManager: nil game registry")
 	}
 	return &Manager{
-		lobbies:      make(map[string]*Lobby),
-		playerLobby:  make(map[string]*Lobby),
-		freshRatings: make(map[string]map[string]db.StoredRating),
-		games:        games,
-		grace:        newGraceTimers(),
-		matchRepo:    matchRepo,
-		appCtx:       ctx,
-		joinLimiter:  ratelimit.New(joinRateLimitCount, joinRateLimitWindow),
+		lobbies:     make(map[string]*Lobby),
+		playerLobby: make(map[string]*Lobby),
+		grace:       newGraceTimers(),
+		ratings:     newWrittenRatings(),
+		matches:     matchRecorder{repo: matchRepo},
+		games:       games,
+		appCtx:      ctx,
+		joinLimiter: ratelimit.New(joinRateLimitCount, joinRateLimitWindow),
 	}
 }
 
@@ -90,7 +93,7 @@ func (m *Manager) CreateLobby(leader *game.Player, opts ...Option) (*Lobby, erro
 	if err != nil {
 		return nil, err
 	}
-	lobby := m.newLobby(code, mod, options, withRatings(leader, m.freshRatings[leader.ID]))
+	lobby := m.newLobby(code, mod, options, m.ratings.appliedTo(leader))
 	m.lobbies[code] = lobby
 	m.playerLobby[lobby.leader.ID] = lobby
 	m.browse.invalidate()
@@ -180,7 +183,7 @@ func (m *Manager) join(code string, p *game.Player) (_ *Lobby, outcome string, _
 	if !exists {
 		return nil, "not_found", errLobbyNotFound
 	}
-	p = withRatings(p, m.freshRatings[p.ID])
+	p = m.ratings.appliedTo(p)
 	if err := lobby.addGuest(p); err != nil {
 		return nil, "refused", err
 	}
@@ -249,11 +252,7 @@ func (m *Manager) vacate(p *game.Player, from *Lobby) (departure, closing) {
 }
 
 func (m *Manager) Stats() (playing, open int) {
-	m.mu.RLock()
-	lobbies := slices.Collect(maps.Values(m.lobbies))
-	m.mu.RUnlock()
-
-	for _, l := range lobbies {
+	for _, l := range m.tables() {
 		switch l.currentState() {
 		case inGame:
 			playing++
@@ -263,6 +262,12 @@ func (m *Manager) Stats() (playing, open int) {
 		}
 	}
 	return playing, open
+}
+
+func (m *Manager) tables() []*Lobby {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return slices.Collect(maps.Values(m.lobbies))
 }
 
 func (m *Manager) Kick(host, target *game.Player) error {
@@ -286,7 +291,7 @@ func (m *Manager) vacateGuest(host, target *game.Player) (departure, error) {
 	defer m.mu.Unlock()
 	l := m.playerLobby[host.ID]
 	if l == nil {
-		return departure{}, errHostNotInLobby
+		return departure{}, errNotInLobby
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -298,16 +303,6 @@ func (m *Manager) vacateGuest(host, target *game.Player) (departure, error) {
 	l.kicked[target.ID] = true
 	m.unseatLocked(target.ID)
 	return departure{bc: l.broadcaster, event: EventPlayersUpdated}, nil
-}
-
-func (m *Manager) RemoveLobby(code string) {
-	m.mu.Lock()
-	var gone closing
-	if l, exists := m.lobbies[code]; exists {
-		gone = m.removeLobbyLocked(l)
-	}
-	m.mu.Unlock()
-	gone.close(m.appCtx)
 }
 
 type closing struct {
@@ -345,5 +340,5 @@ func (m *Manager) removeLobbyLocked(l *Lobby) closing {
 // A hold outliving its mapping would later take the player out of their next table.
 func (m *Manager) unseatLocked(playerID string) {
 	delete(m.playerLobby, playerID)
-	m.grace.clear(playerID)
+	m.grace.clearLocked(playerID)
 }

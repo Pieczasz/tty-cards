@@ -31,7 +31,7 @@ type createModel struct {
 	cursor      int
 	isPrivate   bool
 	isRanked    bool
-	maxPlayers  int
+	seatsAsked  int
 	gameOptions []game.Module
 	gameIndex   int
 }
@@ -40,7 +40,7 @@ func NewCreate(global router.GlobalContext) tea.Model {
 	return &createModel{
 		global:      global,
 		isPrivate:   true,
-		maxPlayers:  defaultMaxPlayers,
+		seatsAsked:  defaultMaxPlayers,
 		gameOptions: global.Games,
 	}
 }
@@ -50,7 +50,7 @@ func (m *createModel) Init() tea.Cmd {
 }
 
 func (m *createModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if handled, cmd := views.HandleCommonMsg(msg, &m.global); handled {
+	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
 		return m, cmd
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {
@@ -79,19 +79,14 @@ func (m *createModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *createModel) adjustSetting(delta int) {
 	switch m.cursor {
 	case createCursorGame:
-		if next := m.gameIndex + delta; next >= 0 && next < len(m.gameOptions) {
-			m.gameIndex = next
-			m.clampMaxPlayers()
-		}
+		m.gameIndex = components.CycleIndex(m.gameIndex, delta, len(m.gameOptions))
 	case createCursorVisibility:
 		m.isPrivate = !m.isPrivate
 	case createCursorMode:
 		m.isRanked = !m.isRanked
 	case createCursorPlayers:
 		minP, maxP := m.playerBounds()
-		if next := m.maxPlayers + delta; next >= minP && next <= maxP {
-			m.maxPlayers = next
-		}
+		m.seatsAsked = cycleSeats(m.maxPlayers(), delta, minP, maxP)
 	case createCursorSubmit:
 	}
 }
@@ -114,7 +109,7 @@ func (m *createModel) createLobby() (tea.Model, tea.Cmd) {
 
 	l, err := m.global.LobbyManager.CreateLobby(m.global.Player,
 		lobby.WithCardGame(slug),
-		lobby.WithMaxPlayers(m.maxPlayers),
+		lobby.WithMaxPlayers(m.maxPlayers()),
 		lobby.WithPrivate(m.isPrivate),
 		lobby.WithRanked(m.isRanked),
 	)
@@ -140,9 +135,13 @@ func (m *createModel) playerBounds() (minP, maxP int) {
 	return mod.MinPlayers, mod.MaxPlayers
 }
 
-func (m *createModel) clampMaxPlayers() {
+func cycleSeats(seats, delta, fewest, most int) int {
+	return fewest + components.CycleIndex(seats-fewest, delta, most-fewest+1)
+}
+
+func (m *createModel) maxPlayers() int {
 	minP, maxP := m.playerBounds()
-	m.maxPlayers = max(min(m.maxPlayers, maxP), minP)
+	return max(min(m.seatsAsked, maxP), minP)
 }
 
 const (
@@ -185,9 +184,10 @@ func modeLabel(ranked bool) string {
 func (m *createModel) View() tea.View {
 	content := m.renderForm()
 	if m.err != nil {
-		content += "\n\n" + m.global.Palette().ErrorText.Render(fmt.Sprintf("Error: %v", m.err))
+		errLine := views.ErrorLine(m.global.Palette(), m.err, styles.InnerWidth(m.global.Width))
+		content = styles.JoinVertical(lg.Center, content, "", errLine)
 	}
-	return tea.NewView(views.RenderScreen(m.global, "Create New Lobby", m.hints(),
+	return tea.NewView(views.RenderScreen(m.global.Terminal, "Create New Lobby", m.hints(),
 		func(int) string { return content }))
 }
 
@@ -208,7 +208,7 @@ func (m *createModel) renderForm() string {
 	on := func(row int) bool { return m.cursor == row }
 	return styles.JoinVertical(lg.Left,
 		renderOption(t, on(createCursorGame), "Game", m.gameName(), m.gameNames()...),
-		renderOption(t, on(createCursorPlayers), "Max Players", strconv.Itoa(m.maxPlayers)),
+		renderOption(t, on(createCursorPlayers), "Max Players", strconv.Itoa(m.maxPlayers())),
 		renderOption(t, on(createCursorVisibility), "Visibility", visibilityLabel(m.isPrivate), visibilityLabel(!m.isPrivate)),
 		renderOption(t, on(createCursorMode), "Mode", modeLabel(m.isRanked)),
 		"",

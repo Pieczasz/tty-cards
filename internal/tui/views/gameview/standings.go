@@ -2,40 +2,34 @@ package gameview
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
-	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/views"
 
 	lg "charm.land/lipgloss/v2"
 )
 
 const (
 	standingsColumnGap = "  "
-	maxSeatNameWidth   = 16
 	standingLineChrome = len("10. " + " 12 cards")
 )
 
 type shedStanding struct {
-	place     int
-	id        string
-	name      string
+	Result
+
 	cardsLeft int
 	left      bool
 }
 
-func shedStandings(ranked []game.Standing, seats []game.PlayerSnapshot) []shedStanding {
-	cardsByID := make(map[string]int, len(seats))
-	for _, seat := range seats {
-		cardsByID[seat.ID] = seat.HandSize
-	}
-	standings := make([]shedStanding, len(ranked))
-	for i, s := range ranked {
-		standings[i] = shedStanding{
-			place: s.Place, id: s.Player.ID, name: s.Player.Name, cardsLeft: cardsByID[s.Player.ID], left: s.Left,
-		}
+func (t *ShedTable) shedStandings() []shedStanding {
+	cardsLeft, results := t.cardsLeft(), t.Results()
+	standings := make([]shedStanding, len(t.standings))
+	for i, s := range t.standings {
+		standings[i] = shedStanding{Result: results[i], cardsLeft: cardsLeft[s.Player.ID], left: s.Left}
 	}
 	return standings
 }
@@ -64,10 +58,10 @@ func forfeitReason(standings []shedStanding, width int) string {
 	var leavers []string
 	for _, s := range standings {
 		if s.left {
-			leavers = append(leavers, s.name)
+			leavers = append(leavers, s.Name)
 		}
 	}
-	named := strings.Join(leavers, ", ") + " left the table."
+	named := views.WordList(leavers, "and") + " left the table."
 	if len(leavers) == 0 || styles.Width(named) > width {
 		return "The other players left the table."
 	}
@@ -84,28 +78,25 @@ func cardsLeft(s shedStanding) string {
 	return fmt.Sprintf("%2d cards", s.cardsLeft)
 }
 
-func standingLine(t *styles.Theme, s shedStanding, nameWidth int, isHero bool) string {
-	line := fmt.Sprintf("%2d. %s %s", s.place, styles.PadTruncate(s.name, nameWidth), cardsLeft(s))
-	if isHero {
-		return t.PlayerItemSelected.Render(line)
-	}
-	return line
+func standingLine(t *styles.Theme, s shedStanding, nameWidth int) string {
+	name := styles.PadTruncate(views.SeatName(s.Name, s.IsHero, nameWidth), nameWidth)
+	return s.Style(t).Render(fmt.Sprintf("%2d. %s %s", s.Place, name, cardsLeft(s)))
 }
 
 func seatNameWidth(standings []shedStanding, columns, innerWidth int) int {
 	longest := 0
 	for _, s := range standings {
-		longest = max(longest, len([]rune(s.name)))
+		longest = max(longest, styles.Width(views.SeatName(s.Name, s.IsHero, math.MaxInt)))
 	}
 	columnWidth := (innerWidth - (columns-1)*len(standingsColumnGap)) / columns
-	return max(min(longest, maxSeatNameWidth, columnWidth-standingLineChrome), 1)
+	return max(min(longest, columnWidth-standingLineChrome), 1)
 }
 
 func ceilDiv(n, by int) int {
 	return (n + by - 1) / by
 }
 
-func renderStandings(t *styles.Theme, standings []shedStanding, heroID string, innerWidth, maxRows int) string {
+func renderStandings(t *styles.Theme, standings []shedStanding, innerWidth, maxRows int) string {
 	columns := max(ceilDiv(len(standings), max(maxRows, 1)), 1)
 	nameWidth := seatNameWidth(standings, columns, innerWidth)
 
@@ -113,7 +104,7 @@ func renderStandings(t *styles.Theme, standings []shedStanding, heroID string, i
 	for column := range slices.Chunk(standings, max(ceilDiv(len(standings), columns), 1)) {
 		lines := make([]string, len(column))
 		for i, s := range column {
-			lines[i] = standingLine(t, s, nameWidth, s.id == heroID)
+			lines[i] = standingLine(t, s, nameWidth)
 		}
 		if len(blocks) > 0 {
 			blocks = append(blocks, standingsColumnGap)
@@ -123,11 +114,10 @@ func renderStandings(t *styles.Theme, standings []shedStanding, heroID string, i
 	return styles.JoinHorizontal(lg.Top, blocks...)
 }
 
-func renderShedResult(g router.GlobalContext, base BaseState, ranked []game.Standing, heroID string) string {
-	t := g.Palette()
-	standings := shedStandings(ranked, base.Seats)
-	h := HandOver{Title: MatchOverTitle(base.WinnerName), Subtitle: shedEndReason(base, standings, HandOverWidth(g)), Hints: LobbyHints}
-	table := renderStandings(t, standings, heroID, HandOverWidth(g), layHandOver(g, h).room())
+func (t *ShedTable) renderResult() string {
+	term, standings := t.Global.Terminal, t.shedStandings()
+	h := HandOver{Title: MatchOverTitle(t.Base.WinnerName), Subtitle: shedEndReason(t.Base, standings, HandOverWidth(term)), Hints: LobbyHints}
+	table := renderStandings(term.Palette(), standings, HandOverWidth(term), layHandOver(term, h).room())
 	h.Rows = strings.Split(table, "\n")
-	return RenderHandOver(g, h)
+	return RenderHandOver(term, h)
 }

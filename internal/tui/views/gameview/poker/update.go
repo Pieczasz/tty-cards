@@ -3,6 +3,7 @@ package poker
 import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
+	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,14 +31,14 @@ func (m *model) answerAllInPrompt(key string) bool {
 	}
 	action := m.pendingAllIn
 	m.pendingAllIn = nil
-	if key == "y" {
+	if components.IsYes(key) {
 		m.submit(action)
 	}
 	return true
 }
 
 func (m *model) closeRaisePrompt(key string) bool {
-	if key != "esc" || !m.raising {
+	if key != components.KeyEsc || !m.raising {
 		return false
 	}
 	m.raising = false
@@ -45,6 +46,9 @@ func (m *model) closeRaisePrompt(key string) bool {
 }
 
 func (m *model) handleTableKey(key string) {
+	if m.MoveNotShownYet() {
+		return
+	}
 	switch key {
 	case "f", "c":
 		if !m.raising {
@@ -56,11 +60,11 @@ func (m *model) handleTableKey(key string) {
 		m.beginRaise()
 	case "1", "2", "3", "4":
 		m.addChip(key)
-	case "[", "h", "left":
+	case "[", "h", components.KeyLeft:
 		m.stepRaise(-1)
-	case "]", "l", "right":
+	case "]", "l", components.KeyRight:
 		m.stepRaise(+1)
-	case "enter":
+	case components.KeyEnter:
 		m.confirm()
 	}
 }
@@ -123,7 +127,7 @@ func (m *model) confirm() {
 		m.submit(logic.ActionNextHand{})
 		return
 	}
-	if m.raising && m.Base.MyTurn {
+	if m.raising {
 		amount := m.raiseAmount
 		m.raising = false
 		m.submitOrAsk(logic.ActionRaiseTo{Amount: amount}, m.wholeStack(amount))
@@ -131,7 +135,7 @@ func (m *model) confirm() {
 }
 
 func (m *model) beginRaise() {
-	if !m.canRaise() {
+	if m.raising || !m.canRaise() {
 		return
 	}
 	m.raising = true
@@ -139,14 +143,9 @@ func (m *model) beginRaise() {
 }
 
 func (m *model) submit(action game.Action) {
-	if m.HeroID() == "" || !m.Base.MyTurn {
-		return
+	if m.SubmitOnTurn(action) {
+		m.raising = false
 	}
-	if err := m.Submit(action); err != nil {
-		return
-	}
-	m.raising = false
-	m.syncState()
 }
 
 var _ router.Closer = (*model)(nil)

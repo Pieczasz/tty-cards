@@ -11,8 +11,9 @@ in [`decisions.md`](decisions.md).
                  v                                v
    +----------------------------------------------------------+
    |  nginx           internal/config/nginx.conf               |
-   |  stream{}  limit_conn 8 / $client_net, proxy_protocol on  |
-   |  http{}    :443 /api/ -> backend:6970, else -> www        |
+   |  stream{}  :22 -> backend:6969, :80 and :443 -> http{}    |
+   |            limit_conn / $client_net, proxy_protocol on    |
+   |  http{}    443: /api/ -> backend:6970, else -> www        |
    +----------------------------------------------------------+
                  |  PROXY header (real client IP)
                  v
@@ -38,16 +39,23 @@ Published ports are 22, 80 and 443, all on nginx (IPv4 and IPv6). Grafana binds
 `6970` are not published. Publishing `6969` lets a client forge the PROXY header;
 publishing `6970` lets it forge `X-Forwarded-For`.
 
+nginx takes 80 and 443 in `stream{}` too, because `limit_conn` in `http{}` does not
+count a connection until its whole request header has arrived. `stream{}` passes them
+to the http servers over unix sockets in `/run`, with a PROXY line that names the
+client, and those servers listen nowhere else.
+
 `edge` holds nginx and the backend, with IPv6 and fixed subnets
 `172.29.69.0/24` and `fd6b:1e37:9a52:6969::/64`. `PROXY_TRUSTED_CIDRS` names
 those networks: a PROXY header, and the stats API's `X-Forwarded-For`, are
-honored only from them. `default` carries everything else. `docker-api` is
-internal and holds only Alloy and the docker socket proxy.
+honored only from them. `db` is internal and holds Postgres, the backend and
+`migrate`. `docker-api` is internal and holds only Alloy and the docker socket proxy.
+`default` carries everything else.
 
 | Layer | Limit | Where |
 |---|---|---|
-| nginx (stream) | 8 concurrent conns / client network, 64 / IPv6 /48 | `nginx.conf` |
-| nginx (http) | 16 concurrent / network, 64 /48; 2 r/s + burst 10 on `/api/` | `nginx.conf` |
+| nginx (stream), 22 | 8 open connections / client network, 64 / IPv6 /48 | `nginx.conf` |
+| nginx (stream), 80 and 443 | 16 open connections / network over both ports, 64 / IPv6 /48, 512 / port in all; counted at accept, before a byte is read, and past that closed | `nginx.conf` |
+| nginx (http) | 10s for the TLS handshake and header, 10s idle; 2 r/s + burst 10 / network on `/api/`, past that 429 | `nginx.conf` |
 | PROXY header | only from `PROXY_TRUSTED_CIDRS` | `proxyListener` |
 | listener | `2 x MAX_CONNECTIONS` | `netutil.LimitListener` |
 | connection bytes | 32 KiB/s after a 256 KiB burst | `ssh.throttleReads` |
@@ -79,12 +87,12 @@ spend `ratelimit.WideKey` (IPv6 /48).
 2. `sessionLifecycle` is outermost. Recover is a direct defer. The bubbletea path is `reportingModel`, and the notice goes to `s.Stderr()`.
 3. A displaced session must not `LeaveLobby` or free the replacement's tracker slot. `Connect` displaces the old session outside the account lock: its program is ended, and once that program has restored the terminal and printed why, its channel is closed, and its connection too unless the new session arrived on that same connection (`displacedCloseAfter` bounds the wait). Teardown gives up the seat and the slot together under that lock (`ReleaseWith`). `ResumeSeat` runs only once the slot is owned, and the slot's player and generation are stored before it runs.
 4. A mid-game drop calls `DisconnectPlayer`, not `LeaveLobby`. A held seat is given up on hand end and on shutdown, not only by its timer. A grace callback from an older arm does not expire a newer hold.
-5. Finalize lives on the Manager and uses the snapshot taken at game start. Rules error, abandoned and shutdown are history without Elo. Interrupted writes only the leavers' losses. Every ranked finalize names its leavers: a leaver never gains, and two leavers move nothing between each other.
+5. Finalize is the lobby's `matchRecorder`, called only by the Manager's game watcher, and uses the snapshot taken at game start. A panic there, like a failed write, counts as a lost match. Rules error, abandoned and shutdown are history without Elo. Interrupted writes only the leavers' losses. Every ranked finalize names its leavers: a leaver never gains, and two leavers move nothing between each other.
 6. Soft-deleted rankings must be revived before the seed, or finalize aborts.
 7. Advisory locks are per seat, sorted by folded key, two-int4, and taken by finalize and erasure alike. The 24-hour cap is per pair, across games: a pair past it moves nothing between its two seats, every other pair at the table is rated, and a past match counts toward a pair only if it moved either of the two. Provisional is fewer than 5 ranked results or an account younger than 72 hours.
 8. Any view that subscribes implements `router.Closer`. The router and `releaseSession` call it.
 9. Anything kept after `Frame` or `Sync` must be copied, not aliased.
-10. Lock order is tracker account, manager, lobby, engine. `State` has no lock of its own.
+10. Lock order is tracker account, manager, lobby, engine. `State` has no lock of its own. `browseCache` and `writtenRatings` in `internal/lobby` each have a leaf lock: nothing else is locked under it.
 11. A catalog entry is rules and view. The slug is persisted, so changing one is a data migration.
 12. An accept-loop or API failure still runs `drainServer`.
 13. Every screen fits 64x20. Measure with `AvailableContentHeight`.

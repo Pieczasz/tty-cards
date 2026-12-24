@@ -36,7 +36,7 @@ func (m *model) Init() tea.Cmd {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if handled, cmd := views.HandleCommonMsg(msg, &m.global); handled {
+	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
 		return m, cmd
 	}
 
@@ -59,11 +59,11 @@ func (m *model) View() tea.View {
 		name = p.Name
 	}
 
-	g, theme := m.global, m.global.Palette()
-	footer := views.HomeFooter(g)
-	width := styles.InnerWidth(g.Width)
+	term, theme := m.global.Terminal, m.global.Palette()
+	footer := views.HomeFooter(term)
+	width := styles.InnerWidth(term.Width)
 	notice := m.renderNotice(width)
-	budget := styles.AvailableContentHeight(g.Width, g.Height, "", footer) - 2*styles.BlockGap - noticeRows(notice)
+	budget := styles.AvailableContentHeight(term.Width, term.Height, "", footer) - 2*styles.BlockGap - noticeRows(notice)
 	title := styles.RenderFigureASCII("tty cards", width, budget-2)
 	each := max((budget-lg.Height(title))/2, 1)
 
@@ -77,7 +77,7 @@ func (m *model) View() tea.View {
 	if notice != "" {
 		hero = append(hero, "", notice)
 	}
-	return tea.NewView(views.RenderCenteredLayout(g, "", styles.JoinVertical(lg.Center, hero...), footer))
+	return tea.NewView(views.RenderCenteredLayout(term, "", styles.JoinVertical(lg.Center, hero...), footer))
 }
 
 func (m *model) renderNotice(width int) string {

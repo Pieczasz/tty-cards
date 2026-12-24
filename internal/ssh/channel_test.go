@@ -67,6 +67,9 @@ func serveDeps(tb testing.TB, deps Deps, reg *sessionRegistry) (*Server, string)
 	tb.Cleanup(func() {
 		_ = server.Close()
 		<-served
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(tb.Context()), 5*time.Second)
+		defer cancel()
+		assert.NoError(tb, server.WaitSessions(ctx), "a session outlived its test")
 	})
 	return server, listener.Addr().String()
 }
@@ -381,7 +384,7 @@ func TestNewServer_ClosesAConnectionWithNoSessionOpen(t *testing.T) {
 func TestNewServer_ClosesAChannelThatNeverAsksForAShell(t *testing.T) {
 	t.Parallel()
 	reg := newSessionRegistry(cellBudget, extraCellBudget)
-	reg.sessionlessTimeout = 500 * time.Millisecond
+	reg.sessionlessTimeout = 2 * time.Second
 	addr, tracker := startServerWithRegistry(t, stubUserRepo{user: &db.User{ID: testutil.UID(97), Username: "idler"}}, reg)
 	client := dialInProcess(t, addr, "idler")
 	connectionGone := make(chan struct{})

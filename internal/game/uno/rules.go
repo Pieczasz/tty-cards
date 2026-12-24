@@ -199,7 +199,7 @@ func (r *Rules) OnPlayerLeave(state *game.State, playerID string) {
 }
 
 // The engine leaves the cursor on the leaver's old index, which is the clockwise neighbour: wrong on a reversed table.
-func (r *Rules) AfterPlayerRemoved(state *game.State, removedIndex int) game.LeaveOutcome {
+func (r *Rules) AfterPlayerRemoved(state *game.State, removedIndex int) (game.LeaveOutcome, error) {
 	extra := game.ExtraOf[State](state)
 	leaverWasOnTurn := extra.leaverWasOnTurn
 	extra.leaverWasOnTurn = false
@@ -209,7 +209,7 @@ func (r *Rules) AfterPlayerRemoved(state *game.State, removedIndex int) game.Lea
 		seatBeforeLeaver := game.SeatAt(removedIndex-1, len(state.Players))
 		state.SetTurn(seatBeforeLeaver)
 	}
-	return game.LeaveSettled
+	return game.LeaveSettled, nil
 }
 
-func (r *Rules) Standings(state *game.State) []game.Standing { return shed.Standings(state) }
+func (r *Rules) Standings(state *game.State) []game.Placement { return shed.Standings(state) }

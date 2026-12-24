@@ -24,7 +24,7 @@ const (
 	viewFinaleOver
 )
 
-const gameKeys = "←/→ pick"
+const gameKeys = "←/→ select"
 
 // Home is matched last: its key bar is the least specific marker.
 var viewMarkers = []struct {

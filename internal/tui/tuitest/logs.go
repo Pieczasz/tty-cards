@@ -13,7 +13,7 @@ import (
 type Record struct {
 	Level   slog.Level
 	Message string
-	Ctx     context.Context //nolint:containedctx // the context is what a test inspects
+	Ctx     context.Context
 }
 
 type Logs struct {

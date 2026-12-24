@@ -3,8 +3,8 @@ package styles
 import (
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
+
+	"github.com/Pieczasz/tty-cards/internal/tui/memo"
 )
 
 type Hint struct {
@@ -80,33 +80,23 @@ type keyBarKey struct {
 	dark  bool
 }
 
-const keyBarCacheCap = 4096
-
-var (
-	keyBarCache   sync.Map
-	keyBarEntries atomic.Int64
-)
+var keyBars memo.Memo[keyBarKey, string]
 
 func (t *Theme) KeyBar(width int, hints ...Hint) string {
 	if len(hints) == 0 {
 		return ""
 	}
 	key := keyBarKey{hints: hintsKey(hints), width: width, dark: t.Dark}
-	if cached, ok := keyBarCache.Load(key); ok {
-		bar, _ := cached.(string)
-		return bar
-	}
+	return keyBars.Get(key, func() string { return t.renderKeyBar(width, hints) })
+}
+
+func (t *Theme) renderKeyBar(width int, hints []Hint) string {
 	lines := fittingLines(hints, width)
 	rendered := make([]string, len(lines))
 	for i, line := range lines {
 		rendered[i] = t.renderHints(line)
 	}
-	bar := strings.Join(rendered, "\n")
-	if keyBarEntries.Load() < keyBarCacheCap {
-		keyBarEntries.Add(1)
-		keyBarCache.Store(key, bar)
-	}
-	return bar
+	return strings.Join(rendered, "\n")
 }
 
 func hintsKey(hints []Hint) string {

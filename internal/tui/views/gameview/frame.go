@@ -1,6 +1,8 @@
 package gameview
 
 import (
+	"strconv"
+
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
@@ -23,35 +25,35 @@ func isSuperCompact(width, height int) bool {
 	return height < superCompactHeight || width < superCompactWidth
 }
 
-func RenderBands(g router.GlobalContext, top, player string, hints []styles.Hint, mid func(height int) string) string {
-	topBand := renderTopBand(g, top)
-	botBand := renderBottomBand(g, player, hints)
-	midHeight := max(g.Height-lg.Height(topBand)-lg.Height(botBand), 0)
+func RenderBands(term router.Terminal, top, player string, hints []styles.Hint, mid func(height int) string) string {
+	topBand := renderTopBand(term, top)
+	botBand := renderBottomBand(term, player, hints)
+	midHeight := max(term.Height-lg.Height(topBand)-lg.Height(botBand), 0)
 
-	return styles.Clamp(g.Width, g.Height, styles.JoinVertical(lg.Left,
-		styles.PadCenter(g.Width, topBand),
-		styles.Clamp(g.Width, midHeight, mid(midHeight)),
-		styles.PadCenter(g.Width, botBand),
+	return styles.Clamp(term.Width, term.Height, styles.JoinVertical(lg.Left,
+		styles.PadCenter(term.Width, topBand),
+		styles.Clamp(term.Width, midHeight, mid(midHeight)),
+		styles.PadCenter(term.Width, botBand),
 	))
 }
 
-func renderTopBand(g router.GlobalContext, top string) string {
-	if isSuperCompact(g.Width, g.Height) {
-		return styles.Clamp(g.Width, 0, top)
+func renderTopBand(term router.Terminal, top string) string {
+	if isSuperCompact(term.Width, term.Height) {
+		return styles.Clamp(term.Width, styles.Unlimited, top)
 	}
-	return styles.Clamp(g.Width, 0, styles.MarginTop(1, top))
+	return styles.Clamp(term.Width, styles.Unlimited, styles.MarginTop(1, top))
 }
 
-func renderBottomBand(g router.GlobalContext, player string, hints []styles.Hint) string {
-	hintLine := styles.CentreWrapped(g.Width, g.Palette().KeyBar(g.Width, hints...))
+func renderBottomBand(term router.Terminal, player string, hints []styles.Hint) string {
+	hintLine := styles.CentreWrapped(term.Width, term.Palette().KeyBar(term.Width, hints...))
 
 	var band string
-	if IsCompact(g.Width, g.Height) {
+	if IsCompact(term.Width, term.Height) {
 		band = styles.JoinVertical(lg.Center, player, hintLine)
 	} else {
 		band = styles.MarginBottom(1, styles.JoinVertical(lg.Center, player, styles.MarginTop(1, hintLine)))
 	}
-	return styles.Clamp(g.Width, 0, band)
+	return styles.Clamp(term.Width, styles.Unlimited, band)
 }
 
 func RenderTableRow(width, height int, left, center, right string) string {
@@ -78,27 +80,26 @@ func maxSideWidth(width int) int {
 }
 
 var (
-	PickHint  = styles.Hint{Key: "←/→", Label: "pick"}
-	JumpHint  = styles.Hint{Key: "0-9", Label: "jump"}
-	LeaveHint = styles.Hint{Key: components.KeyEsc, Label: "leave"}
+	SelectHint = styles.Hint{Key: "←/→", Label: "select"}
+	JumpHint   = styles.Hint{Key: "0-9", Label: "jump"}
+	LeaveHint  = styles.Hint{Key: components.KeyEsc, Label: "leave"}
 
-	handKeyHints    = []styles.Hint{PickHint, JumpHint, {Key: components.KeyEnter, Label: "play"}, {Key: "d", Label: "draw"}, LeaveHint}
-	WaitingKeyHints = []styles.Hint{PickHint, JumpHint, LeaveHint}
+	handKeyHints    = []styles.Hint{SelectHint, JumpHint, {Key: components.KeyEnter, Label: "play"}, {Key: "d", Label: "draw"}, LeaveHint}
+	WaitingKeyHints = []styles.Hint{SelectHint, JumpHint, LeaveHint}
 	pickerKeyHints  = []styles.Hint{
-		{Key: "←/→/↑/↓", Label: "choose"}, {Key: components.KeyEnter, Label: "pick"}, {Key: components.KeyEsc, Label: "back"},
+		{Key: "←/→/↑/↓", Label: "select"}, {Key: components.KeyEnter, Label: "pick"}, {Key: components.KeyEsc, Label: "back"},
 	}
 )
 
-var (
-	nextHandHints  = []styles.Hint{{Key: components.KeyEnter, Label: "next hand"}, LeaveHint}
-	awaitDealHints = []styles.Hint{{Label: "waiting for the next hand"}, LeaveHint}
-)
-
-func (s *Session) NextHandHints() []styles.Hint {
-	if s.Base.MyTurn {
-		return nextHandHints
+func (s *Session) DealHints(nextHand int, leave styles.Hint) []styles.Hint {
+	deal := "deal hand " + strconv.Itoa(nextHand)
+	switch {
+	case s.Base.MyTurn:
+		return []styles.Hint{{Key: components.KeyEnter, Label: deal}, leave}
+	case s.Base.CurrentPlayerName == "":
+		return []styles.Hint{{Label: "waiting for the next hand"}, leave}
 	}
-	return awaitDealHints
+	return []styles.Hint{{Label: "waiting for " + s.Base.CurrentPlayerName + " to " + deal}, leave}
 }
 
 func HandWidth(width int) int {
@@ -119,14 +120,13 @@ const (
 )
 
 func HandLayout(width, height, handSize, opponents int) (rows int, miniPiles bool) {
-	rows = HandRows(width, height)
-	if FansHand(handSize, HandWidth(width), rows) {
-		return rows, false
+	fans := func(rows int) bool { return FansHand(handSize, HandWidth(width), rows) }
+	underPiles := HandRows(width, height)
+	underMiniPiles := handRowsBeside(width, height, max(miniTableRows, crowdRows(opponents)))
+	if !fans(underPiles) && fans(underMiniPiles) {
+		return underMiniPiles, true
 	}
-	if mini := handRowsBeside(width, height, max(miniTableRows, crowdRows(opponents))); FansHand(handSize, HandWidth(width), mini) {
-		return mini, true
-	}
-	return rows, false
+	return underPiles, false
 }
 
 func crowdRows(opponents int) int {
@@ -140,7 +140,7 @@ func HandRows(width, height int) int {
 
 func handRowsBeside(width, height, table int) int {
 	if !IsCompact(width, height) {
-		return 0
+		return unlimitedRows
 	}
 	top := opponentRows
 	if isSuperCompact(width, height) {

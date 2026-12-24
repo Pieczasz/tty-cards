@@ -1,6 +1,7 @@
 package finale
 
 import (
+	"iter"
 	"strings"
 	"unicode/utf8"
 
@@ -19,9 +20,7 @@ type canvas struct {
 }
 
 func newCanvas(w, h int) *canvas {
-	c := &canvas{w: max(w, 0), h: max(h, 0)}
-	c.cells = make([]cell, c.w*c.h)
-	return c
+	return &canvas{w: w, h: h, cells: make([]cell, w*h)}
 }
 
 func (c *canvas) inside(x, y int) bool {
@@ -49,13 +48,25 @@ func (c *canvas) blank(x, y int) bool {
 }
 
 func (c *canvas) text(x, y int, s, pen string) {
-	for i, r := range []rune(s) {
-		c.set(x+i, y, string(r), pen)
+	for i, glyph := range glyphs(s) {
+		c.set(x+i, y, glyph, pen)
 	}
 }
 
 func (c *canvas) centred(x, w, y int, s, pen string) {
-	c.text(x+(w-len([]rune(s)))/2, y, s, pen)
+	c.text(x+(w-utf8.RuneCountInString(s))/2, y, s, pen)
+}
+
+func glyphs(s string) iter.Seq2[int, string] {
+	return func(yield func(int, string) bool) {
+		for i := 0; s != ""; i++ {
+			_, size := utf8.DecodeRuneInString(s)
+			if !yield(i, s[:size]) {
+				return
+			}
+			s = s[size:]
+		}
+	}
 }
 
 func (c *canvas) blit(x, y int, rows [][]cell) {

@@ -3,6 +3,7 @@ package gameviewtest_test
 import (
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/db"
@@ -163,6 +164,7 @@ func TestFinale_EnterOnTheResultStillLeavesForTheLobby(t *testing.T) {
 		m.Watch(func() { everyoneElseLeaves(t, tb) })
 		m.Continue(t)
 
+		time.Sleep(theGuardIsOver)
 		_, cmd := m.Update(tuitest.Key("enter"))
 		require.NotNil(t, cmd)
 		change, ok := cmd().(router.ChangeViewMsg)

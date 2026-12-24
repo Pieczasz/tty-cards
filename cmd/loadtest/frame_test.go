@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/db"
@@ -238,30 +240,33 @@ func playable(engine *game.Engine, seat string) bool {
 
 func TestChoose_EveryMoveIsLegalAndPlaysWhenItCan(t *testing.T) {
 	t.Parallel()
-	for g := range 10 {
-		engine := game.NewEngine(&logic.Rules{}, testutil.NamedPlayers("alice", "bob", "carol"))
-		require.NoError(t, engine.Start())
-		t.Cleanup(engine.Close)
+	synctest.Test(t, func(t *testing.T) {
+		for g := range 10 {
+			engine := game.NewEngine(&logic.Rules{}, testutil.NamedPlayers("alice", "bob", "carol"))
+			require.NoError(t, engine.Start())
+			t.Cleanup(engine.Close)
 
-		for turn := 0; !engine.IsFinished(); turn++ {
-			require.Less(t, turn, 500, "game %d never ended", g)
-			seat := engine.CurrentPlayerID()
-			n := slices.IndexFunc(engine.Snapshot().Players, func(p game.PlayerSnapshot) bool { return p.ID == seat })
-			m := seatView(t, engine, n+1)
-			frame := m.View().Content
-			mv := parseCrazy(frameLines(frame)).choose()
-			require.Equal(t, mv.keys == "d", !playable(engine, seat), "game %d turn %d: %q\n%s", g, turn, mv.keys, ansi.Strip(frame))
+			for turn := 0; !engine.IsFinished(); turn++ {
+				require.Less(t, turn, 500, "game %d never ended", g)
+				seat := engine.CurrentPlayerID()
+				n := slices.IndexFunc(engine.Snapshot().Players, func(p game.PlayerSnapshot) bool { return p.ID == seat })
+				m := seatView(t, engine, n+1)
+				frame := m.View().Content
+				mv := parseCrazy(frameLines(frame)).choose()
+				require.Equal(t, mv.keys == "d", !playable(engine, seat), "game %d turn %d: %q\n%s", g, turn, mv.keys, ansi.Strip(frame))
 
-			m = press(m, mv.keys)
-			if mv.wild {
-				require.True(t, parseCrazy(frameLines(m.View().Content)).picker, "an eight opens the suit picker")
-				press(m, keyEnter)
+				m = press(m, mv.keys)
+				if mv.wild {
+					require.True(t, parseCrazy(frameLines(m.View().Content)).picker, "an eight opens the suit picker")
+					time.Sleep(unreadScreenPause)
+					press(m, keyEnter)
+				}
+				closeView(m)
+				require.True(t, engine.IsFinished() || engine.CurrentPlayerID() != seat,
+					"game %d turn %d: the engine refused %q", g, turn, mv.keys)
 			}
-			closeView(m)
-			require.True(t, engine.IsFinished() || engine.CurrentPlayerID() != seat,
-				"game %d turn %d: the engine refused %q", g, turn, mv.keys)
 		}
-	}
+	})
 }
 
 func TestSelectKeys(t *testing.T) {

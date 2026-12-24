@@ -102,7 +102,7 @@ func (m *joinModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.refreshOnOwnTick(tick)
 		return m, cmd
 	}
-	if handled, cmd := views.HandleCommonMsg(msg, &m.global); handled {
+	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
 		return m, cmd
 	}
 
@@ -167,11 +167,12 @@ func (m *joinModel) handleBrowsing(key string) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
+	if _, dy, ok := components.ArrowStep(key); ok {
+		m.cursor = components.StepCursor(m.cursor, dy, len(m.entries)-1)
+		return m, nil
+	}
+
 	switch key {
-	case components.KeyUp, "k":
-		m.cursor = components.StepCursor(m.cursor, -1, len(m.entries)-1)
-	case components.KeyDown, "j":
-		m.cursor = components.StepCursor(m.cursor, +1, len(m.entries)-1)
 	case "g":
 		m.cycleGame()
 	case "m":
@@ -240,14 +241,12 @@ func (m *joinModel) modeLabel() string {
 		return "casual"
 	case lobby.BrowseAny:
 	}
-	return anyFilter
+	return "any mode"
 }
 
 func (m *joinModel) gameIndex(slug string) int {
 	return slices.IndexFunc(m.games, func(g game.Module) bool { return g.Slug == slug })
 }
-
-const anyFilter = "any"
 
 func (m *joinModel) gameLabel() string {
 	slug := m.filter.Slug
@@ -257,18 +256,18 @@ func (m *joinModel) gameLabel() string {
 	if slug != "" {
 		return slug
 	}
-	return anyFilter
+	return "any game"
 }
 
 func (m *joinModel) filterLine() string {
-	tables := "all"
+	lobbies := "all lobbies"
 	if m.filter.OnlyWithRoom {
-		tables = "with seats"
+		lobbies = "with seats"
 	}
-	return m.global.Palette().KeyBar(0,
-		m.filterHint("g", "game: "+m.gameLabel()),
-		m.filterHint("m", "mode: "+m.modeLabel()),
-		m.filterHint("o", "tables: "+tables))
+	return m.global.Palette().KeyBar(m.textWidth(),
+		m.filterHint("g", m.gameLabel()),
+		m.filterHint("m", m.modeLabel()),
+		m.filterHint("o", lobbies))
 }
 
 func (m *joinModel) filterHint(key, label string) styles.Hint {
@@ -286,11 +285,9 @@ const (
 	colRating = 4
 )
 
-const markerColumn = " "
-
 // Everything but the row marker starts one column in, so the marker hangs outside the text.
 func besideMarker(s string) string {
-	return styles.JoinHorizontal(lg.Top, markerColumn, s)
+	return styles.JoinHorizontal(lg.Top, noRowCursor, s)
 }
 
 var browseTable = components.Table{
@@ -300,7 +297,7 @@ var browseTable = components.Table{
 		{Title: "Mode", Width: colMode},
 		{Title: "Elo", Width: colRating, Right: true},
 	},
-	Lead: markerColumn,
+	Lead: noRowCursor,
 }
 
 func (m *joinModel) renderRow(entry lobby.BrowseEntry, selected bool) string {
@@ -311,9 +308,9 @@ func (m *joinModel) renderRow(entry lobby.BrowseEntry, selected bool) string {
 		mode = theme.Accented.Render(styles.PadTruncate("ranked", colMode))
 	}
 
-	marker := markerColumn
+	marker := noRowCursor
 	if selected {
-		marker = theme.PlayerItemSelected.Render(">")
+		marker = theme.PlayerItemSelected.Render(rowCursor)
 	}
 	return marker + browseTable.Row(
 		styles.PadTruncate(entry.GameName, colGame),
@@ -333,7 +330,7 @@ func (m *joinModel) visibleWindow(rows int) (start, end int) {
 
 func (m *joinModel) renderList(rows int) string {
 	if len(m.entries) == 0 {
-		return besideMarker(m.renderNoTables())
+		return besideMarker(m.renderNoLobbies())
 	}
 
 	start, end := m.visibleWindow(rows)
@@ -341,31 +338,33 @@ func (m *joinModel) renderList(rows int) string {
 	for i := start; i < end; i++ {
 		cells = append(cells, m.renderRow(m.entries[i], !m.writingCode && m.cursor == i))
 	}
-	pager := m.global.Palette().Dim.Render(
-		fmt.Sprintf("%d-%d of %d  ↑/↓ scroll", start+1, end, len(m.entries)))
+	pager := fmt.Sprintf("%d-%d of %d", start+1, end, len(m.entries))
+	if !m.writingCode {
+		pager += " · ↑/↓ scroll"
+	}
 	tbl := browseTable
 	tbl.PadTo = rows
-	return tbl.Render(m.global.Palette(), cells) + "\n" + besideMarker(pager)
+	return tbl.Render(m.global.Palette(), cells) + "\n" + besideMarker(m.global.Palette().Dim.Render(pager))
 }
 
-const noTablesMatch = "No tables match right now."
+const noLobbiesMatch = "No lobbies match right now."
 
-func (m *joinModel) renderNoTables() string {
+func (m *joinModel) renderNoLobbies() string {
 	muted := m.global.Palette().Muted
-	withFilterHint := lg.Wrap(muted.Render(m.noTablesNotice()), m.textWidth(), "")
+	withFilterHint := lg.Wrap(muted.Render(m.noLobbiesNotice()), m.textWidth(), "")
 	if !m.writingCode {
 		return withFilterHint
 	}
 	w, h := lg.Size(withFilterHint)
-	return lg.NewStyle().Width(w).Height(h).Render(muted.Render(noTablesMatch))
+	return lg.NewStyle().Width(w).Height(h).Render(muted.Render(noLobbiesMatch))
 }
 
-func (m *joinModel) noTablesNotice() string {
+func (m *joinModel) noLobbiesNotice() string {
 	keys := m.narrowedFilterKeys()
 	if len(keys) == 0 {
-		return noTablesMatch
+		return noLobbiesMatch
 	}
-	return strings.TrimSuffix(noTablesMatch, ".") + " - press " + orList(keys) + " to widen the filters."
+	return noLobbiesMatch + " Press " + views.WordList(keys, "or") + " to widen the filters."
 }
 
 func (m *joinModel) narrowedFilterKeys() []string {
@@ -382,13 +381,6 @@ func (m *joinModel) narrowedFilterKeys() []string {
 	return keys
 }
 
-func orList(items []string) string {
-	if len(items) < 2 {
-		return strings.Join(items, "")
-	}
-	return strings.Join(items[:len(items)-1], ", ") + " or " + items[len(items)-1]
-}
-
 func (m *joinModel) View() tea.View {
 	key := m.renderKey()
 	if key != m.lastKey || m.lastView == "" {
@@ -399,21 +391,26 @@ func (m *joinModel) View() tea.View {
 
 var (
 	codeEntryHints = []styles.Hint{{Key: components.KeyEnter, Label: "join"}, {Key: components.KeyEsc, Label: "cancel"}}
-	browseHints    = []styles.Hint{{Key: components.KeyEnter, Label: "join"}, {Key: "c", Label: "enter code"}}
+	enterCodeHint  = styles.Hint{Key: "c", Label: "enter code"}
+	browseHints    = []styles.Hint{{Key: components.KeyEnter, Label: "join"}, enterCodeHint}
+	emptyListHints = []styles.Hint{enterCodeHint}
 )
 
 func (m *joinModel) render() string {
 	if m.writingCode {
-		return views.RenderSeatedScreen(m.global, screenTitle, codeEntryHints, m.renderContent)
+		return views.RenderSeatedScreen(m.global.Terminal, screenTitle, codeEntryHints, m.renderContent)
 	}
-	return views.RenderScreen(m.global, screenTitle, browseHints, m.renderContent)
+	hints := browseHints
+	if len(m.entries) == 0 {
+		hints = emptyListHints
+	}
+	return views.RenderScreen(m.global.Terminal, screenTitle, hints, m.renderContent)
 }
 
 func (m *joinModel) renderContent(contentHeight int) string {
 	var errLine string
 	if m.err != nil {
-		errLine = lg.Wrap(m.global.Palette().ErrorText.Render("Error: "+m.err.Error()),
-			m.textWidth(), "")
+		errLine = views.ErrorLine(m.global.Palette(), m.err, m.textWidth())
 		contentHeight -= lg.Height(errLine)
 	}
 
@@ -431,7 +428,7 @@ func (m *joinModel) renderContent(contentHeight int) string {
 }
 
 func (m *joinModel) textWidth() int {
-	return styles.InnerWidth(m.global.Width) - len(markerColumn)
+	return styles.InnerWidth(m.global.Width) - len(noRowCursor)
 }
 
 func (m *joinModel) codeInput() string {

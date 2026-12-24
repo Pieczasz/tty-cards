@@ -283,7 +283,7 @@ func TestHearts_CreateLobbyRequiresFourPlayers(t *testing.T) {
 	extra := newPlayer(testutil.UID(5), "extra")
 	require.ErrorIs(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), extra)), lobby.ErrRefused)
 	require.Equal(t, 4, l.Snapshot().Players())
-	require.False(t, l.HasPlayer(extra))
+	require.False(t, seatedAt(l, extra))
 
 	other := newPlayer(testutil.UID(6), "blair")
 	byDefault, err := manager.CreateLobby(other, lobby.WithCardGame(heartsSlug))
@@ -330,12 +330,12 @@ func leaveHeartsDuring(
 	require.NotPanics(t, func() { manager.LeaveLobby(leaver) })
 	require.True(t, engine.IsFinished())
 	require.Equal(t, game.EndReasonInterrupted, engine.EndReason())
-	require.False(t, l.HasPlayer(leaver))
+	require.False(t, seatedAt(l, leaver))
 	for _, p := range players {
 		if p == leaver {
 			continue
 		}
-		require.True(t, l.HasPlayer(p), p.ID)
+		require.True(t, seatedAt(l, p), p.ID)
 	}
 
 	standings := engine.Standings()

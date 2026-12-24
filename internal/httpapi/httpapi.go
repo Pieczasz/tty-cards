@@ -255,6 +255,7 @@ func withRateLimit(
 
 func healthHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// net/http cancels the request as soon as a client half-closes, and a probe may do that and still read the answer.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), healthTimeout)
 		defer cancel()
 		if err := deps.Health(ctx); err != nil {

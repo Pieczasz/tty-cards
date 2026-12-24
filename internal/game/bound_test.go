@@ -18,7 +18,7 @@ func (bindRules) ValidateAction(*State, Action) error { return nil }
 func (bindRules) ApplyAction(*State, Action) error    { return nil }
 func (bindRules) TimeoutAction(*State) Action         { return noopAction{} }
 func (bindRules) CheckWinCondition(*State) bool       { return false }
-func (bindRules) Standings(s *State) []Standing       { return inOrder(s.Players) }
+func (bindRules) Standings(s *State) []Placement      { return inOrder(s.Players) }
 
 func boundHand(b *BoundEngine) []deck.Card {
 	_, hand, _ := b.Frame(nil)

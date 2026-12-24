@@ -44,7 +44,8 @@ use about 0.2 in practice. The per-service arithmetic is the header comment of
 
 ## Configuration
 
-The backend reads these from its environment, or from `.env` for a bare binary.
+The backend reads these from its environment, and a bare binary also from `.env` in its
+working directory, unless `ENV=production`. The environment wins over the file.
 Compose sets the backend's environment itself, in `compose.yaml`; `.env` there
 supplies only `DB_PASSWORD`, `DB_NAME`, `SERVICE_VERSION` and the compose-level
 variables below. Full list with comments: [`.env.example`](../.env.example).
@@ -59,8 +60,8 @@ variables below. Full list with comments: [`.env.example`](../.env.example).
 | `SSH_KEY_PATH` | `.tty-cards/host_key` | host key; compose uses `/data/ssh/server` in the `ssh-keys` volume |
 | `SERVICE_VERSION` | the build's module version | stamped on `service.version` so dashboards can tell deploys apart. Compose passes it through and reports `dev` without it; `scripts/deploy.sh` writes `git describe` into `.env`, so a later `docker compose up -d` keeps it |
 | `RATE_LIMIT_CONNECTIONS` / `RATE_LIMIT_WINDOW` | `5` / `1s` | SSH auth attempts per client network (IPv6 /64), and 16 times that per IPv6 /48. The window is a Go duration |
-| `REGISTRATION_LIMIT` / `REGISTRATION_WINDOW` | `5` / `1h` | new accounts per client network (IPv6 /64) |
-| `REGISTRATION_LIMIT_WIDE` | `20` | new accounts per IPv6 /48 per window; IPv4 stays per address |
+| `REGISTRATION_LIMIT` / `REGISTRATION_WINDOW` | `5` / `1h` | new accounts per client network (IPv6 /64); compose sets the limit to 40 |
+| `REGISTRATION_LIMIT_WIDE` | `20` | new accounts per IPv6 /48 per window. An IPv4 address spends this one too, so keep it at or above `REGISTRATION_LIMIT`; compose sets 40 |
 | `REGISTRATION_GLOBAL_LIMIT` | `600` | new accounts across every network per window |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | `localhost` / `5432` / `tty_cards` | compose: `db`, `5432`, `${DB_NAME:-tty_cards}` |
 | `DB_USER` | `postgres` | a bare binary only. Compose always logs in as `tty_cards`, which is not a superuser ([below](#the-applications-database-role)) |
@@ -75,8 +76,10 @@ variables below. Full list with comments: [`.env.example`](../.env.example).
 | `LOG_LEVEL` | `INFO` | stderr and OTLP both |
 
 Booleans take what Go's `strconv.ParseBool` does (`1`, `t`, `true`, `0`, `f`,
-`false`, any case); anything else fails the boot, and the error lists every invalid
-variable at once.
+`false`, any case). Ports are 1 to 65535. A bad value fails the boot, and the error
+lists every invalid variable at once. An unknown `ENV` and an `.env` that cannot be
+read are reported alone, because the rest depends on them; the error names the line of
+`.env`, never its contents.
 
 Compose itself reads, from `.env` or the shell:
 
@@ -101,7 +104,9 @@ itself (Alloy, Loki, Tempo, Alertmanager) so a dead component alerts instead of
 going quiet. Alerts go to Alertmanager, which sends them to Telegram once the
 secrets are on the host (first deploy, step 9).
 
-Rules: `internal/config/prometheus/alerts.yml` (the game) and
+Rules: `internal/config/prometheus/alerts.yml` (the game, including
+`DatabaseUnreachable` two to three minutes into a Postgres outage, and
+`BackendMetricsAbsent` when the backend is down or never got as far as its database) and
 `alerts-pipeline.yml` (the pipeline and the host, including `OOMKill` on any kernel
 OOM kill, `HostMemoryLow` under 10% available for 10 minutes, and `CertificateExpiring`), each with a
 `*_test.yml` that CI runs through `promtool test rules`.
@@ -229,7 +234,8 @@ an SSH key.
 12. **External uptime check.** Every alert above comes from this host, so a dead
     host is silent. Point an outside monitor at `https://<domain>/api/v1/leaderboard`
     and TCP port 22. The leaderboard answers 503 within about 5 minutes of the database
-    going away, which no alert here covers; `/api/v1/stats` answers from memory.
+    going away, so it also covers a `DatabaseUnreachable` that could not be sent;
+    `/api/v1/stats` answers from memory.
 13. **Backups.** Set up an rclone `crypt` remote and the systemd timer with its
     failure alert ([Backups](#backups)). The policy says the off-site copy is in the EU:
     choose that region, or change the policy. Then prove the whole path once, reading
@@ -529,7 +535,7 @@ What players see:
 - **`proxy` restarts** (an nginx image bump or `nginx.conf` change) drop every SSH
   session at once. Do them when few are playing.
 - **A backend restart** (any code change) refuses new games at once, gives sessions
-  up to 30 s to end, then shows every player "The server is restarting - please
+  up to 30 s to end, then shows every player "The server is restarting. Please
   reconnect in a moment." Matches still unfinished are recorded without a rating
   change. The new backend accepts sessions as soon as it is healthy.
 - **A db restart** (`pg_hba.conf`, a Postgres image bump) makes the backend's
@@ -541,10 +547,10 @@ What players see:
 **A failed migration.** `deploy.sh` stops there, and the old backend keeps running
 against the schema as the failed migration left it. Do not run `docker compose up -d`
 until it is fixed: compose removes the old backend before it runs `migrate`, so the game
-would go down and stay down. The error is in the deploy's own output. A
-Postgres migration file runs as one transaction only if it says so, so a failure
-can leave part of it applied and `schema_migrations` marked dirty at that version.
-Either undo the partial change by hand and force the previous version:
+would go down and stay down. The error is in the deploy's own output. `migrate` sends a
+file to Postgres in one piece, so a failure undoes the whole file (unless it holds a
+`COMMIT` of its own) and leaves only `schema_migrations` marked dirty at that version.
+Either force the previous version, which clears the mark:
 
 ```sh
 docker compose run --rm migrate -path=/migrations \
@@ -557,4 +563,5 @@ then fix the migration and deploy again; or go back to the backup step 1 took:
 **Image pins.** Every image in `compose.yaml` is pinned by tag and digest, and
 Dependabot moves them. The Postgres image is pinned twice: `compose.yaml`'s `db`
 service and `postgresImage` in `internal/testutil/db.go`, which CI requires to be
-equal, so a Postgres bump changes both in one pull request.
+equal, so a Postgres bump changes both in one pull request. The same goes for the
+Go image in `cmd/server/Dockerfile` and the version in `go.mod`.

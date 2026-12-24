@@ -124,6 +124,8 @@ func (r *Rules) OnPlayerLeave(state *game.State, playerID string) {
 	game.ExtraOf[State](state).Leave(state, playerID)
 }
 
-func (r *Rules) AfterPlayerRemoved(_ *game.State, _ int) game.LeaveOutcome { return game.LeaveSettled }
+func (r *Rules) AfterPlayerRemoved(_ *game.State, _ int) (game.LeaveOutcome, error) {
+	return game.LeaveSettled, nil
+}
 
-func (r *Rules) Standings(state *game.State) []game.Standing { return shed.Standings(state) }
+func (r *Rules) Standings(state *game.State) []game.Placement { return shed.Standings(state) }

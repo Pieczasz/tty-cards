@@ -115,7 +115,7 @@ COMMIT;
 SQL
 
 # The key goes in through a created-but-stopped backend: its image has no shell, and
-# docker cp writes into the container's volumes without starting it - into the
+# docker cp writes into the container's volumes without starting it, and into the
 # volume itself only, since the rest of that filesystem is read-only. -a keeps the
 # owner (the image's nonroot user) the archive recorded.
 docker compose create backend

@@ -15,8 +15,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-type table struct {
-	phase            logic.Phase
+type tableState struct {
+	handPhase        logic.Phase
 	heartsBroken     bool
 	trickCards       map[string]deck.Card
 	trickTaker       string
@@ -30,7 +30,7 @@ type table struct {
 
 type model struct {
 	gameview.Session
-	table
+	tableState
 
 	passSelected map[deck.Card]struct{}
 }
@@ -48,19 +48,22 @@ func New(global router.GlobalContext, table *game.BoundEngine, slug string) tea.
 }
 
 func (m *model) syncState() {
-	var t table
+	var t tableState
 	m.Sync(func(state *game.State) { t = readTable(state) })
-	m.table = t
+	m.tableState = t
+	if m.handPhase == logic.PhaseHandOver {
+		m.NoteResult(m.handNumber)
+	}
 	m.prunePassSelection()
 }
 
-func readTable(state *game.State) table {
+func readTable(state *game.State) tableState {
 	s, ok := state.Extra.(*logic.State)
 	if !ok {
-		return table{}
+		return tableState{}
 	}
-	return table{
-		phase:            s.Phase,
+	return tableState{
+		handPhase:        s.Phase,
 		heartsBroken:     s.HeartsBroken,
 		trickCards:       maps.Clone(s.TrickCards),
 		trickTaker:       s.TrickTaker(),
@@ -74,7 +77,7 @@ func readTable(state *game.State) table {
 }
 
 func (m *model) prunePassSelection() {
-	if m.phase != logic.PhasePassing || !m.Base.MyTurn {
+	if m.handPhase != logic.PhasePassing || !m.Base.MyTurn {
 		m.clearPassSelection()
 		return
 	}

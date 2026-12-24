@@ -67,8 +67,8 @@ func TestCardSlotWidth_SumsToTheRenderedFan(t *testing.T) {
 
 	for _, n := range []int{1, 2, 3, 5, 7, 13} {
 		for _, maxWidth := range []int{0, 40, 64, 80, 100, 120, 200} {
-			tuck := FanTuck(n, 1, maxWidth)
-			if tuck == 0 {
+			tuck, fits := FanTuck(n, 1, maxWidth)
+			if !fits {
 				continue
 			}
 			t.Run(fmt.Sprintf("cards=%d/width=%d/tuck=%d", n, maxWidth, tuck), func(t *testing.T) {
@@ -101,8 +101,8 @@ func TestCardSlotWidth_SumsToTheRenderedFanWithSeveralPicked(t *testing.T) {
 
 	for _, n := range []int{1, 5, 7, 13} {
 		for _, maxWidth := range []int{0, 64, 100, 200} {
-			tuck := FanTuck(n, 1, maxWidth)
-			if tuck == 0 {
+			tuck, fits := FanTuck(n, 1, maxWidth)
+			if !fits {
 				continue
 			}
 			t.Run(fmt.Sprintf("cards=%d/width=%d/tuck=%d", n, maxWidth, tuck), func(t *testing.T) {
@@ -127,27 +127,38 @@ func TestRenderFan_ClosesEveryStagedCard(t *testing.T) {
 	theme := styles.NewTheme(true)
 
 	hand := testHand(7)
-	flat := tuitest.StripANSI(RenderFan(theme, FrenchPack, hand, map[int]struct{}{1: {}, 3: {}}, overlapWidth))
+	flat := tuitest.StripANSI(RenderFan(theme, FrenchPack, hand, map[int]struct{}{1: {}, 3: {}}, WidestTuck))
 	assert.Equal(t, 3, strings.Count(flat, "╮"), "two staged cards plus the rightmost one")
 
-	assert.Empty(t, RenderFan(theme, FrenchPack, nil, nil, overlapWidth), "no cards, nothing to draw")
+	assert.Empty(t, RenderFan(theme, FrenchPack, nil, nil, WidestTuck), "no cards, nothing to draw")
 }
 
 func TestFanTuck_GivesUpWhenNoFanFits(t *testing.T) {
 	t.Parallel()
 
-	assert.Zero(t, FanTuck(13, 1, 40), "no tuck fits thirteen cards in forty columns")
-	assert.Equal(t, overlapWidth, FanTuck(5, 1, 0), "a zero budget is unbounded, so nothing is tucked")
-	assert.Equal(t, overlapWidth, FanTuck(0, 1, 80), "an empty hand tucks nothing")
-	assert.Equal(t, overlapWidth, FanTuck(-1, 1, 80), "neither does a nonsensical one")
+	_, fits := FanTuck(13, 1, 40)
+	assert.False(t, fits, "no tuck fits thirteen cards in forty columns")
+
+	for _, tc := range []struct {
+		name        string
+		n, maxWidth int
+	}{
+		{name: "an unlimited width tucks nothing", n: 5, maxWidth: styles.Unlimited},
+		{name: "an empty hand tucks nothing", n: 0, maxWidth: 80},
+		{name: "neither does a nonsensical one", n: -1, maxWidth: 80},
+	} {
+		tuck, fits := FanTuck(tc.n, 1, tc.maxWidth)
+		assert.True(t, fits, tc.name)
+		assert.Equal(t, WidestTuck, tuck, tc.name)
+	}
 }
 
-func TestRenderStrip_MarksStagedCardsApartFromTheCursor(t *testing.T) {
+func TestStrip_MarksStagedCardsApartFromTheCursor(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
 
 	hand := testHand(4)
-	out := tuitest.StripANSI(RenderStrip(theme, FrenchPack, hand, map[int]struct{}{0: {}}, 1, 0, 0))
+	out := tuitest.StripANSI(Strip{Cards: hand, Staged: map[int]struct{}{0: {}}, Cursor: 1}.Render(theme))
 
 	assert.Contains(t, out, "*", "a staged card is starred")
 	assert.Contains(t, out, ">", "the cursor is an arrow")
@@ -155,26 +166,26 @@ func TestRenderStrip_MarksStagedCardsApartFromTheCursor(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(out, ">"))
 	assert.NotContains(t, out, "\n", "an unbounded width keeps the hand on one row")
 
-	assert.Empty(t, RenderStrip(theme, FrenchPack, nil, nil, 0, 20, 0), "no cards, nothing to draw")
+	assert.Empty(t, Strip{Cards: nil, MaxWidth: 20}.Render(theme), "no cards, nothing to draw")
 }
 
-func TestRenderStrip_ScrollsToTheCursorPastMaxRows(t *testing.T) {
+func TestStrip_ScrollsToTheCursorPastMaxRows(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
 	hand := testHand(10)
 
 	for cursor := -1; cursor < len(hand); cursor++ {
-		out := tuitest.StripANSI(RenderStrip(theme, FrenchPack, hand, nil, cursor, 8, 2))
+		out := tuitest.StripANSI(Strip{Cards: hand, Cursor: cursor, MaxWidth: 8, MaxRows: 2}.Render(theme))
 		assert.Len(t, strings.Split(out, "\n"), 2, "cursor %d: the strip outgrew its rows", cursor)
 		if cursor >= 0 {
 			assert.Contains(t, out, ">", "cursor %d scrolled out of view", cursor)
 		}
 	}
-	assert.Equal(t, tuitest.StripANSI(RenderStrip(theme, FrenchPack, hand, nil, 0, 10, 0)),
-		tuitest.StripANSI(RenderStrip(theme, FrenchPack, hand, nil, 0, 10, 5)), "a strip that fits is not cut")
+	assert.Equal(t, tuitest.StripANSI(Strip{Cards: hand, MaxWidth: 10}.Render(theme)),
+		tuitest.StripANSI(Strip{Cards: hand, MaxWidth: 10, MaxRows: 5}.Render(theme)), "a strip that fits is not cut")
 }
 
-func TestRenderStrip_CountsTheCardsItScrolledAway(t *testing.T) {
+func TestStrip_CountsTheCardsItScrolledAway(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
 	hand := testHand(45)
@@ -182,7 +193,7 @@ func TestRenderStrip_CountsTheCardsItScrolledAway(t *testing.T) {
 	marker := regexp.MustCompile(`([↑↓])(\d+)`)
 
 	for cursor := range hand {
-		out := tuitest.StripANSI(RenderStrip(theme, FrenchPack, hand, nil, cursor, maxWidth, maxRows))
+		out := tuitest.StripANSI(Strip{Cards: hand, Cursor: cursor, MaxWidth: maxWidth, MaxRows: maxRows}.Render(theme))
 		hidden := map[string]int{}
 		for _, m := range marker.FindAllStringSubmatch(out, -1) {
 			hidden[m[1]], _ = strconv.Atoi(m[2])
@@ -193,17 +204,17 @@ func TestRenderStrip_CountsTheCardsItScrolledAway(t *testing.T) {
 		assert.LessOrEqual(t, lg.Width(out), maxWidth, "cursor %d: the marker overran the strip", cursor)
 		assert.Contains(t, out, ">", "cursor %d scrolled out of view", cursor)
 	}
-	assert.Contains(t, tuitest.StripANSI(RenderStrip(theme, FrenchPack, hand, nil, 0, maxWidth, maxRows)), "↓",
+	assert.Contains(t, tuitest.StripANSI(Strip{Cards: hand, MaxWidth: maxWidth, MaxRows: maxRows}.Render(theme)), "↓",
 		"the start of a long hand says more follow")
-	assert.NotRegexp(t, marker, tuitest.StripANSI(RenderStrip(theme, FrenchPack, testHand(24), nil, 0, maxWidth, maxRows)),
+	assert.NotRegexp(t, marker, tuitest.StripANSI(Strip{Cards: testHand(24), MaxWidth: maxWidth, MaxRows: maxRows}.Render(theme)),
 		"a strip that fits has nothing to mark")
 }
 
-func TestRenderStrip_AlwaysFitsAtLeastOneCard(t *testing.T) {
+func TestStrip_AlwaysFitsAtLeastOneCard(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
 
-	out := tuitest.StripANSI(RenderStrip(theme, FrenchPack, testHand(3), nil, 0, 1, 0))
+	out := tuitest.StripANSI(Strip{Cards: testHand(3), MaxWidth: 1}.Render(theme))
 	assert.Len(t, strings.Split(out, "\n"), 3, "one card per row when nothing else fits")
 }
 
@@ -334,25 +345,25 @@ func testHand(n int) []deck.Card {
 	return hand
 }
 
-func TestRenderStrip_TheCursorMarkerSitsAgainstItsOwnCard(t *testing.T) {
+func TestStrip_TheCursorMarkerSitsAgainstItsOwnCard(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
 	seven, nine, ten := deck.Card{Rank: deck.Seven, Suit: deck.Hearts}, deck.Card{Rank: deck.Nine, Suit: deck.Hearts}, deck.Card{Rank: deck.Ten, Suit: deck.Hearts}
 
-	out := tuitest.StripANSI(RenderStrip(theme, FrenchPack, []deck.Card{seven, nine}, nil, 1, 0, 0))
+	out := tuitest.StripANSI(Strip{Cards: []deck.Card{seven, nine}, Cursor: 1}.Render(theme))
 	assert.NotContains(t, out, "♥>", "the marker is glued to the card before it: %q", out)
 	assert.Regexp(t, `7♥[ \x{a0}]+>9♥`, out)
 
-	out = tuitest.StripANSI(RenderStrip(theme, FrenchPack, []deck.Card{seven, ten}, nil, 1, 0, 0))
+	out = tuitest.StripANSI(Strip{Cards: []deck.Card{seven, ten}, Cursor: 1}.Render(theme))
 	assert.Regexp(t, `7♥[ \x{a0}]+>10♥`, out, "a two-digit rank keeps the gap too")
 }
 
-func TestRenderStrip_ACursorOnAStagedCardShowsBoth(t *testing.T) {
+func TestStrip_ACursorOnAStagedCardShowsBoth(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
 	hand := testHand(4)
 
-	out := tuitest.StripANSI(RenderStrip(theme, FrenchPack, hand, Selection(1, 2), 1, 0, 0))
+	out := tuitest.StripANSI(Strip{Cards: hand, Staged: Selection(1, 2), Cursor: 1}.Render(theme))
 	assert.Contains(t, out, ">2♠*", "the cursor is lost on a staged card: %q", out)
 	assert.Contains(t, out, " 3♠*", "the other staged card is still starred")
 	assert.Equal(t, 1, strings.Count(out, ">"))

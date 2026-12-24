@@ -48,6 +48,7 @@ func (gt galleryTable) render(t *testing.T, theme *styles.Theme, width, height i
 	for _, k := range gt.keys {
 		_, _ = m.Update(tuitest.Key(k))
 	}
+	m.syncState()
 	if gt.after != nil {
 		gt.after(e, m)
 	}

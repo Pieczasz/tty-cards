@@ -49,7 +49,7 @@ func (r *Rules) TimeoutAction(state *game.State) game.Action {
 func (r *Rules) TurnDuration(state *game.State) time.Duration {
 	extra := game.ExtraOf[State](state)
 	if !extra.HandComplete() || extra.MatchComplete {
-		return 0
+		return game.UseEngineDefault
 	}
 	return game.NextHandTurnDuration
 }
@@ -66,7 +66,7 @@ func (r *Rules) OnGameStart(state *game.State) error {
 	extra := newMatch(state.Players)
 	state.Extra = extra
 	seatTheEnginePutOnTurn := state.CurrentTurn
-	return beginHandOrFinish(state, extra, seatTheEnginePutOnTurn)
+	return beginHand(state, extra, seatTheEnginePutOnTurn)
 }
 
 func newMatch(players []*game.Player) *State {
@@ -87,7 +87,7 @@ func (r *Rules) CheckWinCondition(state *game.State) bool {
 	return game.ExtraOf[State](state).MatchComplete
 }
 
-func (r *Rules) Standings(state *game.State) []game.Standing {
+func (r *Rules) Standings(state *game.State) []game.Placement {
 	return rankPlayers(state, game.ExtraOf[State](state))
 }
 
@@ -158,7 +158,7 @@ func validateBet(state *game.State, extra *State, action game.Action) error {
 	case ActionRaiseTo:
 		return validateRaiseTo(state, extra, p.ID, action.Amount)
 	case ActionAllIn:
-		return validateAllIn(extra, seat)
+		return extra.validateAllIn(seat)
 	}
 	return nil
 }
@@ -166,12 +166,12 @@ func validateBet(state *game.State, extra *State, action game.Action) error {
 func (r *Rules) ApplyAction(state *game.State, action game.Action) error {
 	extra := game.ExtraOf[State](state)
 	if _, isNextHand := action.(ActionNextHand); isNextHand {
-		return beginHandOrFinish(state, extra, nextFundedSeat(state, extra, extra.DealerIndex))
+		return beginHand(state, extra, nextFundedSeat(state, extra, extra.DealerIndex))
 	}
 	if err := applyBet(state, extra, action); err != nil {
 		return err
 	}
-	return resolveAfterChange(state, extra, state.CurrentTurn)
+	return continueHand(state, extra, state.CurrentTurn)
 }
 
 func applyBet(state *game.State, extra *State, action game.Action) error {

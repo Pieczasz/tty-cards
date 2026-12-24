@@ -33,7 +33,7 @@ const (
 	colGame           = 12
 	colElo            = 4
 	colPlace          = 10
-	colResult         = 14
+	colEloChange      = 14
 	twoTableMinHeight = 11
 
 	tableHeaderRows     = 2
@@ -58,6 +58,7 @@ const (
 
 type model struct {
 	global      router.GlobalContext
+	profiles    db.Profiles
 	userProfile *db.User
 	history     []db.MatchParticipant
 	err         error
@@ -74,10 +75,11 @@ type model struct {
 	notice string
 }
 
-func New(global router.GlobalContext) tea.Model {
+func New(global router.GlobalContext, profiles db.Profiles) tea.Model {
 	gameFilters := append([]game.Module{{Name: filterAllGames}}, global.Games...)
 	return &model{
 		global:        global,
+		profiles:      profiles,
 		gameFilters:   gameFilters,
 		resultFilters: []string{filterAllResults, filterWins, filterLosses},
 	}
@@ -113,7 +115,7 @@ func (m *model) load() tea.Cmd {
 		return nil
 	}
 	m.loading, m.err, m.historyErr = true, nil, nil
-	return m.global.Load(loadProfile(m.global.RequestContext(), m.global.Profiles, p.UserID))
+	return m.global.Load(loadProfile(m.global.RequestContext(), m.profiles, p.UserID))
 }
 
 func (m *model) failed() bool {
@@ -121,7 +123,7 @@ func (m *model) failed() bool {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if handled, cmd := views.HandleCommonMsg(msg, &m.global); handled {
+	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
 		return m, cmd
 	}
 	switch msg := msg.(type) {
@@ -174,12 +176,12 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *model) View() tea.View {
 	switch m.phase {
 	case deleteConfirming:
-		return tea.NewView(views.RenderSeatedScreen(m.global, screenTitle, deleteHints, m.renderContent))
+		return tea.NewView(views.RenderSeatedScreen(m.global.Terminal, screenTitle, deleteHints, m.renderContent))
 	case deleteRunning, deleteDone:
-		return tea.NewView(views.RenderSeatedScreen(m.global, screenTitle, quitOnlyHints, m.renderContent))
+		return tea.NewView(views.RenderSeatedScreen(m.global.Terminal, screenTitle, quitOnlyHints, m.renderContent))
 	case deleteIdle:
 	}
-	return tea.NewView(views.RenderScreen(m.global, screenTitle, m.actions(), m.renderContent))
+	return tea.NewView(views.RenderScreen(m.global.Terminal, screenTitle, m.actions(), m.renderContent))
 }
 
 func (m *model) actions() []styles.Hint {
@@ -269,7 +271,7 @@ var (
 	historyTable = components.Table{Cols: []components.Column{
 		{Title: "Game", Width: colGame},
 		{Title: "Place", Width: colPlace},
-		{Title: "Result", Width: colResult},
+		{Title: "Elo change", Width: colEloChange},
 	}}
 )
 
@@ -283,7 +285,7 @@ func limitRows(n, maxItems int) (show int, more bool) {
 func (m *model) rankingRows(maxItems int) []string {
 	rows := []string{rankingsTable.Header(m.global.Palette())}
 	if len(m.userProfile.Rankings) == 0 {
-		return append(rows, styles.PadTruncate("No games yet.", rankingsTable.Width()))
+		return append(rows, styles.PadTruncate("No ratings yet.", rankingsTable.Width()))
 	}
 	show, more := limitRows(len(m.userProfile.Rankings), maxItems)
 	for _, r := range m.userProfile.Rankings[:show] {
@@ -343,7 +345,7 @@ func (m *model) historyRows(maxItems int) []string {
 	show, more := limitRows(len(filtered), maxItems)
 	for _, h := range filtered[:show] {
 		rows = append(rows, historyTable.Cells(
-			h.Match.Game.Name, placementPlain(h.Placement), resultPlain(h)))
+			h.Match.Game.Name, placementPlain(h.Placement), eloChangePlain(h)))
 	}
 	if more {
 		rows = append(rows, moreRowsLine)
@@ -351,14 +353,14 @@ func (m *model) historyRows(maxItems int) []string {
 	return rows
 }
 
-func resultPlain(h db.MatchParticipant) string {
+func eloChangePlain(h db.MatchParticipant) string {
 	if !h.Match.Ranked {
 		return "casual game"
 	}
 	if h.EloDelta >= 0 {
-		return fmt.Sprintf("Elo +%d", h.EloDelta)
+		return fmt.Sprintf("+%d", h.EloDelta)
 	}
-	return fmt.Sprintf("Elo %d", h.EloDelta)
+	return strconv.Itoa(h.EloDelta)
 }
 
 func placementPlain(placement int) string {
@@ -388,7 +390,7 @@ func (m *model) openConfirm() (tea.Model, tea.Cmd) {
 	}
 	if m.global.LobbyManager != nil &&
 		m.global.LobbyManager.FindLobbyByPlayer(p) != nil {
-		m.notice = "Leave your table before deleting your account."
+		m.notice = "Leave your lobby before deleting your account."
 		return m, nil
 	}
 	m.phase = deleteConfirming
@@ -423,7 +425,7 @@ func (m *model) confirmDeletion() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.phase = deleteRunning
-	return m, deleteAccount(m.global.RequestContext(), m.global.Profiles, m.global.Player.UserID)
+	return m, deleteAccount(m.global.RequestContext(), m.profiles, m.global.Player.UserID)
 }
 
 func logFailure(ctx context.Context, doing string, err error) {

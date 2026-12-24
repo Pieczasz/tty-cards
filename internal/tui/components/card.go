@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
+	"github.com/Pieczasz/tty-cards/internal/tui/memo"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 
 	lg "charm.land/lipgloss/v2"
@@ -32,7 +32,7 @@ var pipLayout = map[deck.Rank][pipRows]string{
 	deck.Ten:   {"LCR", "C", "LR", "C", "LCR"},
 }
 
-const suitMark = '@'
+const suitMark = "@"
 
 var courtArt = map[deck.Rank][pipRows]string{
 	deck.King: {
@@ -67,26 +67,19 @@ const (
 
 type cardKey struct {
 	pack Pack
-	rank deck.Rank
-	suit deck.Suit
+	card deck.Card
 	dark bool
 }
 
-var cardCache sync.Map
+var renderedCards memo.Memo[cardKey, string]
 
 func RenderCard(t *styles.Theme, card deck.Card) string {
 	return RenderPackCard(t, FrenchPack, card)
 }
 
 func RenderPackCard(t *styles.Theme, pack Pack, card deck.Card) string {
-	key := cardKey{pack: pack, rank: card.Rank, suit: card.Suit, dark: t.Dark}
-	if cached, ok := cardCache.Load(key); ok {
-		rendered, _ := cached.(string)
-		return rendered
-	}
-	rendered := renderCard(t, pack, card)
-	cardCache.Store(key, rendered)
-	return rendered
+	key := cardKey{pack: pack, card: card, dark: t.Dark}
+	return renderedCards.Get(key, func() string { return renderCard(t, pack, card) })
 }
 
 func renderCard(t *styles.Theme, pack Pack, card deck.Card) string {
@@ -132,24 +125,19 @@ func BlankAfter(glyph string) string {
 }
 
 func faceCells(card deck.Card, suit string) [][]string {
-	rank := rankLabel(card.Rank)
-	rows := make([][]string, 0, FaceHeight)
-	rows = append(rows, rankRow(rank, false))
-	rows = append(rows, artRows(card.Rank, suit)...)
-	rows = append(rows, rankRow(rank, true))
-	return rows
+	return framedByCorners(rankLabel(card.Rank), artRows(card.Rank, suit))
 }
 
-func rankRow(rank string, mirrored bool) []string {
+func framedByCorners(corner string, art [][]string) [][]string {
+	rows := make([][]string, 0, FaceHeight)
+	rows = append(rows, textRow(corner, 0))
+	rows = append(rows, art...)
+	return append(rows, textRow(corner, faceWidth-len(corner)))
+}
+
+func textRow(text string, column int) []string {
 	cells := blankRow()
-	glyphs := strings.Split(rank, "")
-	for i, g := range glyphs {
-		if mirrored {
-			cells[faceWidth-len(glyphs)+i] = g
-			continue
-		}
-		cells[i] = g
-	}
+	copy(cells[column:], strings.Split(text, ""))
 	return cells
 }
 
@@ -157,7 +145,7 @@ func artRows(rank deck.Rank, suit string) [][]string {
 	if art, ok := courtArt[rank]; ok {
 		rows := make([][]string, 0, pipRows)
 		for _, line := range art {
-			rows = append(rows, artRow(line, suit))
+			rows = append(rows, textRow(strings.Replace(line, suitMark, suit, 1), 0))
 		}
 		return rows
 	}
@@ -167,18 +155,6 @@ func artRows(rank deck.Rank, suit string) [][]string {
 		rows = append(rows, pipRow(cols, suit))
 	}
 	return rows
-}
-
-func artRow(line, suit string) []string {
-	cells := blankRow()
-	for i, r := range []rune(line) {
-		if r == suitMark {
-			cells[i] = suit
-			continue
-		}
-		cells[i] = string(r)
-	}
-	return cells
 }
 
 const (
@@ -203,13 +179,7 @@ func pipRow(cols, suit string) []string {
 }
 
 func centredText(text string) []string {
-	cells := blankRow()
-	glyphs := strings.Split(text, "")
-	start := (faceWidth - len(glyphs)) / 2
-	for i, g := range glyphs {
-		cells[start+i] = g
-	}
-	return cells
+	return textRow(text, (faceWidth-len(text))/2)
 }
 
 func blankRow() []string {
@@ -261,33 +231,23 @@ func padLeft(s string, width int) string {
 	return strings.Repeat(" ", max(width-styles.Width(s), 0)) + s
 }
 
+type blankCardKey struct {
+	isSlot bool
+	dark   bool
+}
+
+var blankCards memo.Memo[blankCardKey, string]
+
 func EmptyCardSlot(t *styles.Theme) string {
-	return cachedChrome(chromeKey{slot: true, dark: t.Dark}, func() string {
+	return blankCards.Get(blankCardKey{isSlot: true, dark: t.Dark}, func() string {
 		blank := strings.Repeat(" ", faceWidth)
 		inner := blank + strings.Repeat("\n"+blank, FaceHeight-1)
 		return t.CardFrame.BorderForeground(t.BorderMuted).MarginTop(1).Render(inner)
 	})
 }
 
-type chromeKey struct {
-	slot bool
-	dark bool
-}
-
-var chromeCache sync.Map
-
-func cachedChrome(key chromeKey, render func() string) string {
-	if cached, ok := chromeCache.Load(key); ok {
-		s, _ := cached.(string)
-		return s
-	}
-	s := render()
-	chromeCache.Store(key, s)
-	return s
-}
-
 func FaceDownCard(t *styles.Theme) string {
-	return cachedChrome(chromeKey{dark: t.Dark}, func() string {
+	return blankCards.Get(blankCardKey{dark: t.Dark}, func() string {
 		lines := make([]string, FaceHeight)
 		fill := lg.NewStyle().Foreground(t.CardBack).Render(strings.Repeat("░", faceWidth))
 		for i := range lines {

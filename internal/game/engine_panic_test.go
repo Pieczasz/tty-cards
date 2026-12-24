@@ -17,8 +17,8 @@ func (*applyPanicRules) ApplyAction(*State, Action) error { panic("rules bug in 
 
 type standingsPanicRules struct{ *timeoutRules }
 
-func (*standingsPanicRules) TimeoutAction(*State) Action { panic("rules bug in auto-play") }
-func (*standingsPanicRules) Standings(*State) []Standing { panic("rules bug in standings") }
+func (*standingsPanicRules) TimeoutAction(*State) Action  { panic("rules bug in auto-play") }
+func (*standingsPanicRules) Standings(*State) []Placement { panic("rules bug in standings") }
 
 func endedEvent(t *testing.T, events []Event) Event {
 	t.Helper()
@@ -67,8 +67,10 @@ func TestEngine_TurnTimeout_PanickingStandingsDoesNotEscape(t *testing.T) {
 
 type leavePanicRules struct{ *timeoutRules }
 
-func (*leavePanicRules) OnPlayerLeave(*State, string)                { panic("rules bug in leave") }
-func (*leavePanicRules) AfterPlayerRemoved(*State, int) LeaveOutcome { return LeaveSettled }
+func (*leavePanicRules) OnPlayerLeave(*State, string) { panic("rules bug in leave") }
+func (*leavePanicRules) AfterPlayerRemoved(*State, int) (LeaveOutcome, error) {
+	return LeaveSettled, nil
+}
 
 func TestEngine_RemovePlayer_RulesPanicEndsTheTable(t *testing.T) {
 	t.Parallel()

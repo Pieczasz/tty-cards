@@ -362,7 +362,7 @@ func TestSessionModel_RefusalPaths(t *testing.T) {
 			repo:       stubUserRepo{err: errors.New("connection refused")},
 			tracker:    NewSessionTracker(0),
 			storeState: true,
-			wantOutput: "internal server error",
+			wantOutput: "something went wrong on our side",
 		},
 		{
 			name:       "the server is full",

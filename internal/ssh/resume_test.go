@@ -42,6 +42,6 @@ func TestSessionModel_ASessionDisplacedBeforeItResumesDoesNotCancelTheHold(t *te
 	t.Cleanup(func() { st.model.Close() })
 
 	manager.BeginShutdown()
-	assert.False(t, table.HasPlayer(player), "a session that no longer owns the slot cancelled the newer drop's hold: the seat is stranded")
+	assert.False(t, seatedAt(table, player), "a session that no longer owns the slot cancelled the newer drop's hold: the seat is stranded")
 	manager.LeaveLobby(host)
 }

@@ -2,11 +2,14 @@
 package crazyeight
 
 import (
+	"image/color"
+
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/crazyeight"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
+	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/finale"
 
@@ -22,12 +25,15 @@ type model struct {
 var suitPicker = gameview.ChoicePicker{
 	Title: "Pick a suit:",
 	Choices: []gameview.Choice{
-		{Label: components.HoldSuits("♠ Spades"), Suit: deck.Spades},
-		{Label: components.HoldSuits("♥ Hearts"), Suit: deck.Hearts},
-		{Label: components.HoldSuits("♦ Diamonds"), Suit: deck.Diamonds},
-		{Label: components.HoldSuits("♣ Clubs"), Suit: deck.Clubs},
+		{Label: components.HoldSuits("♠ Spades"), Suit: deck.Spades, Tone: black},
+		{Label: components.HoldSuits("♥ Hearts"), Suit: deck.Hearts, Tone: red},
+		{Label: components.HoldSuits("♦ Diamonds"), Suit: deck.Diamonds, Tone: red},
+		{Label: components.HoldSuits("♣ Clubs"), Suit: deck.Clubs, Tone: black},
 	},
 }
+
+func red(t *styles.Theme) color.Color   { return t.SuitRed }
+func black(t *styles.Theme) color.Color { return t.SuitDark }
 
 var moves = gameview.ShedMoves{
 	Wild: logic.IsWild,

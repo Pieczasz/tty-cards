@@ -31,8 +31,8 @@ const (
 	connIdleTimeout    = 30 * time.Minute
 	sessionlessTimeout = handshakeTimeout + 10*time.Second
 	hostKeyMode        = 0o600
-	serverFullNotice   = "The server is full right now - please try again in a few minutes.\n"
-	sessionLostNotice  = "Your session could not be started - please reconnect.\n"
+	serverFullNotice   = "The server is full right now. Please try again in a few minutes.\n"
+	sessionLostNotice  = "Your session could not be started. Please reconnect.\n"
 )
 
 type Deps struct {

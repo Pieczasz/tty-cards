@@ -29,7 +29,7 @@ func failingProfile(queries *int) fakeUsers {
 }
 
 func signedIn(repo fakeUsers) tea.Model {
-	return New(router.GlobalContext{Player: lobby.NewPlayer(alice()), Profiles: repo})
+	return New(router.GlobalContext{Player: lobby.NewPlayer(alice())}, repo)
 }
 
 func TestInit_ASecondLoadIsNotStartedWhileOneIsInFlight(t *testing.T) {

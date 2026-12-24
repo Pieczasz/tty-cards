@@ -29,7 +29,12 @@ func rankedByCardsLeft(seats []game.PlayerSnapshot) []game.Standing {
 	for _, seat := range seats {
 		state.Players = append(state.Players, &game.Player{ID: seat.ID, Name: seat.Name, Cards: make([]deck.Card, seat.HandSize)})
 	}
-	return shed.Standings(state)
+	placed := shed.Standings(state)
+	standings := make([]game.Standing, len(placed))
+	for i, p := range placed {
+		standings[i] = game.Standing{Player: p.Player, Place: p.Place}
+	}
+	return standings
 }
 
 func seat(name string, cards int) game.PlayerSnapshot {
@@ -139,8 +144,8 @@ func TestShedTable_APlayerWhoLeftIsListedBelowTheSeatedPlayers(t *testing.T) {
 	out := tuitest.StripANSI(tbl.RenderTable("").Content)
 
 	first, second := strings.Index(out, " 1. "), strings.Index(out, " 2. ")
-	leaver := strings.Index(out, " 3. carol     left")
-	require.NotEqual(t, -1, leaver, "the leaver is missing from:\n%s", out)
+	require.Regexp(t, ` 3\. carol +left`, out, "the leaver is missing")
+	leaver := strings.Index(out, " 3. ")
 	assert.Less(t, first, second)
 	assert.Less(t, second, leaver)
 	assert.Contains(t, out, "0 cards", "the winner's hand comes from the table")

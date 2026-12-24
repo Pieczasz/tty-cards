@@ -3,6 +3,7 @@ package finale
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func assertFits(t *testing.T, frame string, width, height int) {
 
 func finalPlain(m Match, dark bool, width, height int) string {
 	md := New(m, styles.NewTheme(dark), width, height)
-	md.frame = md.lastFrame()
+	md.frame = lastFrame
 	return tuitest.StripANSI(md.View())
 }
 
@@ -43,33 +44,33 @@ func TestFinalFrame_FitsAndSaysWhoPlacedWhere(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					t.Parallel()
 					md := New(m, styles.NewTheme(dark), size.Width, size.Height)
-					md.frame = md.lastFrame()
+					md.frame = lastFrame
 					frame := md.View()
 					assertFits(t, frame, size.Width, size.Height)
-					assertReadable(t, md.tb, tuitest.StripANSI(frame))
+					assertReadable(t, md.outcome, tuitest.StripANSI(frame))
 				})
 			}
 		}
 	}
 }
 
-func assertReadable(t *testing.T, tb table, plain string) {
+func assertReadable(t *testing.T, o outcome, plain string) {
 	t.Helper()
 	assert.Contains(t, plain, "enter continue", "the way out is shown")
 	assert.NotContains(t, plain, "any key skip")
-	for _, s := range tb.ranked[:min(podiumSlots, len(tb.ranked))] {
+	for _, s := range o.ranked[:min(podiumSlots, len(o.ranked))] {
 		assert.Contains(t, plain, styles.Ordinal(s.Place), "places are words, not only colours")
-		assert.Contains(t, plain, tb.value(s, s.Result))
+		assert.Contains(t, plain, o.result(s))
 	}
-	for _, w := range tb.winners() {
+	for _, w := range o.winners() {
 		if !w.viewer {
 			assert.Contains(t, plain, w.Name, "the winner is named in text")
 		}
 	}
-	if tb.viewerWon() && len(tb.winners()) == 1 {
+	if slices.ContainsFunc(o.winners(), isViewer) && len(o.winners()) == 1 {
 		assert.Contains(t, plain, "You won")
 	}
-	if line := tb.viewerLine(); line != "" {
+	if line := o.viewerLine(); line != "" {
 		assert.Contains(t, plain, line)
 	}
 }
@@ -100,13 +101,26 @@ func TestFinalFrame_SharedFirstIsATie(t *testing.T) {
 func TestFinalFrame_TenPlayersAtTheMinimumStillListsOrCountsEveryone(t *testing.T) {
 	t.Parallel()
 	m := New(unoTen(), styles.NewTheme(true), styles.MinWidth, styles.MinHeight)
-	m.frame = m.lastFrame()
+	m.frame = lastFrame
 	plain := tuitest.StripANSI(m.View())
 	g := m.scene.rest
-	assert.Equal(t, len(m.tb.ranked)-podiumSlots, g.shown()+g.more, "nobody silently disappears")
-	if g.more > 0 {
-		assert.Contains(t, plain, fmt.Sprintf("+%d more", g.more))
+	assert.Equal(t, len(m.outcome.ranked)-podiumSlots, len(g.entries)+g.hidden, "nobody silently disappears")
+	if g.hidden > 0 {
+		assert.Contains(t, plain, fmt.Sprintf("+%d more", g.hidden))
 	}
+}
+
+func TestEveryFrame_AMatchWithoutStandingsStillEnds(t *testing.T) {
+	t.Parallel()
+	frames := framesOf(New(Match{Flavour: pokerLook, Game: "Poker", Viewer: -1}, styles.NewTheme(true), 80, 24))
+	for _, frame := range frames {
+		assertFits(t, frame, 80, 24)
+	}
+	assert.Contains(t, frames[len(frames)-1], "Poker · 0 players")
+
+	justAfterImpact := tuitest.StripANSI(frames[int(impact/frameInterval)+1])
+	assert.NotContains(t, justAfterImpact, "●", "nobody won, so nothing bursts out of the podium")
+	assert.NotContains(t, justAfterImpact, "─", "there is no podium to stand on")
 }
 
 func TestEveryFrame_FitsTheTerminal(t *testing.T) {
@@ -151,4 +165,22 @@ func randomMatch(rng *rand.Rand) Match {
 func randomName(rng *rand.Rand) string {
 	names := []string{"x", "alice", "longname_sixteen", "deleted_0123456789abcdef0123456789abcdef", "Zoë", "名前"}
 	return names[rng.IntN(len(names))]
+}
+
+func TestEveryFrame_ASuitKeepsItsColour(t *testing.T) {
+	t.Parallel()
+	for _, dark := range []bool{true, false} {
+		theme := styles.NewTheme(dark)
+		wrong := map[string]string{
+			"♠": boldFg(theme.SuitRed), "♣": boldFg(theme.SuitRed),
+			"♥": boldFg(theme.SuitDark), "♦": boldFg(theme.SuitDark),
+		}
+		for i, frame := range framesOf(New(heartsFour(), theme, 120, 40)) {
+			for _, row := range parseStyled(frame) {
+				for _, c := range row {
+					require.False(t, c.pen != "" && c.pen == wrong[c.glyph], "frame %d draws %s in the other colour", i, c.glyph)
+				}
+			}
+		}
+	}
 }

@@ -1,5 +1,5 @@
 # The telemetry pipeline watching itself. Without these, a stopped Alloy, a Loki
-# refusing pushes or a full disk shows up only as dashboards that quietly go flat.
+# refusing pushes or a full disk shows up only as dashboards that go flat.
 groups:
   - name: pipeline
     rules:

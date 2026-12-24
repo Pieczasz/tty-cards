@@ -5,8 +5,8 @@ date: 2026-08-05
 draft: false
 ---
 
-All live game state is a struct in memory in one process. No Redis, no actor per
-table, no serialisation between a keypress and the rules that answer it. Postgres
+All live game state is a struct in memory in one process. A keypress
+reaches the rules without going through Redis or being serialised. Postgres
 only hears about a match once it is over.
 
 ## One mutex per table
@@ -36,8 +36,8 @@ check.
 
 The price is one rule, written as the first entry in `docs/decisions.md`: **a `Rules`
 implementation never calls back into the `Engine`.** `sync.Mutex` is not reentrant,
-so calling back deadlocks on the spot. That is the whole concurrency contract, and
-it fits in a sentence.
+so calling back deadlocks on the spot. There is nothing else to
+remember about concurrency there.
 
 Two details keep that safe:
 
@@ -56,13 +56,13 @@ Two details keep that safe:
 After every move the turn cursor is settled in one place, `settleTurnLocked`:
 
 ```go
-// internal/game/engine.go
+// internal/game/turn.go
 func (e *Engine) settleTurnLocked() {
 	if e.state.OverrideNextTurn != nil {
 		e.state.CurrentTurn = *e.state.OverrideNextTurn
 		e.state.OverrideNextTurn = nil
 	}
-	e.clampTurnLocked()
+	e.state.clampTurn()
 	e.armTurnTimerLocked()
 }
 ```
@@ -93,7 +93,7 @@ Removal has an optional hook (`internal/game/rules.go`):
 // internal/game/rules.go
 type PlayerLeaveHandler interface {
 	OnPlayerLeave(state *State, playerID string)
-	AfterPlayerRemoved(state *State, removedIndex int) LeaveOutcome
+	AfterPlayerRemoved(state *State, removedIndex int) (LeaveOutcome, error)
 }
 ```
 
@@ -103,7 +103,8 @@ numbers are still the old ones. `AfterPlayerRemoved` runs once the slice has
 shifted: that is where the button and the blinds move to the new numbering and the
 next actor is picked. Doing either step in the other hook points a marker at the
 wrong player. The returned `LeaveOutcome` tells the engine whether the leave
-settled, left a hand open, or interrupted the whole match.
+settled, left a hand open, or interrupted the whole match. An error ends the table the
+way one from `ApplyAction` does.
 
 The other half lives in the TUI. A view that holds an event subscription has to give
 it back, and the router asks it to through one small interface

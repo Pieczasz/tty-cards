@@ -17,6 +17,8 @@ import (
 type Game struct {
 	game.Module
 	Moves func(t *rapid.T, state *game.State) []game.Action
+	// CardsLeavePlay turns off the card count, for rules that burn, fold or win cards out of play.
+	CardsLeavePlay bool
 }
 
 const (
@@ -79,10 +81,12 @@ func SoakAmongRandomMoves(t *testing.T, g Game) {
 		defer engine.Close()
 		// rapid's own ranges favour small numbers, and would end most tables within a few moves.
 		luck := rand.New(rand.NewPCG(rapid.Uint64().Draw(rt, "leave seed"), 0)) //nolint:gosec // G404: not a secret
+		dealt := cardsOnTheTable(engine)
 
 		for step := 0; step < soakSteps && !engine.IsFinished(); step++ {
 			if leaver, ok := g.drawLeaver(luck, engine); ok {
 				engine.RemovePlayer(leaver)
+				g.requireNoCardLost(rt, engine, dealt, "after "+leaver+" left")
 				continue
 			}
 			id := engine.CurrentPlayerID()
@@ -90,9 +94,24 @@ func SoakAmongRandomMoves(t *testing.T, g Game) {
 			engine.WithState(func(s *game.State) { legal = g.legalMoves(rt, s, step) })
 			act := rapid.SampledFrom(legal).Draw(rt, fmt.Sprintf("move%d", step))
 			require.NoError(rt, engine.SubmitAction(id, act), "step %d: %s", step, act.Name())
+			g.requireNoCardLost(rt, engine, dealt, "after "+act.Name())
 		}
 		requireStandingsShape(rt, engine)
 	})
+}
+
+func (g Game) requireNoCardLost(t TB, engine *game.Engine, dealt int, when string) {
+	t.Helper()
+	if g.CardsLeavePlay || engine.IsFinished() {
+		return
+	}
+	require.Equal(t, dealt, cardsOnTheTable(engine),
+		"cards in the stock, the discard and the hands %s: OnPlayerLeave has to put a leaver's hand back", when)
+}
+
+func cardsOnTheTable(engine *game.Engine) (total int) {
+	engine.WithState(func(s *game.State) { total = CardsInPlay(s) })
+	return total
 }
 
 func (g Game) table(t TB, n int) *game.Engine {
@@ -146,7 +165,7 @@ func requireStandingsShape(t TB, engine *game.Engine) {
 	engine.WithState(func(s *game.State) { checkStandings(t, s, s.Rules.Standings(s)) })
 }
 
-func checkStandings(t TB, s *game.State, standings []game.Standing) {
+func checkStandings(t TB, s *game.State, standings []game.Placement) {
 	t.Helper()
 	everyone := slices.Concat(s.Players, s.LeftPlayers)
 	require.Len(t, standings, len(everyone), "standings rank everyone who sat down, the leavers included")
@@ -155,7 +174,7 @@ func checkStandings(t TB, s *game.State, standings []game.Standing) {
 	requireForfeitsBelowFinishers(t, s.LeftPlayers, standings)
 }
 
-func requireEveryoneRankedOnce(t TB, everyone []*game.Player, standings []game.Standing) {
+func requireEveryoneRankedOnce(t TB, everyone []*game.Player, standings []game.Placement) {
 	t.Helper()
 	ranked := make(map[string]bool, len(standings))
 	for i, st := range standings {
@@ -168,7 +187,7 @@ func requireEveryoneRankedOnce(t TB, everyone []*game.Player, standings []game.S
 	}
 }
 
-func requirePlacesInOrder(t TB, standings []game.Standing) {
+func requirePlacesInOrder(t TB, standings []game.Placement) {
 	t.Helper()
 	for i, st := range standings {
 		if i == 0 {
@@ -181,7 +200,7 @@ func requirePlacesInOrder(t TB, standings []game.Standing) {
 	}
 }
 
-func requireForfeitsBelowFinishers(t TB, leavers []*game.Player, standings []game.Standing) {
+func requireForfeitsBelowFinishers(t TB, leavers []*game.Player, standings []game.Placement) {
 	t.Helper()
 	left := make(map[string]bool, len(leavers))
 	for _, p := range leavers {

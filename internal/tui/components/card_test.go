@@ -135,18 +135,18 @@ func TestRenderFan_OnlyTheTopCardClosesItsEdge(t *testing.T) {
 		{Rank: deck.Three, Suit: deck.Hearts},
 	}
 
-	flat := tuitest.StripANSI(RenderFan(theme, FrenchPack, hand, nil, overlapWidth))
+	flat := tuitest.StripANSI(RenderFan(theme, FrenchPack, hand, nil, WidestTuck))
 	assert.Equal(t, 1, strings.Count(flat, "╮"), "only the rightmost card closes")
 	wantWidth := 0
 	for i := range hand {
-		wantWidth += CardSlotWidth(i, len(hand), overlapWidth, nil)
+		wantWidth += CardSlotWidth(i, len(hand), WidestTuck, nil)
 	}
 	assert.Equal(t, wantWidth, lg.Width(flat), "the fan is as wide as it claims")
 
-	picked := tuitest.StripANSI(RenderFan(theme, FrenchPack, hand, Selection(1), overlapWidth))
+	picked := tuitest.StripANSI(RenderFan(theme, FrenchPack, hand, Selection(1), WidestTuck))
 	assert.Equal(t, 2, strings.Count(picked, "╮"), "the picked card closes over its neighbour")
 
-	assert.Empty(t, RenderFan(theme, FrenchPack, nil, nil, overlapWidth), "no cards, nothing to draw")
+	assert.Empty(t, RenderFan(theme, FrenchPack, nil, nil, WidestTuck), "no cards, nothing to draw")
 }
 
 func TestRankLabels_CoversAllDeckRanks(t *testing.T) {
@@ -202,7 +202,7 @@ func TestRenderFan_ACoveredCardNeverShowsHalfACornerRank(t *testing.T) {
 
 	for _, rank := range deck.AllRanks {
 		label := rankLabels[rank]
-		for tuck := overlapWidth; tuck >= minTuckWidth; tuck-- {
+		for tuck := WidestTuck; tuck >= minTuckWidth; tuck-- {
 			fan := RenderFan(theme, FrenchPack, []deck.Card{{Rank: rank, Suit: deck.Clubs}, cover}, nil, tuck)
 			lines := strings.Split(tuitest.StripANSI(fan), "\n")
 			corner := string([]rune(lines[FaceHeight])[1 : 1+tuck])
@@ -235,7 +235,7 @@ func TestCards_NoSuitIsFollowedByAPlainSpace(t *testing.T) {
 	for _, suit := range suits {
 		for _, rank := range deck.AllRanks[:13] {
 			c := deck.Card{Rank: rank, Suit: suit}
-			drawn := RenderCard(theme, c) + RenderStrip(theme, FrenchPack, []deck.Card{c, c}, nil, 1, 40, 0)
+			drawn := RenderCard(theme, c) + Strip{Cards: []deck.Card{c, c}, Cursor: 1, MaxWidth: 40}.Render(theme)
 			assert.NotRegexp(t, "[♠♥♦♣] ", tuitest.StripANSI(drawn), "%v: Ghostty slides the pip off its column", c)
 		}
 	}

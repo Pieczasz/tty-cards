@@ -37,12 +37,15 @@ type Session struct {
 
 	moveNotShownYet bool
 
+	standings []game.Standing
+
 	PlayedOut    bool
 	confirmLeave bool
 
 	clockGen uint64
 
-	ending ending
+	ending    ending
+	carryOver carryOver
 }
 
 func NewSession(global router.GlobalContext, table *game.BoundEngine, slug string, flavour finale.Flavour) Session {
@@ -105,6 +108,10 @@ func (s *Session) Sync(fn func(*game.State)) {
 	s.Base = syncBaseState(s.Bound, fn)
 	s.moveNotShownYet = false
 	s.noteFirstSync()
+	if s.Base.Phase == game.Finished {
+		s.NoteResult(matchResult)
+		s.standings = s.Bound.Standings()
+	}
 	if s.refusedOn != "" && s.Base.CurrentPlayerID != s.refusedOn {
 		s.ActionErr, s.refusedOn = nil, ""
 	}
@@ -120,14 +127,14 @@ func (s *Session) Dispatch(msg tea.Msg, sync func(), handleKey func(key string) 
 	if cmd, handled := s.handleFrame(msg, sync); handled {
 		return cmd
 	}
-	if key, ok := msg.(tea.KeyPressMsg); ok {
+	if key, ok := msg.(tea.KeyPressMsg); ok && !s.carriedOver(key.String()) {
 		return handleKey(key.String())
 	}
 	return nil
 }
 
 func (s *Session) handleFrame(msg tea.Msg, sync func()) (tea.Cmd, bool) {
-	if handled, cmd := views.HandleCommonMsg(msg, &s.Global); handled {
+	if cmd, handled := views.HandleCommonMsg(msg, &s.Global); handled {
 		return cmd, true
 	}
 
@@ -183,7 +190,7 @@ func (s *Session) nextClockTick() tea.Cmd {
 
 var (
 	errNotSeated = errors.New("you are not seated at this table")
-	errFeedLost  = errors.New("live table updates unavailable, leave and rejoin")
+	errFeedLost  = errors.New("live updates stopped; close this window and log in again")
 )
 
 func (s *Session) Refuse(err error) {
@@ -213,6 +220,14 @@ func (s *Session) Submit(action game.Action) error {
 		observability.ActionRejected(context.Background(), s.slug)
 	}
 	return s.ActionErr
+}
+
+func (s *Session) SubmitOnTurn(action game.Action) (accepted bool) {
+	return s.Base.MyTurn && s.Submit(action) == nil
+}
+
+func (s *Session) MoveNotShownYet() bool {
+	return s.moveNotShownYet
 }
 
 func (s *Session) SelectedCard() (deck.Card, bool) {
@@ -269,7 +284,7 @@ func (s *Session) HandleLeaveKey(key string) (tea.Cmd, bool) {
 	armed := s.confirmingLeave()
 	s.confirmLeave = false
 	switch {
-	case armed && key == "y":
+	case armed && components.IsYes(key):
 		return s.Leave(), true
 	case armed:
 		return nil, true
@@ -291,10 +306,10 @@ func (s *Session) LeaveConfirmScreen() (string, bool) {
 		return "", false
 	}
 	if s.PlayedOut {
-		return renderGameNotice(s.Global, playingTitle, "Leave the table? You keep your place.", playedOutHints...), true
+		return renderGameNotice(s.Global.Terminal, playingTitle, "Leave the table? You keep your place.", playedOutHints...), true
 	}
 	question := s.Global.Palette().WarningText.Render("Leave and forfeit this game?")
-	return renderGameNotice(s.Global, playingTitle, question, forfeitHints...), true
+	return renderGameNotice(s.Global.Terminal, playingTitle, question, forfeitHints...), true
 }
 
 var forfeitHints = []styles.Hint{{Key: "y", Label: "leave and forfeit"}, {Label: "any other key keeps playing"}}

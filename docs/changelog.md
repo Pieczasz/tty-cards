@@ -17,7 +17,7 @@ unnoticed for so long.
   of your account id so the other players at your old tables keep a readable match
   history. Refused while you are seated at a table, and the session ends once it
   is done. Closing the terminal after confirming does not cancel it.
-- **A separate limit on new accounts** - 5 per hour per client network by
+- **A separate limit on new accounts**: 5 per hour per client network by
   default, set with `REGISTRATION_LIMIT` and `REGISTRATION_WINDOW`. Playing on an
   existing account never touches that budget, and neither does a name that fails
   validation. `make loadtest` needs the limit raised on the server under test.
@@ -45,6 +45,10 @@ unnoticed for so long.
 
 ### Documentation
 
+- **The website says how to join for the first time.** Pick a name, make an ssh key if you have
+  none, and send friends the lobby code. The link preview image names all five games.
+- **The website matches the game and holds still.** Uno cards show a color and a number, the live
+  panel keeps its height and says what it counts, and code in blog posts scrolls on a phone.
 - **Every document except `README.md`, `LICENSE`, `CLAUDE.md` and `AGENTS.md` now
   lives in [`docs/`](README.md)**, with `docs/README.md` as the index.
   `ARCHITECTURE.md` is `docs/architecture.md`, `ONBOARDING.md` is
@@ -53,18 +57,17 @@ unnoticed for so long.
   The published privacy policy and terms are `web/src/legal/`.
   `docs/CONTRIBUTING.md` and `docs/SECURITY.md` keep their upper-case names so
   GitHub's own UI still links them.
-- **New: [`docs/decisions.md`](decisions.md)** - the policies a later change
+- **New: [`docs/decisions.md`](decisions.md)**: the policies a later change
   has to keep, from "one mutex per engine" to the rating and proxy rules.
 - `docs/architecture.md` is the canonical design document and is readable top to
   bottom by someone who has never seen the code. `docs/onboarding.md` keeps the
   product story, the annotated tree and local development, and links out for
   everything else instead of repeating it.
 
-### Changed - identity
+### Changed: identity
 
 - **Account ids are UUIDv7.** Postgres 18 generates them with `uuidv7()`; the
-  Go side uses the stdlib `uuid` package. Recreate the Postgres volume after a
-  schema rewrite: golang-migrate will checksum-fail otherwise.
+  Go side uses the stdlib `uuid` package.
 - **Usernames are unique regardless of case.** Once `Alice` exists, `alice` is
   taken; your name keeps the case you chose (`idx_users_username_lower`).
 - **Registration tells you why a name is invalid** (too long, a character that
@@ -72,7 +75,7 @@ unnoticed for so long.
   one of your network's new-account slots. A *taken* name still gets the same
   answer as any other refusal.
 
-### Changed - ratings and payouts
+### Changed: ratings and payouts
 
 - **A match that ends while Postgres restarts is no longer lost.** The write is
   repeated until its 15-second deadline, and never once COMMIT was sent, so it
@@ -83,7 +86,7 @@ unnoticed for so long.
 - **An interrupted match has no winner in the history.** A Hearts match cut short
   by a leave showed "1st place" for whoever was ahead; it is now "unfinished".
   Rows written before this keep their old place.
-- **Poker's rules refuse a fold when checking is free**, not only its key bar.
+- **Poker's rules refuse a fold when checking is free**. Before, only its key bar did.
 - **Every seat is rated against every other seat.** A multi-seat result used to
   pay only neighbours in the finish order, so finishing higher could cost rating.
   Now an even 4-seat table pays about +16 / +5 / -5 / -16. Two-seat results are
@@ -106,7 +109,7 @@ unnoticed for so long.
   just reverse leave order, and rating that paid the last person to quit.
 - **The new-account rule is now per opponent, not per table.** A brand-new
   account (fewer than 5 ranked matches, or under 72 hours old) still pays nothing to an established
-  player - but the established player can still *lose* to one. Previously an alt
+  player, but the established player can still *lose* to one. Previously an alt
   at the table froze the whole result, which turned an anti-farm rule into a
   shield.
 - **The anti-farm cap counts pairs of players, across all five games.** The same
@@ -115,7 +118,7 @@ unnoticed for so long.
   themselves. The old cap counted exact player sets, so rotating a third account
   through the table reset it.
 - **Poker pays out correctly in five situations it previously did not:**
-  - everyone folds to a bet nobody called - the uncalled part comes back;
+  - everyone folds to a bet nobody called: the uncalled part comes back;
   - an orphaned side pot no longer disappears;
   - you can no longer raise more than any opponent can call (the raise is
     refused, rather than staged and handed straight back at showdown);
@@ -126,7 +129,7 @@ unnoticed for so long.
   is now split for the lowest deadwood *after* laying off, which can be the
   difference between a loss and an undercut.
 - **Hearts counts the live hand once** in the standings of a match that ended
-  mid-hand - not twice, and not zero times.
+  mid-hand, where it used to count it twice or leave it out.
 - **Uno gives the last player standing their forfeit win**, including on a
   reversed table where it used to be swallowed.
 - **A Hearts match cut short by a leave only costs the leaver.** Hearts cannot
@@ -170,8 +173,11 @@ unnoticed for so long.
   they logged in again. The next table they sit at, and the join list, now use
   the rating the match wrote.
 
-### Changed - sessions and security
+### Changed: sessions and security
 
+- **Login and lobby messages say what to do next.** A taken or invalid name says to put
+  another one in front of the @, a wrong code says what a code looks like, and a knock that is
+  refused says how much deadwood is allowed.
 - **A client that stops taking output is hung up on after 10 seconds.** Its session,
   or the refusal it was being told about, used to wait for it, and what it went on
   sending was kept.
@@ -242,9 +248,14 @@ unnoticed for so long.
 - **nginx's error log no longer ships client addresses** (operators): it logs at
   `error` only, rate-limit refusals stay below that, and Alloy redacts the
   `client:` field. nginx now also re-resolves the backend, so recreating the
-  backend container no longer strands the proxy; the HTTP side caps concurrent
-  connections per network, times out slow clients after 10 s, and answers a
-  limit with 429 rather than 503.
+  backend container no longer strands the proxy; the HTTP side times out slow
+  clients after 10 s, and answers the request limit with 429 rather than 503.
+- **Idle web connections can no longer take the game down** (operators). nginx
+  counted a connection on 80 or 443 only once its whole request header had arrived,
+  so one address could hold thousands of half-open ones and use up the memory and
+  descriptors the ssh sessions share. They are now counted when they open: 16 per
+  network, 64 per IPv6 /48 and 512 per port, and one past that is closed without an
+  answer. An idle web connection is closed after 10 s instead of 75.
 - **Grafana answers only to `http://localhost:3000`** (operators), which stops a
   DNS-rebinding page from reaching it through your tunnel.
 - **Alloy no longer mounts the Docker socket** (operators); it reads container
@@ -306,8 +317,20 @@ unnoticed for so long.
 - The stack is sized to fit 5.5 GiB on a 12 GB / 6-core VPS, with a per-service
   limit that adds up (see the header comment in `compose.yaml`).
 
-### Changed - configuration and metrics (operators)
+### Changed: configuration and metrics (operators)
 
+- **A whole class can play from one address.** Compose allows 40 new accounts an hour per network
+  (`REGISTRATION_LIMIT` and `REGISTRATION_LIMIT_WIDE`, before 5 and 20), and nginx allows 30 ssh
+  connections per network (before 8). The defaults of a bare binary have not changed.
+- **New alert, `DatabaseUnreachable`**, when the backend cannot reach Postgres.
+- **A match result lost to a crash raises `MatchResultLost`**, as a failed write does, and
+  the log names the table, the players and how the match ended. It used to vanish.
+- **A mistake in `.env` is reported by line number.** The error used to quote the line,
+  password and all, into the log.
+- **A failed telemetry export and a crash in the UI library reach Loki whole**, not as
+  loose lines without a level.
+- **A game that fails to deal after a player leaves** logs "rules error ended the table",
+  not "rules panicked". Check any alert of yours that matches the old text.
 - Every out-of-range setting is named at once at boot, not one per restart.
 - A telemetry outage is logged once per failure to stderr as an error, at any
   `LOG_LEVEL`, and no longer feeds itself.
@@ -375,7 +398,7 @@ unnoticed for so long.
   there booted as development with every fail-closed check off, and `ENV=prod`
   there booted at all. An `ENV` line in `.env` now fails the boot. **Remove it
   from an `.env` copied from an older `.env.example` and export `ENV` instead.**
-- **Every invalid variable is reported at once**, not just the first, and a boot
+- **Every invalid variable is reported at once**, where only the first used to be, and a boot
   failure is printed once instead of twice.
 - **The stats API refuses to start with a missing dependency** instead of
   serving zeros and an empty leaderboard forever.
@@ -407,7 +430,7 @@ unnoticed for so long.
 - `make vulncheck` runs govulncheck locally at the version CI uses; the
   govulncheck and deadcode versions live only in the `Makefile`.
 
-### Changed - tables and lobbies
+### Changed: tables and lobbies
 
 - **A dropped connection really holds the seat for 90 seconds.** Turns the server
   plays for you meanwhile no longer count as missed; the third one used to take the
@@ -465,8 +488,35 @@ unnoticed for so long.
   A-Z and 2-7, so an O or an I in a code is always the letter. Typing a code
   works as before.
 
-### Changed - terminal UI
+### Changed: terminal UI
 
+- **Results read the same in every game.** Yellow is always the winner, your row says "(you)", and
+  Hearts and Gin Rummy list a finished match by place and say when first is shared.
+- **The clock of the player on turn shows at every terminal size.**
+- **The lobby explains itself.** It says that all ready starts the game, marks your row, highlights
+  the guest you are about to kick, and shows guests plain values instead of `< >`.
+- **One word and one sign for each thing.** "select" moves the cursor and "pick" commits it; a
+  lobby becomes a table while a match is on; `·` stands between facts and `|` only between table
+  columns; `...` marks what is loading or cut. After a hand, every game says who deals the next.
+- **Join fits a 64-column terminal**, and `enter join` shows only when there is a lobby to join.
+- **Crazy Eights colors the current suit**, and Gin Rummy shortens names only when it has to.
+- **A second enter no longer skips a scoreboard or a result.** For its first 0.4 seconds enter does
+  not deal or leave, and esc does not leave a finished table. A double enter on a wild or an eight
+  no longer plays it as the first color or suit.
+- **The leaderboard counts right.** It says "more below" until every rank is loaded, and paging down
+  no longer skips ranks on some terminal heights.
+- **Small things in the lobby and at the table.** The create form keeps your player count while you
+  browse games, "need at least 2 players to start" goes away once someone joins, a capital Y is a
+  yes in every prompt, and `r` during a poker raise keeps the amount.
+- **The text on every Uno card is centred.** `WILD`, `SKIP` and `+2` sat half a character to
+  the left; they are now `W I L D`, `S K I P` and `+ 2`.
+- **Hearts and diamonds are red and spades and clubs are not, in the confetti too.**
+- **The game and max players settings go round**, as visibility and mode do: right from the
+  last value is the first, and left from the first is the last. An open table goes round
+  from the players seated to the game's maximum.
+- **Pressing a key twice in Poker or Gin Rummy no longer plays a second move on cards you
+  have not seen.** A doubled `c` could call a raise and then act on the flop, and draw
+  then enter could throw away a card before it was on screen.
 - **Every seat fits at a crowded table.** Uno and Crazy Eights put the card count under
   a shortened name, and poker keeps the whole board, when the terminal is narrow.
 - **Uno's large cards print their colour letter**, `R5` like the compact ones, so the
@@ -676,8 +726,10 @@ unnoticed for so long.
 - The lobby's settings and player list stay put when a player readies up or
   stands down. The whole form used to jump four columns sideways each time.
 
-### Fixed - internals worth knowing about
+### Fixed: internals
 
+- Ratings of players who have left are no longer kept in memory until the next restart.
+- Key bars stay cached however many different labels have been shown.
 - A match that finds Postgres out of connections is retried like any lost connection.
 - A failed connection to Postgres is logged as readable text.
 - `deck.Pile.Shuffle()` no longer returns an error nobody could trigger. Deals
@@ -699,9 +751,10 @@ unnoticed for so long.
 - A bug in a game's rules on a player's own move now ends that one table as an
   unrated match, as it already did on the turn timer, rather than leaving it
   running on half-applied state.
-- `idx_matches_ranked_created` indexes the day's ranked matches, so the
-  anti-farm check no longer reads a veteran's whole history on every ranked
-  result.
+- `idx_matches_ranked_created` indexes the day's ranked matches, and the
+  anti-farm check starts from them, so it no longer reads a veteran's whole
+  history on every ranked result.
+- A database that cannot be reached at boot is logged as one ERROR line, not two.
 - **A login no longer waits for a ranked result to save.** Stamping last-seen
   took the same per-player lock a ranked finalize holds, so a player reconnecting
   while their table's result was being written sat on a frozen screen. The stamp
@@ -710,6 +763,10 @@ unnoticed for so long.
   on start, no volume rebuild): the raw `users.username` unique, implied by the
   case-insensitive one, and `match_participants(user_id)`, a prefix of
   `(user_id, match_id DESC)`. Registering and saving a result maintain two fewer.
+- Migration `000003` (operators: it applies on start and locks every table while it
+  runs, milliseconds on a small database) makes Postgres refuse to delete a user or a
+  game that has match history, instead of deleting the history too. It also drops
+  seven indexes: the five on `deleted_at`, `rankings(game_id)` and `matches(game_id)`.
 - The `lobby.SessionAPI` interface is gone; views take the manager directly. It
   had one implementation and one consumer.
 - **Registering a game twice, or a half-declared one, panics at boot**
@@ -728,6 +785,8 @@ unnoticed for so long.
 
 ### Testing
 
+- `make loadtest` no longer hangs when a server stops answering: such a session counts as
+  failed, and a second Ctrl-C ends the run at once.
 - Coverage is 90% or better in every package that is not pure wiring.
 - Property tests (`rapid`) for Elo's invariants, poker's "nobody loses chips
   nobody matched", and the auto-play move in four of the five games; poker has a
@@ -739,7 +798,7 @@ unnoticed for so long.
   or a bot reports an error, not after a fixed minute: on a busy CI runner two
   random-length games under `-race` outlived the minute while still playing, and
   a bot's own error was hidden behind the timeout message.
-- CI additionally builds the Docker image for amd64 and arm64 and validates
+- CI also builds the Docker image for amd64 and arm64 and validates
   `compose.yaml` and `nginx.conf`. Lint is pinned to golangci-lint v2.15.0.
 - Integration tests run on the same digest-pinned postgres image as
   `compose.yaml`, and CI fails when the two differ: a bump of compose's `db`

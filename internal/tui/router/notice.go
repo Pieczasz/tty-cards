@@ -45,13 +45,12 @@ func (r *Router) updateFarewell(msg tea.Msg) tea.Cmd {
 }
 
 func (r *Router) farewellView() string {
-	g := r.Global
-	theme := g.Palette()
-	width := styles.InnerWidth(g.Width)
+	term := r.Global.Terminal
+	theme, width := term.Palette(), styles.InnerWidth(term.Width)
 	if r.tooSmallToShowItsView() || width <= 0 {
 		return theme.Accented.Render(r.farewell)
 	}
 	notice := theme.Accented.Render(lg.Wrap(r.farewell, width, ""))
-	return styles.Place(g.Width, g.Height, lg.Center, lg.Center,
-		theme.RenderMainLayout(g.Width, g.Height, "", notice, ""))
+	return styles.Place(term.Width, term.Height, lg.Center, lg.Center,
+		theme.RenderMainLayout(term.Width, term.Height, "", notice, ""))
 }

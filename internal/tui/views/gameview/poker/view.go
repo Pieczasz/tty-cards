@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
@@ -24,7 +25,7 @@ func (m *model) View() tea.View {
 		return tea.NewView(m.renderHandOver())
 	}
 	if m.Base.Phase != game.Playing {
-		return tea.NewView(gameview.RenderWaitingScreen(m.Global))
+		return tea.NewView(gameview.RenderWaitingScreen(m.Global.Terminal))
 	}
 
 	return tea.NewView(m.renderTable())
@@ -68,8 +69,8 @@ func (m *model) renderCenter(compact bool) string {
 	t := m.Global.Palette()
 	board := m.renderBoard(compact)
 	potLine := t.Accented.Render(fmt.Sprintf("POT %d", m.pot))
-	street := t.Accented.Render(fmt.Sprintf("%s | hand %d/%d", m.street, m.handNumber, m.handsTotal))
-	betLine := t.Muted.Render(fmt.Sprintf("bet %d | to call %d", m.currentBet, m.toCall))
+	street := t.Accented.Render(fmt.Sprintf("%s · hand %d/%d", m.street, m.handNumber, m.handsTotal))
+	betLine := t.Muted.Render(fmt.Sprintf("bet %d · to call %d", m.currentBet, m.toCall))
 
 	return styles.JoinVertical(lg.Center, board, "", potLine, m.renderPotDetail(styles.Width(board)), street, betLine)
 }
@@ -85,7 +86,7 @@ func (m *model) renderPotDetail(width int) string {
 		named = append(named, fmt.Sprintf("side %d", pot))
 	}
 	sides := len(m.pots) - 1
-	return t.Muted.Render(firstFitting(width, strings.Join(named, " | "),
+	return t.Muted.Render(gameview.FirstFitting(width, strings.Join(named, factSeparator),
 		fmt.Sprintf("main %d + %d side", m.pots[0], sides), fmt.Sprintf("%d pots", len(m.pots))))
 }
 
@@ -136,6 +137,13 @@ func (m *model) seatClock(s seat) string {
 	return gameview.RenderTurnClock(m.Global.Palette(), m.Base.TurnRemaining, false)
 }
 
+func (m *model) heroClock() time.Duration {
+	if !m.Base.MyTurn {
+		return 0
+	}
+	return m.Base.TurnRemaining
+}
+
 func (m *model) renderSeatName(s seat, width int) string {
 	t := m.Global.Palette()
 	style, badges := seatNameStyle(t, s), seatBadges(s)
@@ -153,7 +161,7 @@ func seatNameStyle(t *styles.Theme, s seat) lg.Style {
 	case s.Folded:
 		return t.Dim
 	}
-	return lg.NewStyle().Bold(true).Foreground(t.Accent)
+	return t.SectionHeading
 }
 
 func (m *model) renderSeatStack(s seat, width int) string {
@@ -175,7 +183,7 @@ func (m *model) renderSeatStack(s seat, width int) string {
 	if s.AllIn {
 		short = t.Muted.Render(strconv.FormatUint(uint64(s.Bet), 10)) + allIn
 	}
-	return firstFitting(width, t.Muted.Render(fmt.Sprintf("%s | bet %d", chips, s.Bet))+allIn, short)
+	return gameview.FirstFitting(width, t.Muted.Render(fmt.Sprintf("%s · bet %d", chips, s.Bet))+allIn, short)
 }
 
 func seatBadges(s seat) string {
@@ -221,7 +229,7 @@ func (m *model) renderHero(compact bool) string {
 	if hero := m.heroSeat(); hero != nil {
 		seatBlock = m.renderSeat(*hero, seatLook{compact: compact, width: m.Global.Width}, gameview.OrientationTop)
 	}
-	status := gameview.RenderStatus(t, m.Base.CurrentPlayerName, m.Base.MyTurn, m.Base.TurnRemaining)
+	status := gameview.RenderStatus(t, m.Base.CurrentPlayerName, m.Base.MyTurn, m.heroClock())
 
 	block := gameview.RenderHeroBand(t, m.ActionErr, seatBlock, status, m.renderActionBar())
 	if !compact {

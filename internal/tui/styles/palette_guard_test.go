@@ -50,6 +50,6 @@ func TestNoRawColoursOutsideTheme(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Empty(t, offenders,
-		"colours belong in styles.Theme, not in views - add a token and use it:\n%s",
+		"colours belong in styles.Theme, not in views: add a token and use it:\n%s",
 		strings.Join(offenders, "\n"))
 }

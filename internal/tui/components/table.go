@@ -13,11 +13,8 @@ type Column struct {
 }
 
 func (c Column) Fit(value string) string {
-	if !c.Right {
-		return styles.PadTruncate(value, c.Width)
-	}
-	if gap := c.Width - styles.Width(value); gap >= 0 {
-		return strings.Repeat(" ", gap) + value
+	if c.Right && styles.Width(value) <= c.Width {
+		return padLeft(value, c.Width)
 	}
 	return styles.PadTruncate(value, c.Width)
 }

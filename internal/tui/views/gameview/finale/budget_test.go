@@ -94,9 +94,8 @@ func TestBudget_BytesAPlayerReceivesOverTheRealRenderer(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			t.Parallel()
 			total, largest, flushes := playOverTheWire(t, sc).sent()
-			frames := sc.model().lastFrame()
 			t.Logf("%s: %d bytes in %d flushes over %d frames (%.1f KB/frame, largest flush %d bytes)",
-				sc.name, total, flushes, frames, float64(total)/float64(frames)/1024, largest)
+				sc.name, total, flushes, lastFrame, float64(total)/float64(lastFrame)/1024, largest)
 			assert.Less(t, total, playerBudget*sc.width*sc.height/(120*40), "the whole animation for one player")
 		})
 	}

@@ -2,204 +2,136 @@ package finale
 
 import (
 	"fmt"
-	"math"
 	"strings"
-	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 )
 
 const (
-	columnGap   = 2
-	minColumnW  = 8
-	maxColumnW  = 18
-	floorMargin = 2
-	eighths     = 8
-	labelFadeIn = 150 * time.Millisecond
+	podiumSlots    = 3
+	columnGap      = 2
+	maxColumnWidth = 18
+	floorMargin    = 2
+	labelRows      = 2
+	minWinnerRows  = 3
+	maxWinnerRows  = 10
 )
 
-var lowerBlocks = [eighths]string{" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇"}
-
-var slotOrder = [][]int{nil, {0}, {1, 0}, {1, 0, 2}}
-
-var heightShare = [podiumSlots]float64{1, 0.6, 0.35}
+var (
+	slotByRank  = [podiumSlots]int{1, 0, 2}
+	heightShare = [podiumSlots]float64{1, 0.6, 0.35}
+	lowerBlocks = [...]string{" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇"}
+)
 
 type column struct {
-	rank   int
-	x, w   int
-	height int
+	standing
+	step         int
+	x, w, height int
+	rising       beat
 }
 
 type podium struct {
-	columns []column
-	trophy  bool
-	floorY  int
-	floorX  int
-	floorW  int
+	columns        []column
+	trophy         bool
+	floorX, floorY int
+	floorW         int
 }
 
-func podiumHeight(trophy bool, full int) int {
-	rows := labelRows + full + 1
-	if trophy {
-		rows += trophyRows
+func newPodium(o outcome, a arrangement, inner rect, top int) podium {
+	onPodium := o.ranked[:min(podiumSlots, len(o.ranked))]
+	columnW := min((inner.w-(podiumSlots-1)*columnGap)/podiumSlots, maxColumnWidth)
+	width := len(onPodium)*(columnW+columnGap) - columnGap
+	left := inner.x + (inner.w-width)/2
+
+	p := podium{
+		trophy: a.trophy,
+		floorX: max(left-floorMargin, inner.x),
+		floorY: top + a.podiumRows() - 1,
+		floorW: min(width+2*floorMargin, inner.w),
 	}
-	return rows
-}
-
-func columnWidth(innerW int) int {
-	return min(max((innerW-(podiumSlots-1)*columnGap)/podiumSlots, minColumnW), maxColumnW)
-}
-
-func newPodium(tb table, inner rect, trophy bool, full, top int) podium {
-	order := slotOrder[min(podiumSlots, len(tb.ranked))]
-	cw := columnWidth(inner.w)
-	total := len(order)*cw + max(len(order)-1, 0)*columnGap
-	x0 := inner.x + (inner.w-total)/2
-	p := podium{trophy: trophy}
-	p.floorY = top + labelRows + full
-	if trophy {
-		p.floorY += trophyRows
-	}
-	p.floorX = max(x0-floorMargin, inner.x)
-	p.floorW = min(total+2*floorMargin, inner.w)
-	for slot, rank := range order {
-		p.columns = append(p.columns, column{rank: rank, x: x0 + slot*(cw+columnGap), w: cw, height: heightFor(tb, rank, full)})
+	for rank, s := range onPodium {
+		step := min(s.Place-o.ranked[0].Place, podiumSlots-1)
+		p.columns = append(p.columns, column{
+			standing: s, step: step, rising: columnBeats[rank],
+			x: left + slotByRank[rank]*(columnW+columnGap), w: columnW,
+			height: round(float64(a.winnerRows()) * heightShare[step]),
+		})
 	}
 	return p
 }
 
-func heightFor(tb table, rank, full int) int {
-	return max(int(math.Round(float64(full)*heightShare[tb.podiumStep(rank)])), 1)
-}
-
-func (tb table) podiumStep(rank int) int {
-	return min(max(tb.ranked[rank].Place-tb.ranked[0].Place, 0), podiumSlots-1)
-}
-
-func (p podium) bottom() int {
-	return p.floorY + 1
-}
-
-func (p podium) winner() (column, bool) {
-	for _, c := range p.columns {
-		if c.rank == 0 {
-			return c, true
-		}
-	}
-	return column{}, false
-}
-
-func (p podium) trophyAt() (x, y int) {
-	c, _ := p.winner()
-	return c.x + (c.w-trophyCols)/2, p.floorY - c.height - trophyRows
-}
-
 func (p podium) impactPoint() (x, y int) {
-	c, ok := p.winner()
-	if !ok {
-		return 0, 0
-	}
+	winner := p.columns[0]
+	top := p.floorY - winner.height
 	if p.trophy {
-		tx, ty := p.trophyAt()
-		return tx + trophyCols/2, ty + trophyRows/2
+		return winner.trophyX() + trophyCols/2, top - trophyRows + trophyRows/2
 	}
-	return c.x + c.w/2, p.floorY - c.height - labelRows
+	return winner.x + winner.w/2, top - labelRows
 }
 
-type rise struct {
-	full, partial int
+func (c column) trophyX() int {
+	return c.x + (c.w-trophyCols)/2
 }
 
-func riseAt(c column, progress float64) rise {
-	e := int(math.Round(easeOut(progress) * float64(c.height*eighths)))
-	return rise{full: e / eighths, partial: e % eighths}
+func (st *stage) drawPodium() {
+	p := st.scene.podium
+	floorPen := st.pens.floor
+	if flashBeat.running(st.now) {
+		floorPen = st.pens.accent
+	}
+	st.canvas.text(p.floorX, p.floorY, strings.Repeat("─", p.floorW), floorPen)
+
+	for rank, c := range p.columns {
+		if st.now < c.rising.start {
+			continue
+		}
+		top := st.drawColumn(c, p.floorY)
+		if p.trophy && rank == 0 {
+			top -= trophyRows
+			st.drawTrophy(c.trophyX(), top)
+		}
+		st.drawLabels(c, top-labelRows)
+	}
 }
 
-func (r rise) top(floorY int) int {
-	top := floorY - r.full
-	if r.partial > 0 {
+func (st *stage) drawColumn(c column, floorY int) (top int) {
+	colours := st.pens.podium[c.step]
+	if c.Left {
+		colours = st.pens.left
+	}
+	eighths := round(easeOutQuint(c.rising.progress(st.now)) * float64(c.height*len(lowerBlocks)))
+	fullRows, partial := eighths/len(lowerBlocks), eighths%len(lowerBlocks)
+
+	top = floorY - fullRows
+	for y := top; y < floorY; y++ {
+		st.canvas.text(c.x, y, strings.Repeat(" ", c.w), colours.fill)
+	}
+	if fullRows > 0 {
+		st.canvas.centred(c.x, c.w, top, styles.Ordinal(c.Place), colours.fill)
+	}
+	if partial > 0 {
 		top--
+		st.canvas.text(c.x, top, strings.Repeat(lowerBlocks[partial], c.w), colours.edge)
 	}
 	return top
 }
 
-func drawPodium(st *stage) {
-	p := st.s.podium
-	st.c.text(p.floorX, p.floorY, strings.Repeat("─", p.floorW), floorPen(st))
-	for _, col := range p.columns {
-		b := st.tl.columns[col.rank]
-		if st.t < b.start {
-			continue
-		}
-		r := riseAt(col, b.progress(st.t))
-		drawBody(st, col, r, p.floorY)
-		labelsY := r.top(p.floorY) - labelRows
-		if p.trophy && col.rank == 0 {
-			drawTrophy(st, col.x+(col.w-trophyCols)/2, r.top(p.floorY)-trophyRows)
-			labelsY -= trophyRows
-		}
-		drawLabels(st, col, labelsY, b)
+func (st *stage) drawLabels(c column, y int) {
+	finalNamePen, finalResultPen := st.pens.nameOf(c.standing, st.pens.bold), st.pens.text
+	if c.Left {
+		finalResultPen = st.pens.dim
 	}
-}
-
-const floorFlash = 150 * time.Millisecond
-
-func floorPen(st *stage) string {
-	if (beat{st.tl.impact(), floorFlash}).running(st.t) {
-		return st.pn.tip
-	}
-	return st.pn.floor
-}
-
-func columnPens(pn pens, s standing, step int) (edge, fill string) {
-	if s.Left {
-		return pn.gone, pn.goneInk
-	}
-	return pn.podium[step], pn.fill[step]
-}
-
-func drawBody(st *stage, col column, r rise, floorY int) {
-	c, tb := st.c, st.tb
-	s := tb.ranked[col.rank]
-	edge, fill := columnPens(st.pn, s, tb.podiumStep(col.rank))
-	for row := range r.full {
-		c.text(col.x, floorY-1-row, strings.Repeat(" ", col.w), fill)
-	}
-	if r.partial > 0 {
-		c.text(col.x, floorY-1-r.full, strings.Repeat(lowerBlocks[r.partial], col.w), edge)
-	}
-	if r.full > 0 {
-		c.centred(col.x, col.w, floorY-r.full, styles.Ordinal(s.Place), fill)
-	}
-}
-
-func drawLabels(st *stage, col column, y int, b beat) {
-	c, tb, pn, t := st.c, st.tb, st.pn, st.t
-	pen, ok := pn.textFade.at(beat{b.start, labelFadeIn}.progress(t))
-	if !ok {
+	shown := beat{c.rising.start, 150 * ms}.progress(st.now)
+	namePen, visible := st.pens.fadeIn(finalNamePen, shown)
+	if !visible {
 		return
 	}
-	s := tb.ranked[col.rank]
-	namePen, valuePen := pen, pen
-	if pen == pn.textFade[fadeSteps-1] {
-		namePen, valuePen = labelPens(pn, s)
-	}
-	c.centred(col.x, col.w, y, strings.TrimRight(fitName(s, min(len(nameLabel(s)), col.w)), " "), namePen)
-	c.centred(col.x, col.w, y+1, countedValue(tb, s, b.progress(t)), valuePen)
+	resultPen, _ := st.pens.fadeIn(finalResultPen, shown)
+	st.canvas.centred(c.x, c.w, y, c.label(c.w), namePen)
+	st.canvas.centred(c.x, c.w, y+1, st.outcome.countedUp(c.standing, c.rising.progress(st.now)), resultPen)
 }
 
-func labelPens(pn pens, s standing) (name, value string) {
-	switch {
-	case s.Left:
-		return pn.dim, pn.dim
-	case s.viewer:
-		return pn.you, pn.text
-	}
-	return pn.bold, pn.text
-}
-
-func countedValue(tb table, s standing, progress float64) string {
-	final := tb.value(s, s.Result)
-	n := int(math.Round(easeOut(progress) * float64(s.Result)))
-	return fmt.Sprintf("%*s", len(final), tb.value(s, n))
+func (o outcome) countedUp(s standing, progress float64) string {
+	counted := round(easeOutQuint(progress) * float64(s.Result))
+	return fmt.Sprintf("%*s", len(o.result(s)), o.resultCountedTo(s, counted))
 }

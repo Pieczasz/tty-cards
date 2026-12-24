@@ -51,7 +51,8 @@ func TestHandleEnter_AnEightOpensThePickerAndTheNextEnterCommits(t *testing.T) {
 	require.True(t, m.Picker.Open, "an eight asks which suit it becomes")
 	require.Equal(t, 0, m.Picker.Cursor, "the picker opens on the first suit")
 
-	m.Picker.Cursor = 2
+	_, _ = m.Update(tuitest.Key("down"))
+	require.Equal(t, 2, m.Picker.Cursor)
 	_, _ = m.Update(tuitest.Key("enter"))
 	assert.False(t, m.Picker.Open, "committing closes the picker whatever the engine says")
 	assert.Error(t, m.ActionErr)

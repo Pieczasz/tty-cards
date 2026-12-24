@@ -14,14 +14,13 @@ import (
 )
 
 var (
-	keyHintsPlay = []styles.Hint{gameview.PickHint, gameview.JumpHint, {Key: components.KeyEnter, Label: "play"}, gameview.LeaveHint}
+	keyHintsPlay = []styles.Hint{gameview.SelectHint, gameview.JumpHint, {Key: components.KeyEnter, Label: "play"}, gameview.LeaveHint}
 	keyHintsPass = []styles.Hint{
-		gameview.PickHint, {Key: components.KeySpace, Label: "choose"}, {Key: components.KeyEnter, Label: "pass 3"}, gameview.LeaveHint,
+		gameview.SelectHint, {Key: components.KeySpace, Label: "pick"}, {Key: components.KeyEnter, Label: "pass 3"}, gameview.LeaveHint,
 	}
 )
 
 const (
-	nameColumnWidth  = 16
 	miniCardWidth    = 5
 	trickTakerMark   = " took it"
 	trickColumnWidth = miniCardWidth + len(trickTakerMark)
@@ -35,25 +34,25 @@ func (m *model) View() tea.View {
 		return tea.NewView(m.renderScoreboard())
 	}
 	if m.Base.Phase != game.Playing {
-		return tea.NewView(gameview.RenderWaitingScreen(m.Global))
+		return tea.NewView(gameview.RenderWaitingScreen(m.Global.Terminal))
 	}
 
 	minimalSeats := gameview.IsCompact(m.Global.Width, m.Global.Height)
 	top := gameview.RenderOpponentTop(m.Global.Palette(), m.Base, m.Global.Width, minimalSeats)
 
-	return tea.NewView(gameview.RenderBands(m.Global, top, m.renderPlayerSection(), m.keyHints(),
+	return tea.NewView(gameview.RenderBands(m.Global.Terminal, top, m.renderPlayerSection(), m.keyHints(),
 		func(height int) string { return m.renderMiddleLayer(height, minimalSeats) }))
 }
 
 func (m *model) showsScoreboard() bool {
-	return m.phase == logic.PhaseHandOver || m.matchComplete || m.Base.Phase == game.Finished
+	return m.handPhase == logic.PhaseHandOver || m.matchComplete || m.Base.Phase == game.Finished
 }
 
 func (m *model) keyHints() []styles.Hint {
 	if !m.Base.MyTurn {
 		return gameview.WaitingKeyHints
 	}
-	if m.phase == logic.PhasePassing {
+	if m.handPhase == logic.PhasePassing {
 		return keyHintsPass
 	}
 	return keyHintsPlay
@@ -135,7 +134,7 @@ func (m *model) renderHeartsBrokenIndicator() string {
 }
 
 func (m *model) renderPassDirection() string {
-	if m.phase != logic.PhasePassing {
+	if m.handPhase != logic.PhasePassing {
 		return ""
 	}
 	t := m.Global.Palette()
@@ -144,14 +143,14 @@ func (m *model) renderPassDirection() string {
 	case !m.Base.MyTurn:
 		return direction
 	case len(m.passSelected) < logic.CardsToPass:
-		return direction + t.Dim.Render(fmt.Sprintf(" · %d/%d chosen", len(m.passSelected), logic.CardsToPass))
+		return direction + t.Dim.Render(fmt.Sprintf(" · %d/%d picked", len(m.passSelected), logic.CardsToPass))
 	}
 	return direction + t.Accented.Render(" · enter: pass these 3")
 }
 
 func (m *model) renderPlayerSection() string {
 	hand := gameview.Hand{Pack: components.FrenchPack}
-	if m.phase == logic.PhasePassing {
+	if m.handPhase == logic.PhasePassing {
 		hand.Staged, hand.StageLimit = m.passSelectedIndexes(), logic.CardsToPass
 	}
 	return m.RenderHero(hand, gameview.HandRows(m.Global.Width, m.Global.Height))
@@ -161,12 +160,11 @@ func (m *model) renderScoreboard() string {
 	h := gameview.HandOver{
 		Title:    fmt.Sprintf("HAND %d COMPLETE", m.handNumber),
 		Subtitle: m.moonShotLine(),
-		Header:   scoreboardHeader(),
-		Rows:     m.scoreboardRows(),
-		Hints:    m.NextHandHints(),
+		Hints:    m.DealHints(m.handNumber+1, gameview.LeaveHint),
 	}
-	h.ApplyMatchEnd(m.Base, m.matchComplete)
-	return gameview.RenderHandOver(m.Global, h)
+	h.Header, h.Rows = m.scoreboard()
+	m.ApplyMatchEnd(&h, m.matchComplete)
+	return gameview.RenderHandOver(m.Global.Terminal, h)
 }
 
 func (m *model) moonShotLine() string {
@@ -177,23 +175,21 @@ func (m *model) moonShotLine() string {
 	return fmt.Sprintf("%s shot the moon: +%d to everyone else", shooter, logic.PointsPerHand)
 }
 
-func scoreboardHeader() string {
-	return fmt.Sprintf("%-*s  %-*s  %4s  %5s", nameColumnWidth, "player", trickColumnWidth, "last trick", "hand", "total")
-}
-
-func (m *model) scoreboardRows() []string {
-	rows := make([]string, 0, len(m.Base.Seats))
-	for _, seat := range m.Base.Seats {
-		rows = append(rows, m.scoreboardRow(seat))
+func (m *model) scoreboard() (header string, rows []string) {
+	results := m.Results()
+	nameWidth := gameview.NameColumn(results)
+	for _, r := range results {
+		rows = append(rows, m.scoreboardRow(r, nameWidth))
 	}
-	return rows
+	header = fmt.Sprintf("%-*s  %-*s  %4s  %5s", nameWidth, gameview.NameHeading, trickColumnWidth, "last trick", "hand", "total")
+	return header, rows
 }
 
-func (m *model) scoreboardRow(seat game.PlayerSnapshot) string {
-	muted := m.Global.Palette().Muted
-	name := muted.Render(styles.PadTruncate(seat.Name, nameColumnWidth))
-	points := muted.Render(fmt.Sprintf("%4d  %5d", m.chargedPoints[seat.ID], m.cumulativeScores[seat.ID]))
-	return name + "  " + m.lastTrickCell(seat.ID) + "  " + points
+func (m *model) scoreboardRow(r gameview.Result, nameWidth int) string {
+	style := r.Style(m.Global.Palette())
+	name := style.Render(styles.PadTruncate(r.Label(nameWidth), nameWidth))
+	points := style.Render(fmt.Sprintf("%4d  %5d", m.chargedPoints[r.ID], m.cumulativeScores[r.ID]))
+	return name + "  " + m.lastTrickCell(r.ID) + "  " + points
 }
 
 func (m *model) lastTrickCell(playerID string) string {

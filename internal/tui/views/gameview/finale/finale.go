@@ -17,45 +17,47 @@ type frameMsg struct {
 	id uint64
 }
 
-// A key this soon after the start was meant for the table, not for the finale.
-const carryOverGuard = 400 * time.Millisecond
+// A key this soon after the finale, or a result, comes up was meant for what was there before.
+const CarryOverGuard = 400 * time.Millisecond
 
 var instances atomic.Uint64
 
 type Model struct {
-	id     uint64
-	tb     table
-	tl     timeline
-	sparks []spark
-	flakes []flake
-	theme  *styles.Theme
-	pens   pens
-	scene  scene
-	frame  int
-	width  int
-	height int
+	id      uint64
+	outcome outcome
+	theme   *styles.Theme
+	pens    pens
+	sparks  []spark
+	flakes  []flake
+	scene   scene
+	frame   int
+	width   int
+	height  int
 }
 
 func New(m Match, theme *styles.Theme, width, height int) Model {
-	tb := newTable(m)
-	tl := newTimeline()
-	md := Model{id: instances.Add(1), tb: tb, tl: tl}
-	inks := len(tb.Inks(styles.Or(theme)))
-	md.sparks = newSparks(tb.seed, len(tb.Glyphs), inks)
-	md.flakes = newFlakes(tb.seed, len(tb.Glyphs), inks)
-	return md.rethemed(theme).resized(width, height)
+	md := Model{id: instances.Add(1), outcome: newOutcome(m)}.rethemed(theme).resized(width, height)
+	md.sparks = newSparks(m.Seed, m.Flavour.Glyphs, len(md.pens.particles))
+	md.flakes = newFlakes(m.Seed, m.Flavour.Glyphs, len(md.pens.particles))
+	return md
 }
 
 func (m Model) rethemed(theme *styles.Theme) Model {
 	m.theme = styles.Or(theme)
-	m.pens = newPens(m.theme, m.tb.Flavour)
+	m.pens = newPens(m.theme, m.outcome.Flavour)
 	return m
 }
 
 func (m Model) resized(width, height int) Model {
-	m.width, m.height = max(width, 0), max(height, 0)
-	m.scene = layout(m.tb, m.width, m.height)
+	m.width, m.height = width, height
+	if m.fits() {
+		m.scene = newScene(m.outcome, width, height)
+	}
 	return m
+}
+
+func (m Model) fits() bool {
+	return m.width >= styles.MinWidth && m.height >= styles.MinHeight
 }
 
 func (m Model) Init() tea.Cmd {
@@ -67,12 +69,8 @@ func (m Model) tick() tea.Cmd {
 	return tea.Tick(frameInterval, func(time.Time) tea.Msg { return frameMsg{id: id} })
 }
 
-func (m Model) lastFrame() int {
-	return m.tl.frames()
-}
-
 func (m Model) Done() bool {
-	return m.frame >= m.lastFrame()
+	return m.frame >= lastFrame
 }
 
 func (m Model) elapsed() time.Duration {
@@ -111,13 +109,13 @@ func (m Model) press(key string) (Model, tea.Cmd, bool) {
 	case m.Done() && leaving(key):
 		return m, func() tea.Msg { return ContinueMsg{} }, true
 	case m.skippable():
-		m.frame = m.lastFrame()
+		m.frame = lastFrame
 	}
 	return m, nil, true
 }
 
 func (m Model) skippable() bool {
-	return m.elapsed() >= carryOverGuard
+	return m.elapsed() >= CarryOverGuard
 }
 
 func leaving(key string) bool {
@@ -125,12 +123,9 @@ func leaving(key string) bool {
 }
 
 func (m Model) View() string {
-	if m.width == 0 || m.height == 0 {
+	if !m.fits() {
 		return ""
 	}
-	st := stage{
-		c: newCanvas(m.width, m.height), s: m.scene, tb: m.tb, tl: m.tl, pn: m.pens, theme: m.theme,
-		sparks: m.sparks, flakes: m.flakes, t: m.elapsed(), frame: m.frame, last: m.Done(),
-	}
+	st := stage{Model: m, canvas: newCanvas(m.width, m.height), now: m.elapsed()}
 	return st.render()
 }

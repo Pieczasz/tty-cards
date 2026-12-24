@@ -452,7 +452,10 @@ func TestRules_AfterPlayerRemoved_TwoSeatsCollapseToOne(t *testing.T) {
 			extra.leaverWasOnTurn = true
 			state.Players = state.Players[1:]
 
-			assert.Equal(t, game.LeaveSettled, (&Rules{}).AfterPlayerRemoved(state, 0))
+			outcome, err := (&Rules{}).AfterPlayerRemoved(state, 0)
+
+			require.NoError(t, err)
+			assert.Equal(t, game.LeaveSettled, outcome)
 
 			assert.Nil(t, state.OverrideNextTurn, "one seat left has no next turn to take")
 			assert.False(t, extra.leaverWasOnTurn, "the flag is consumed, not left to fire again")

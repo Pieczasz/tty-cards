@@ -111,7 +111,7 @@ func TestReleaseSession_GivesUpTheSeatBeforeTheSlot(t *testing.T) {
 	_, _ = testsession.New(t, srv, nil).Output("")
 
 	<-reconnected
-	assert.True(t, table.HasPlayer(guestPlayer), "the reconnected session lost the seat it just took")
+	assert.True(t, seatedAt(table, guestPlayer), "the reconnected session lost the seat it just took")
 	assert.Equal(t, table, manager.FindLobbyByPlayer(guestPlayer), "and the index disagrees with the roster")
 }
 
@@ -380,18 +380,18 @@ func (c *countingCloser) Close() error {
 	return c.err
 }
 
-type recordingDisplaceable struct {
+type recordingSession struct {
 	mu    sync.Mutex
 	calls []bool
 }
 
-func (d *recordingDisplaceable) Displace(withConnection bool) {
+func (d *recordingSession) Displace(withConnection bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.calls = append(d.calls, withConnection)
 }
 
-func (d *recordingDisplaceable) displacements() []bool {
+func (d *recordingSession) displacements() []bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return slices.Clone(d.calls)
@@ -401,7 +401,7 @@ func TestSessionTracker_ConnectDisplacesTheOldSession(t *testing.T) {
 	t.Parallel()
 	tracker := NewSessionTracker(1)
 	connA, connB := &countingCloser{}, &countingCloser{}
-	first, second, third := &recordingDisplaceable{}, &recordingDisplaceable{}, &recordingDisplaceable{}
+	first, second, third := &recordingSession{}, &recordingSession{}, &recordingSession{}
 
 	gen1, err := tracker.Connect(testutil.UID(7), connA, first)
 	require.NoError(t, err)

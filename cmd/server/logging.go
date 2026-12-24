@@ -11,14 +11,25 @@ import (
 
 func installLogging(level slog.Level) {
 	stderr := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})
-	// Stderr only: sent over OTLP too, an export failure would be the next failing export's payload.
-	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-		slog.New(stderr).Error("telemetry export failed", "error", err)
-	}))
+	otel.SetErrorHandler(telemetryFailureHandler())
 	slog.SetDefault(slog.New(slog.NewMultiHandler(
 		stderr,
 		levelGate{Handler: otelslog.NewHandler("tty-cards"), level: level},
 	)))
+}
+
+// Stderr only: sent over OTLP too, an export failure would be the next failing export's payload.
+// Without a time, because Alloy drops a stderr record that opens with one as a duplicate of its OTLP copy.
+func telemetryFailureHandler() otel.ErrorHandlerFunc {
+	stderrOnly := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{ReplaceAttr: withoutTime}))
+	return func(err error) { stderrOnly.Error("telemetry export failed", "error", err) }
+}
+
+func withoutTime(groups []string, attr slog.Attr) slog.Attr {
+	if len(groups) == 0 && attr.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return attr
 }
 
 type levelGate struct {

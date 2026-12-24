@@ -32,9 +32,9 @@ func TestFanTuck_FitsTheWidthItIsGiven(t *testing.T) {
 					})
 				}
 
-				tuck := FanTuck(n, 1, width)
-				if tuck == 0 {
-					strip := RenderStrip(theme, FrenchPack, hand, nil, 0, width, 0)
+				tuck, fits := FanTuck(n, 1, width)
+				if !fits {
+					strip := Strip{Cards: hand, MaxWidth: width}.Render(theme)
 					assert.LessOrEqual(t, lg.Width(strip), width, "the strip is the last resort and must fit")
 					return
 				}
@@ -55,8 +55,8 @@ func TestFanTuck_LeavesRoomForEveryRaisedCard(t *testing.T) {
 
 	for _, n := range []int{1, 2, 3, 13} {
 		for width := 60; width <= 200; width++ {
-			tuck := FanTuck(n, 3, width)
-			if tuck == 0 {
+			tuck, fits := FanTuck(n, 3, width)
+			if !fits {
 				continue
 			}
 			fan := RenderFan(theme, FrenchPack, testHand(n), Selection(0, 1, 2), tuck)
@@ -77,7 +77,7 @@ func TestFanTuck_NeverHidesTheSuit(t *testing.T) {
 	assert.Equal(t, 3, strings.Count(fan, "♠"), "every card in the fan shows its suit")
 }
 
-func TestRenderStrip_NamesEveryCardAndWrapsToWidth(t *testing.T) {
+func TestStrip_NamesEveryCardAndWrapsToWidth(t *testing.T) {
 	t.Parallel()
 	theme := styles.NewTheme(true)
 
@@ -86,7 +86,7 @@ func TestRenderStrip_NamesEveryCardAndWrapsToWidth(t *testing.T) {
 		{Rank: deck.Ace, Suit: deck.Spades},
 		{Rank: deck.King, Suit: deck.Clubs},
 	}
-	out := tuitest.StripANSI(RenderStrip(theme, FrenchPack, hand, nil, 1, 10, 0))
+	out := tuitest.StripANSI(Strip{Cards: hand, Cursor: 1, MaxWidth: 10}.Render(theme))
 
 	assert.Contains(t, out, "10")
 	assert.Contains(t, out, "A")

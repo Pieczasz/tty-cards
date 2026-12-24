@@ -155,7 +155,7 @@ func TestHandleKey_CursorStaysInBounds(t *testing.T) {
 	assert.Equal(t, cursorMode, m.cursor, "with no guests the last row is the mode row")
 }
 
-func TestAdjustSetting_MaxPlayersRespectsRulesBounds(t *testing.T) {
+func TestAdjustSetting_MaxPlayersCyclesThroughTheGamesSeatCounts(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
 
@@ -164,16 +164,14 @@ func TestAdjustSetting_MaxPlayersRespectsRulesBounds(t *testing.T) {
 	require.Equal(t, 6, rulesMax)
 
 	m.cursor = cursorMaxPlayers
-	for range 10 {
-		press(m, "l")
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"l", 5}, {"l", rulesMax}, {"l", rulesMin}, {"h", rulesMax}} {
+		press(m, step.key)
+		assert.Equal(t, step.want, m.snap.Limit)
+		assert.Equal(t, step.want, l.Snapshot().Limit, "the lobby is updated, not just the view")
 	}
-	assert.Equal(t, rulesMax, m.snap.Limit)
-	assert.Equal(t, rulesMax, l.Snapshot().Limit, "the lobby is updated, not just the view")
-
-	for range 10 {
-		press(m, "h")
-	}
-	assert.Equal(t, rulesMin, m.snap.Limit)
 }
 
 func TestAdjustSetting_TogglesVisibilityAndMode(t *testing.T) {
@@ -319,6 +317,14 @@ func addGuest(t *testing.T, m *model, l *lobby.Lobby, id uint64, name string) *g
 	return g
 }
 
+func everyoneLeaves(manager *lobby.Manager, l *lobby.Lobby) {
+	table := l.Snapshot()
+	for _, guest := range table.Guests {
+		manager.LeaveLobby(guest.Player)
+	}
+	manager.LeaveLobby(table.Leader.Player)
+}
+
 func rosterChanged(m *model) {
 	m.Update(lobbyMsg{Type: lobby.EventPlayersUpdated, src: m.lobbyChan})
 }
@@ -412,7 +418,7 @@ func TestInit_AClosedTableGoesHome(t *testing.T) {
 	bob := lobby.NewPlayer(bobUser)
 	_, err := leaderV.global.LobbyManager.JoinLobbyByCode(t.Context(), l.Code(), bob)
 	require.NoError(t, err)
-	leaderV.global.LobbyManager.RemoveLobby(l.Code())
+	everyoneLeaves(leaderV.global.LobbyManager, l)
 
 	assertInitGoesHome(t, viewAs(t, leaderV, l, bob))
 }
@@ -460,7 +466,7 @@ func TestFeedEnd_AKickedGuestGoesHome(t *testing.T) {
 	change, ok := cmd().(router.ChangeViewMsg)
 	require.True(t, ok)
 	assert.Equal(t, router.RouteHome, change.ViewName)
-	assert.Equal(t, "You were removed from the table by alice.", change.Payload.Notice, "a kick says who")
+	assert.Equal(t, "You were removed from the lobby by alice.", change.Payload.Notice, "a kick says who")
 	assert.Nil(t, m.lobbyChan)
 }
 
@@ -578,7 +584,7 @@ func TestHandleLobbyEvent_PlayerNoLongerInTheRosterGoesHomeOnce(t *testing.T) {
 	change, ok := cmd().(router.ChangeViewMsg)
 	require.True(t, ok)
 	assert.Equal(t, router.RouteHome, change.ViewName)
-	assert.Equal(t, "You were removed from the table by alice.", change.Payload.Notice, "a kick says who")
+	assert.Equal(t, "You were removed from the lobby by alice.", change.Payload.Notice, "a kick says who")
 	assert.Nil(t, guestModel.lobbyChan)
 
 	_, cmd = guestModel.Update(lobbyMsg{Type: lobby.EventPlayersUpdated, src: guestModel.lobbyChan})
@@ -639,7 +645,7 @@ func TestHandleKey_EnterKicksTheSelectedGuest(t *testing.T) {
 		m, l := leaderView(t)
 		addGuest(t, m, l, 2, "bob")
 		m.cursor = cursorFirstGuest
-		m.global.LobbyManager.RemoveLobby(l.Code())
+		everyoneLeaves(m.global.LobbyManager, l)
 
 		assert.NotPanics(t, func() { press(m, "enter") })
 	})
@@ -726,7 +732,7 @@ func TestAdjustSetting_RevertsWhenTheLobbyRejects(t *testing.T) {
 	}
 }
 
-func TestAdjustSetting_MaxPlayersStopsAtTheSeatedRoster(t *testing.T) {
+func TestAdjustSetting_MaxPlayersNeverGoesBelowTheSeatedRoster(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
 	t.Cleanup(m.Close)
@@ -735,12 +741,31 @@ func TestAdjustSetting_MaxPlayersStopsAtTheSeatedRoster(t *testing.T) {
 	require.Equal(t, 3, l.Snapshot().Players())
 
 	m.cursor = cursorMaxPlayers
-	for range 5 {
+	for _, want := range []int{3, m.snap.GameMaxPlayers} {
 		press(m, "h")
+		assert.Equal(t, want, m.snap.Limit, "the fewest is the roster, not the rules minimum")
+		assert.Equal(t, want, l.Snapshot().Limit)
 	}
+}
 
-	assert.Equal(t, 3, m.snap.Limit, "the floor is the roster, not the rules minimum")
-	assert.Equal(t, 3, l.Snapshot().Limit)
+func TestAdjustSetting_AFullTableKeepsItsReadyMarks(t *testing.T) {
+	t.Parallel()
+	m, l := leaderView(t)
+	t.Cleanup(m.Close)
+	require.NoError(t, l.SetMaxPlayers(m.global.Player, m.snap.GameMaxPlayers))
+	for i, name := range []string{"bob", "carol", "dave", "erin", "frank"} {
+		addGuest(t, m, l, uint64(i)+2, name)
+	}
+	require.Equal(t, m.snap.GameMaxPlayers, l.Snapshot().Players())
+	press(m, "r")
+	require.True(t, l.Snapshot().Leader.Ready)
+
+	m.cursor = cursorMaxPlayers
+	press(m, "l")
+	press(m, "h")
+
+	assert.Equal(t, m.snap.GameMaxPlayers, l.Snapshot().Limit)
+	assert.True(t, l.Snapshot().Leader.Ready, "there is no other seat count, so nothing changed")
 }
 
 func TestUpdate_HandlesResizesAndIgnoresTheRest(t *testing.T) {
@@ -785,7 +810,7 @@ func TestNew_ReportsASubscriptionFailure(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
 	m.Close()
-	m.global.LobbyManager.RemoveLobby(l.Code())
+	everyoneLeaves(m.global.LobbyManager, l)
 
 	broken, ok := New(m.global, l).(*model)
 	require.True(t, ok)
@@ -898,7 +923,7 @@ func TestLobbyView_FitsTheTerminal(t *testing.T) {
 			t.Cleanup(m.Close)
 			require.NoError(t, l.SetMaxPlayers(l.Snapshot().Leader.Player, 6))
 			for i := 2; i <= 6; i++ {
-				addGuest(t, m, l, uint64(i), fmt.Sprintf("player-number-%d", i))
+				addGuest(t, m, l, uint64(i), fmt.Sprintf("player-number-%02d", i))
 			}
 			m.global.Theme = styles.NewTheme(true)
 			m.global.Width, m.global.Height = size.Width, size.Height
@@ -908,8 +933,79 @@ func TestLobbyView_FitsTheTerminal(t *testing.T) {
 
 			assert.LessOrEqual(t, lg.Width(out), size.Width, "wider than the terminal")
 			assert.LessOrEqual(t, lg.Height(out), size.Height, "taller than the terminal")
+			assert.Contains(t, tuitest.StripANSI(out), "Error: live updates unavailable, rejoin the lobby")
 		})
 	}
+}
+
+func rowWith(t *testing.T, out, text string) string {
+	t.Helper()
+	for line := range strings.Lines(out) {
+		if strings.Contains(line, text) {
+			return line
+		}
+	}
+	require.Failf(t, "not on screen", "%q is missing from:\n%s", text, out)
+	return ""
+}
+
+func TestView_YourOwnRowSaysSoWithTheLongestNameAtEverySize(t *testing.T) {
+	t.Parallel()
+	const longest = "sixteen_chars_me"
+	leaderV, l := leaderView(t)
+	t.Cleanup(leaderV.Close)
+	guest := viewAs(t, leaderV, l, addGuest(t, leaderV, l, 2, longest))
+
+	for _, size := range tuitest.FitSizes {
+		for m, you := range map[*model]string{leaderV: "[Leader] alice (you) ", guest: "[Guest]  " + longest + " (you)  Elo "} {
+			m.global.Width, m.global.Height = size.Width, size.Height
+			out := tuitest.StripANSI(m.View().Content)
+			assert.Contains(t, out, you, size.Name)
+			assert.Equal(t, 1, strings.Count(out, "(you)"), size.Name)
+			assert.Contains(t, out, "Players (all ready starts the game)", size.Name)
+			assert.LessOrEqual(t, lg.Width(out), size.Width, size.Name)
+		}
+	}
+}
+
+func TestRenderSettings_OnlyTheLeaderSeesValuesToChange(t *testing.T) {
+	t.Parallel()
+	m, _ := leaderView(t)
+	t.Cleanup(m.Close)
+
+	assert.Contains(t, tuitest.StripANSI(m.renderSettings(true)), "Max Players: < 4 >")
+	guest := tuitest.StripANSI(m.renderSettings(false))
+	for _, plain := range []string{"Max Players: 4", "Visibility: Public", "Mode: Casual"} {
+		assert.Contains(t, guest, plain)
+	}
+	assert.NotContains(t, guest, "<")
+}
+
+func TestView_TheSelectedGuestsNameIsHighlighted(t *testing.T) {
+	t.Parallel()
+	m := minimumLobby(t, "bob", "carol")
+	m.cursor = cursorFirstGuest
+	highlighted, _, _ := strings.Cut(m.global.Theme.PlayerItemSelected.Render("|"), "|")
+
+	out := m.View().Content
+
+	beforeTheName, _, _ := strings.Cut(rowWith(t, out, "bob"), "bob")
+	assert.Greater(t, strings.LastIndex(beforeTheName, highlighted), strings.LastIndex(beforeTheName, "\x1b[m"),
+		"the highlight stops before the name: %q", beforeTheName)
+	assert.NotContains(t, rowWith(t, out, "carol"), highlighted)
+}
+
+func TestView_TheErrorIsCentredUnderTheFormAndWraps(t *testing.T) {
+	t.Parallel()
+	m := minimumLobby(t, "bob")
+	m.actionErr = errors.New("short")
+	left, right := framedLine(t, tuitest.StripANSI(m.View().Content), "Error: short")
+	assert.InDelta(t, left, right, 1)
+
+	m.actionErr = errors.New(strings.Repeat("words ", 15) + "end")
+	out := tuitest.StripANSI(m.View().Content)
+	assert.LessOrEqual(t, lg.Width(out), styles.MinWidth)
+	assert.Contains(t, out, "end")
 }
 
 func TestCapRoster_TrimsToItsBudgetAndSaysHowManyItHid(t *testing.T) {
@@ -1092,4 +1188,26 @@ func TestKick_FollowsThePickedGuestNotTheRow(t *testing.T) {
 
 	press(m, "enter")
 	assert.Equal(t, []string{"dave"}, guests(), "a second enter must not reach whoever moved up")
+}
+
+func TestLobby_ARefusalGoesOnceTheSeatsChange(t *testing.T) {
+	t.Parallel()
+	m, _ := leaderView(t)
+	t.Cleanup(m.Close)
+	deliverEverything := func() {
+		for len(m.lobbyChan) > 0 {
+			_, _ = m.Update(lobbyMsg{Event: <-m.lobbyChan, src: m.lobbyChan})
+		}
+	}
+	press(m, "r")
+	deliverEverything()
+	require.Contains(t, m.View().Content, "need at least 2 players", "the refused start's own event leaves it up")
+
+	guest := lobby.NewPlayer(testUser(2, "bob"))
+	_, err := m.global.LobbyManager.JoinLobbyByCode(t.Context(), m.snap.Code, guest)
+	require.NoError(t, err)
+	deliverEverything()
+
+	require.Contains(t, m.View().Content, "bob")
+	assert.NotContains(t, m.View().Content, "need at least 2 players")
 }

@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 )
 
@@ -31,4 +32,19 @@ func PlayUntil(e *game.Engine, done func(s *game.State) bool) {
 			return
 		}
 	}
+}
+
+func CardsInPlay(state *game.State) int {
+	total := pileSize(state.Deck) + pileSize(state.Discard)
+	for _, p := range state.Players {
+		total += len(p.Cards)
+	}
+	return total
+}
+
+func pileSize(p *deck.Pile) int {
+	if p == nil {
+		return 0
+	}
+	return p.Size()
 }

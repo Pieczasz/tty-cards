@@ -87,7 +87,6 @@ var (
 	errPileEmpty       = errors.New("draw failed: the pile came up empty")
 	errStockAtTheWall  = errors.New("stock is at the wall")
 	errNoUpcard        = errors.New("discard pile is empty")
-	errCardNotHeld     = errors.New("you don't have that card")
 	errUpcardJustTaken = errors.New("cannot discard the card you just took from the discard pile")
 )
 
@@ -147,7 +146,7 @@ func validateDiscard(extra *State, hand []deck.Card, card deck.Card) error {
 		return errDrawFirst
 	}
 	if !slices.Contains(hand, card) {
-		return errCardNotHeld
+		return game.ErrCardNotHeld
 	}
 	if !mayDiscard(card, extra.TakenUpcard) {
 		return errUpcardJustTaken
@@ -160,7 +159,7 @@ func validateKnock(extra *State, hand []deck.Card, discard deck.Card) error {
 		return err
 	}
 	if deadwood := Deadwood(deck.RemoveOne(hand, discard)); deadwood > knockThreshold {
-		return fmt.Errorf("deadwood %d exceeds limit %d", deadwood, knockThreshold)
+		return fmt.Errorf("you can knock at %d deadwood or less; this leaves %d", knockThreshold, deadwood)
 	}
 	return nil
 }
@@ -232,7 +231,7 @@ func (r *Rules) CheckWinCondition(state *game.State) bool {
 	return game.ExtraOf[State](state).MatchComplete
 }
 
-func (r *Rules) Standings(state *game.State) []game.Standing {
+func (r *Rules) Standings(state *game.State) []game.Placement {
 	extra := game.ExtraOf[State](state)
 	highestScoreFirst := func(p *game.Player) int { return -extra.CumulativeScores[p.ID] }
 	return game.RankByLowestScore(state, highestScoreFirst)
@@ -242,6 +241,5 @@ func (r *Rules) TurnDuration(state *game.State) time.Duration {
 	if game.ExtraOf[State](state).HandComplete() {
 		return game.NextHandTurnDuration
 	}
-	const engineDefault = 0
-	return engineDefault
+	return game.UseEngineDefault
 }

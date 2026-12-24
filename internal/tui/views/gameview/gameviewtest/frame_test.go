@@ -18,7 +18,7 @@ import (
 )
 
 func (tb table) lobbyFrame() tuitest.Frame {
-	return tuitest.OuterFrame(views.RenderCenteredLayout(tb.global, "title", "", "hints"))
+	return tuitest.OuterFrame(views.RenderCenteredLayout(tb.global.Terminal, "title", "", "hints"))
 }
 
 func onEveryTerminal(t *testing.T, entry catalog.Entry, check func(t *testing.T, tb table)) {

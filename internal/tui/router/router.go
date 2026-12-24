@@ -3,11 +3,8 @@ package router
 
 import (
 	"context"
-	"maps"
-	"slices"
 	"time"
 
-	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
@@ -69,21 +66,14 @@ func UpdatePlayer(p *game.Player) tea.Cmd {
 }
 
 type GlobalContext struct {
+	Terminal
+
 	Player       *game.Player
-	Profiles     db.Profiles
-	Leaderboard  db.Leaderboard
 	LobbyManager *lobby.Manager
 	Games        []game.Module
 	// SessionCtx outlives the session: it ends with the SSH connection, which sibling channels share.
 	SessionCtx context.Context
-	Width      int
-	Height     int
 	Loads      *LoadQueue
-	Theme      *styles.Theme
-}
-
-func (g *GlobalContext) Palette() *styles.Theme {
-	return styles.Or(g.Theme)
 }
 
 func (g *GlobalContext) Apply(msg tea.Msg) bool {
@@ -159,15 +149,6 @@ func New(global GlobalContext) *Router {
 
 func (r *Router) Register(name Route, factory ViewFactory) {
 	r.views[name] = factory
-}
-
-func (r *Router) Routes() []Route {
-	return slices.Sorted(maps.Keys(r.views))
-}
-
-func (r *Router) HasRoute(name Route) bool {
-	_, ok := r.views[name]
-	return ok
 }
 
 type Closer interface {

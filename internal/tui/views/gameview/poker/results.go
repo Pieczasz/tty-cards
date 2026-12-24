@@ -1,6 +1,7 @@
 package poker
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
 
 	lg "charm.land/lipgloss/v2"
 )
@@ -32,9 +34,9 @@ type (
 )
 
 type resultRow struct {
-	cells  resultCells
-	won    bool
-	isHero bool
+	gameview.Result
+
+	cells resultCells
 }
 
 type resultTable struct {
@@ -48,8 +50,8 @@ func (m *model) resultTable() resultTable {
 	}
 	rows := make([]resultRow, len(m.seats))
 	for i, s := range m.seats {
-		rows[i] = m.rowFor(s, s.Name, resultText(chipChange(s), m.seatStatus(s)))
-		rows[i].won = m.wonThisHand(s.Name)
+		seat := gameview.Result{Name: s.Name, Won: m.wonThisHand(s.Name), IsHero: s.IsHero}
+		rows[i] = m.rowFor(s, seat, resultText(chipChange(s), m.seatStatus(s)))
 	}
 	return resultTable{resultTitle: "result", rows: rows}
 }
@@ -57,18 +59,17 @@ func (m *model) resultTable() resultTable {
 func (m *model) standingRows() []resultRow {
 	rows := make([]resultRow, len(m.standings))
 	for i, p := range m.standings {
-		name := strconv.Itoa(p.Place) + ". " + p.Name
-		rows[i] = m.rowFor(p.SeatView, name, resultText(matchChange(p.Chips), placingStatus(p)))
-		rows[i].won = p.Place == 1
+		placed := gameview.Result{Place: p.Place, Name: p.Name, Won: p.Place == 1 && !p.Left, IsHero: p.IsHero}
+		rows[i] = m.rowFor(p.SeatView, placed, resultText(matchChange(p.Chips), placingStatus(p)))
 	}
 	return rows
 }
 
-func (m *model) rowFor(s seat, name, result string) resultRow {
+func (m *model) rowFor(s seat, who gameview.Result, result string) resultRow {
 	return resultRow{
-		isHero: s.IsHero,
+		Result: who,
 		cells: resultCells{
-			playerColumn: name,
+			playerColumn: who.Label(math.MaxInt),
 			cardsColumn:  renderShownHand(m.Global.Palette(), s),
 			handColumn:   s.Hand,
 			resultColumn: result,
@@ -143,42 +144,38 @@ func (tb resultTable) render(t *styles.Theme, width int) (header string, rows []
 	}
 	rows = make([]string, len(tb.rows))
 	for i, r := range tb.rows {
-		rows[i] = cols.join(r.cells, gap, r.style(t))
+		r.cells[playerColumn] = r.Label(cols[playerColumn].Width)
+		rows[i] = cols.join(r.cells, gap, r.Style(t))
 	}
 	return cols.join(titles, gap, t.SectionHeading), rows
 }
 
-func (r resultRow) style(t *styles.Theme) lg.Style {
-	switch {
-	case r.won:
-		return t.Accented
-	case r.isHero:
-		return lg.NewStyle().Foreground(t.Text)
-	}
-	return t.Muted
-}
-
 func (tb resultTable) fit(width int) (cols resultColumns, gap int) {
 	cols = tb.columns()
-	for gap = styles.ColumnGap; gap >= narrowestGap; gap-- {
-		if cols.width(gap) <= width {
-			return cols, gap
-		}
+	if gap, ok := cols.widestGap(width); ok {
+		return cols, gap
 	}
 	cols[handColumn].Width = 0
-	for gap = styles.ColumnGap; gap > narrowestGap; gap-- {
-		if cols.width(gap) <= width {
-			return cols, gap
-		}
+	if gap, ok := cols.widestGap(width); ok {
+		return cols, gap
 	}
-	excess := max(cols.width(narrowestGap)-width, 0)
+	excess := cols.width(narrowestGap) - width
 	cols[playerColumn].Width = max(cols[playerColumn].Width-excess, narrowestName)
 	return cols, narrowestGap
 }
 
+func (cols resultColumns) widestGap(width int) (gap int, ok bool) {
+	for gap = styles.ColumnGap; gap >= narrowestGap; gap-- {
+		if cols.width(gap) <= width {
+			return gap, true
+		}
+	}
+	return 0, false
+}
+
 func (tb resultTable) columns() resultColumns {
 	cols := resultColumns{
-		playerColumn: {Title: "player"},
+		playerColumn: {Title: gameview.NameHeading},
 		cardsColumn:  {Title: "cards"},
 		handColumn:   {Title: "hand"},
 		resultColumn: {Title: tb.resultTitle, Right: true},
@@ -216,7 +213,7 @@ func (cols resultColumns) join(cells resultCells, gap int, style lg.Style) strin
 }
 
 func alignCell(c components.Column, text string, style lg.Style) string {
-	text = truncate(text, c.Width)
+	text = styles.Truncate(text, c.Width)
 	pad := strings.Repeat(" ", max(c.Width-styles.Width(text), 0))
 	if text != "" {
 		text = style.Render(text)
