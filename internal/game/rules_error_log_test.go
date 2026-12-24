@@ -15,7 +15,8 @@ func TestEngine_ARulesErrorFromASubmittedMoveIsLoggedOnceWithItsCause(t *testing
 	t.Cleanup(engine.Close)
 	require.NoError(t, engine.Start())
 
-	require.ErrorContains(t, engine.SubmitAction(engine.CurrentPlayerID(), namedAction{name: "boom"}), "rules bug")
+	require.EqualError(t, engine.SubmitAction(engine.CurrentPlayerID(), namedAction{name: "boom"}),
+		"the game hit an internal error and has ended", "the player reads this error")
 
 	assert.Equal(t, EndReasonRulesError, engine.EndReason())
 	records := logs.records(t)

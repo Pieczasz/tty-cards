@@ -38,7 +38,7 @@ func TestEngine_SubmitAction_RulesPanicEndsTheTable(t *testing.T) {
 		submitErr = engine.SubmitAction(engine.CurrentPlayerID(), namedAction{name: "boom"})
 	})
 
-	require.Error(t, submitErr, "the view has to be told its move did not land")
+	require.EqualError(t, submitErr, "the game hit an internal error and has ended", "the player reads this error")
 	assert.True(t, engine.IsFinished())
 	assert.True(t, engine.turnDeadline().IsZero(), "a finished table must not auto-play")
 	assert.Equal(t, EndReasonRulesError, endedEvent(t, drainEvents(events)).Reason)
