@@ -1,46 +1,17 @@
 package systemtest
 
 import (
-	"context"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/Pieczasz/tty-cards/internal/catalog"
-	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/game/gametest"
 	"github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 
 	"github.com/stretchr/testify/require"
-
-	"uuid"
 )
-
-type pokerRepo struct {
-	*rankedFinalizeRecorder
-}
-
-func newPokerRepo() *pokerRepo {
-	return &pokerRepo{rankedFinalizeRecorder: newRankedFinalizeRecorder()}
-}
-
-func (pokerRepo) RecordCasualMatch(context.Context, db.GameRef, []db.Seat) error {
-	return nil
-}
-
-func (pokerRepo) FinalizeInterruptedMatch(
-	context.Context, db.GameRef, []db.Seat,
-) (map[uuid.UUID]db.StoredRating, error) {
-	return map[uuid.UUID]db.StoredRating{}, nil
-}
-
-func newPokerManager(t *testing.T) (*lobby.Manager, *pokerRepo) {
-	t.Helper()
-	repo := newPokerRepo()
-	return lobby.NewManager(t.Context(), repo, catalog.NewRegistry()), repo
-}
 
 type seatView struct {
 	allIn  bool
@@ -98,7 +69,7 @@ func finishBy(t *testing.T, engine *game.Engine, clock bool) {
 
 func runFullMatch(t *testing.T, seats int, ranked, clock bool) {
 	t.Helper()
-	manager, repo := newPokerManager(t)
+	manager, repo := newManager(t)
 	_, engine, players := startFilledLobby(t, manager, pokerSlug, seats, ranked)
 	before := chipsInPlay(t, engine)
 	require.Equal(t, uint(seats)*poker.DefaultStack, before)
@@ -107,17 +78,12 @@ func runFullMatch(t *testing.T, seats int, ranked, clock bool) {
 
 	require.Equal(t, game.EndReasonWin, engine.EndReason())
 	requireSettled(t, engine, before, players)
+	kind := casualMatch
 	if ranked {
-		repo.awaitFinalize(t)
-		calls := repo.calls()
-		require.Len(t, calls, 1)
-		require.Equal(t, pokerGame, calls[0].gameName)
-		require.Len(t, calls[0].userIDs(), len(players))
-		for _, p := range players {
-			require.Contains(t, calls[0].userIDs(), p.UserID)
-		}
+		kind = rankedMatch
 	}
-	require.True(t, manager.WaitForFinalizers(5*time.Second))
+	match := repo.awaitOnlyMatch(t, manager, kind, pokerGame)
+	require.ElementsMatch(t, userIDs(players), match.userIDs())
 }
 
 func TestPokerE2E_CasualSeats(t *testing.T) {
@@ -160,7 +126,7 @@ func TestPokerE2E_MidHandLeave(t *testing.T) {
 
 	t.Run("all_in", func(t *testing.T) {
 		t.Parallel()
-		manager, _ := newPokerManager(t)
+		manager, _ := newManager(t)
 		table, engine, players := startFilledLobby(t, manager, pokerSlug, 4, false)
 		before := chipsInPlay(t, engine)
 
@@ -179,12 +145,11 @@ func TestPokerE2E_MidHandLeave(t *testing.T) {
 		finishBy(t, engine, true)
 		require.Equal(t, game.EndReasonWin, engine.EndReason())
 		requireSettled(t, engine, before, players)
-		require.True(t, manager.WaitForFinalizers(5*time.Second))
 	})
 
 	t.Run("not_all_in", func(t *testing.T) {
 		t.Parallel()
-		manager, _ := newPokerManager(t)
+		manager, _ := newManager(t)
 		table, engine, players := startFilledLobby(t, manager, pokerSlug, 4, false)
 		before := chipsInPlay(t, engine)
 
@@ -205,7 +170,6 @@ func TestPokerE2E_MidHandLeave(t *testing.T) {
 		finishBy(t, engine, false)
 		require.Equal(t, game.EndReasonWin, engine.EndReason())
 		requireSettled(t, engine, before, players)
-		require.True(t, manager.WaitForFinalizers(5*time.Second))
 	})
 }
 
@@ -225,7 +189,7 @@ func TestPokerE2E_LastSeatedLeaveWhileAllInLeaversContest(t *testing.T) {
 func leaveLastAgainstAllIn(t *testing.T, seats int) {
 	t.Helper()
 	require.GreaterOrEqual(t, seats, 2)
-	manager, _ := newPokerManager(t)
+	manager, _ := newManager(t)
 	table, engine, players := startFilledLobby(t, manager, pokerSlug, seats, false)
 	before := chipsInPlay(t, engine)
 
@@ -261,13 +225,12 @@ func leaveLastAgainstAllIn(t *testing.T, seats int) {
 	require.True(t, engine.IsFinished())
 	require.Equal(t, game.EndReasonAbandoned, engine.EndReason())
 	requireSettled(t, engine, before, players)
-	require.True(t, manager.WaitForFinalizers(5*time.Second))
 }
 
 func TestPokerE2E_IllegalActionsThenTimeout(t *testing.T) {
 	t.Parallel()
 
-	manager, _ := newPokerManager(t)
+	manager, _ := newManager(t)
 	_, engine, players := startFilledLobby(t, manager, pokerSlug, 4, false)
 	before := chipsInPlay(t, engine)
 	actor := engine.CurrentPlayerID()
@@ -300,13 +263,12 @@ func TestPokerE2E_IllegalActionsThenTimeout(t *testing.T) {
 	finishBy(t, engine, true)
 	require.Equal(t, game.EndReasonWin, engine.EndReason())
 	requireSettled(t, engine, before, players)
-	require.True(t, manager.WaitForFinalizers(5*time.Second))
 }
 
 func TestPokerE2E_WrongSeatAndLeaveRace(t *testing.T) {
 	t.Parallel()
 
-	manager, _ := newPokerManager(t)
+	manager, _ := newManager(t)
 	table, engine, players := startFilledLobby(t, manager, pokerSlug, 6, false)
 	before := chipsInPlay(t, engine)
 	actor := engine.CurrentPlayerID()
@@ -364,5 +326,4 @@ func TestPokerE2E_WrongSeatAndLeaveRace(t *testing.T) {
 	}
 	require.Equal(t, game.EndReasonWin, engine.EndReason())
 	requireSettled(t, engine, before, players)
-	require.True(t, manager.WaitForFinalizers(5*time.Second))
 }

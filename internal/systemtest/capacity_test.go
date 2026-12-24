@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
@@ -33,7 +32,7 @@ func TestCapacity_MemoryPerTable(t *testing.T) {
 	const tables = 200
 	const seatsPerTable = 6
 
-	manager := lobby.NewManager(t.Context(), newRankedFinalizeRecorder(), catalog.NewRegistry())
+	manager, _ := newManager(t)
 
 	warm := openTable(t, manager, 0, seatsPerTable)
 	require.NotNil(t, warm)

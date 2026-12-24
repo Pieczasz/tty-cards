@@ -26,7 +26,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 
 	t.Run("bad_codes", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		host := nPlayers(1, 1)[0]
 		l := mustCreate(t, manager, host, "poker", 4, false)
 		guest := nPlayers(2, 1)[0]
@@ -62,7 +62,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 
 	t.Run("full_and_double_join", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		ps := nPlayers(1, 4)
 		l := mustCreate(t, manager, ps[0], "poker", 2, false)
 		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), ps[1])))
@@ -82,7 +82,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 
 	t.Run("private_without_code", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		host := nPlayers(1, 1)[0]
 		guest := nPlayers(2, 1)[0]
 		l := mustCreate(t, manager, host, "poker", 4, true)
@@ -100,7 +100,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 
 	t.Run("non_leader_settings", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		ps := nPlayers(1, 3)
 		l := mustCreate(t, manager, ps[0], "poker", 3, true)
 		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), ps[1])))
@@ -139,7 +139,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 
 	t.Run("join_budget", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		prober := nPlayers(1, 1)[0]
 		var notFound, limited int
 		for range 15 {
@@ -166,7 +166,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 
 	t.Run("create_bounds", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		p := nPlayers(1, 1)[0]
 		for _, opts := range [][]lobby.Option{
 			nil,
@@ -190,7 +190,7 @@ func TestE2E_JoinRaces(t *testing.T) {
 
 	t.Run("one_seat_under_stampede", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		host := nPlayers(1, 1)[0]
 		l := mustCreate(t, manager, host, "poker", 4, false)
 		guest := nPlayers(2, 1)[0]
@@ -223,7 +223,7 @@ func TestE2E_JoinRaces(t *testing.T) {
 
 	t.Run("two_tables_one_player", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		hosts := nPlayers(1, 2)
 		a := mustCreate(t, manager, hosts[0], "poker", 4, false)
 		b := mustCreate(t, manager, hosts[1], "uno", 4, false)
@@ -263,7 +263,7 @@ func TestE2E_JoinRaces(t *testing.T) {
 
 func TestE2E_SettingsFlipWhileJoining(t *testing.T) {
 	t.Parallel()
-	manager := newAdversarialManager(t)
+	manager, _ := newManager(t)
 	roster := nPlayers(1, 9)
 	leader := roster[0]
 	l := mustCreate(t, manager, leader, "poker", 6, false)
@@ -321,7 +321,7 @@ func TestE2E_SettingsFlipWhileJoining(t *testing.T) {
 
 func TestE2E_LeaderLeavePromotesAndCodeDies(t *testing.T) {
 	t.Parallel()
-	manager := newAdversarialManager(t)
+	manager, _ := newManager(t)
 
 	for i := range 20 {
 		ps := nPlayers(100+i*3, 3)
@@ -389,7 +389,7 @@ func TestE2E_LeaderLeavePromotesAndCodeDies(t *testing.T) {
 
 func TestE2E_BrowseFiltersWhileTablesStart(t *testing.T) {
 	t.Parallel()
-	manager := newAdversarialManager(t)
+	manager, _ := newManager(t)
 	ps := nPlayers(1, 6)
 
 	casual := mustCreate(t, manager, ps[0], "poker", 4, false)
@@ -468,7 +468,7 @@ func TestE2E_BrowseFiltersWhileTablesStart(t *testing.T) {
 
 func TestE2E_ConcurrentLobbyTraffic(t *testing.T) {
 	t.Parallel()
-	manager := newAdversarialManager(t)
+	manager, _ := newManager(t)
 	hosts := nPlayers(1, 3)
 	floaters := nPlayers(10, 12)
 	everyone := make([]*game.Player, 0, len(hosts)+len(floaters))
@@ -515,7 +515,7 @@ func TestE2E_SubscribeExhaustion(t *testing.T) {
 
 	t.Run("lobby_feed", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		host := nPlayers(1, 1)[0]
 		l := mustCreate(t, manager, host, "poker", 4, true)
 		removeAtCleanup(t, manager, l.Code())
@@ -558,9 +558,8 @@ func TestE2E_SubscribeExhaustion(t *testing.T) {
 
 	t.Run("engine_feed", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
-		l, engine, _ := startFilledLobby(t, manager, "poker", 2, false)
-		removeAtCleanup(t, manager, l.Code())
+		manager, _ := newManager(t)
+		_, engine, _ := startFilledLobby(t, manager, "poker", 2, false)
 
 		n := 0
 		var one <-chan game.Event
@@ -587,9 +586,8 @@ func TestE2E_SubscribeExhaustion(t *testing.T) {
 
 func TestE2E_ReconnectOverlap(t *testing.T) {
 	t.Parallel()
-	manager := newAdversarialManager(t)
+	manager, _ := newManager(t)
 	l, _, players := startFilledLobby(t, manager, "poker", 2, false)
-	removeAtCleanup(t, manager, l.Code())
 	guest := players[1]
 	other := nPlayers(50, 1)[0]
 
@@ -626,9 +624,8 @@ func TestE2E_CatalogGamesTakeClockSteps(t *testing.T) {
 	for _, entry := range catalog.Games {
 		t.Run(entry.Slug, func(t *testing.T) {
 			t.Parallel()
-			manager := newAdversarialManager(t)
+			manager, _ := newManager(t)
 			l, engine, players := startFilledLobby(t, manager, entry.Slug, entry.MinPlayers, false)
-			removeAtCleanup(t, manager, l.Code())
 			clockSteps(t, engine, 8)
 			require.False(t, engine.IsFinished(), "a few clock steps must not play out the match")
 			require.NotNil(t, l.ActiveGame())
@@ -645,9 +642,8 @@ func TestE2E_CrackPlayingAndSpamCreate(t *testing.T) {
 
 	t.Run("after_the_game_starts", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		l, engine, players := startFilledLobby(t, manager, "poker", 3, true)
-		removeAtCleanup(t, manager, l.Code())
 		leaver := players[2]
 		ranked := l.Snapshot().Ranked
 		limit := l.Snapshot().Limit
@@ -706,7 +702,7 @@ func TestE2E_CrackPlayingAndSpamCreate(t *testing.T) {
 
 	t.Run("spam_create", func(t *testing.T) {
 		t.Parallel()
-		manager := newAdversarialManager(t)
+		manager, _ := newManager(t)
 		seated := nPlayers(1, 1)[0]
 		first := mustCreate(t, manager, seated, "poker", 2, false)
 		for range 30 {
@@ -790,11 +786,6 @@ func TestE2E_CrackPlayingAndSpamCreate(t *testing.T) {
 		_, err := manager.FindLobbyByCode(codes[0])
 		require.ErrorContains(t, err, "not found")
 	})
-}
-
-func newAdversarialManager(t *testing.T) *lobby.Manager {
-	t.Helper()
-	return lobby.NewManager(t.Context(), newRankedFinalizeRecorder(), catalog.NewRegistry())
 }
 
 func mustCreate(t *testing.T, m *lobby.Manager, leader *game.Player, slug string, maxPlayers int, private bool) *lobby.Lobby {

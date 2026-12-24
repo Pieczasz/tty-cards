@@ -5,14 +5,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
-	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/game/poker"
-	"github.com/Pieczasz/tty-cards/internal/lobby"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,26 +25,6 @@ func crazyEightsModule(t *testing.T) game.Module {
 	mod, ok := catalog.NewRegistry().Module(crazyEightsSlug)
 	require.True(t, ok, "catalog is missing crazy eights")
 	return mod
-}
-
-func startCrazyEights(
-	t *testing.T, ranked bool, n int,
-) (*lobby.Manager, *lobby.Lobby, *game.Engine, []*game.Player, *rankedFinalizeRecorder) {
-	t.Helper()
-	var rec *rankedFinalizeRecorder
-	var match db.MatchRepository
-	if ranked {
-		rec = newRankedFinalizeRecorder()
-		match = rec
-	}
-	manager := lobby.NewManager(t.Context(), match, catalog.NewRegistry())
-	l, engine, players := startFilledLobby(t, manager, crazyEightsSlug, n, ranked)
-	t.Cleanup(func() {
-		for _, p := range players {
-			manager.LeaveLobby(p)
-		}
-	})
-	return manager, l, engine, players, rec
 }
 
 func assertCrazyEightsDeck(t *testing.T, engine *game.Engine) {
@@ -95,7 +72,7 @@ func assertStandingsCover(t *testing.T, engine *game.Engine, stayed []*game.Play
 	}
 }
 
-func finishCrazyEights(t *testing.T, manager *lobby.Manager, engine *game.Engine, stayed []*game.Player) {
+func finishCrazyEights(t *testing.T, engine *game.Engine, stayed []*game.Player) {
 	t.Helper()
 	playOutByClock(t, engine)
 	require.True(t, engine.IsFinished())
@@ -103,14 +80,14 @@ func finishCrazyEights(t *testing.T, manager *lobby.Manager, engine *game.Engine
 	assertCrazyEightsDeck(t, engine)
 	assertStandingsCover(t, engine, stayed)
 	require.Len(t, engine.Standings(), len(stayed))
-	require.True(t, manager.WaitForFinalizers(5*time.Second))
 }
 
 func TestCrazyEights_RankedMidGameLeaveFinalizes(t *testing.T) {
 	t.Parallel()
 	mod := crazyEightsModule(t)
 	require.GreaterOrEqual(t, min(mod.MaxPlayers, maxCrazyEightsSeats), 4)
-	manager, l, engine, players, repo := startCrazyEights(t, true, 4)
+	manager, repo := newManager(t)
+	l, engine, players := startFilledLobby(t, manager, crazyEightsSlug, 4, true)
 
 	clockSteps(t, engine, 2)
 	leaver := players[1]
@@ -128,20 +105,14 @@ func TestCrazyEights_RankedMidGameLeaveFinalizes(t *testing.T) {
 	assertStandingsCover(t, engine, stayed)
 	requireLeft(t, engine, leaver.ID)
 
-	repo.awaitFinalize(t)
-	require.True(t, manager.WaitForFinalizers(5*time.Second))
-	finalized := repo.calls()
-	require.Len(t, finalized, 1)
-	assert.Equal(t, mod.Name, finalized[0].gameName)
-	require.Len(t, finalized[0].userIDs(), len(players))
-	for _, p := range players {
-		assert.Contains(t, finalized[0].userIDs(), p.UserID)
-	}
+	match := repo.awaitOnlyMatch(t, manager, rankedMatch, mod.Name)
+	assert.ElementsMatch(t, userIDs(players), match.userIDs())
 }
 
 func TestCrazyEights_ForeignActionDoesNotStick(t *testing.T) {
 	t.Parallel()
-	manager, _, engine, players, _ := startCrazyEights(t, false, 2)
+	manager, _ := newManager(t)
+	_, engine, players := startFilledLobby(t, manager, crazyEightsSlug, 2, false)
 	onTurn := engine.CurrentPlayerID()
 	require.ErrorIs(t, engine.SubmitAction(onTurn, poker.ActionFold{}), game.ErrUnknownAction)
 	require.False(t, engine.IsFinished())
@@ -151,12 +122,13 @@ func TestCrazyEights_ForeignActionDoesNotStick(t *testing.T) {
 	require.Error(t, engine.SubmitAction("not-a-seat", poker.ActionFold{}))
 	require.Equal(t, onTurn, engine.CurrentPlayerID(), "a refused move must not advance the turn")
 
-	finishCrazyEights(t, manager, engine, players)
+	finishCrazyEights(t, engine, players)
 }
 
 func TestCrazyEights_ConcurrentWrongSeatSpam(t *testing.T) {
 	t.Parallel()
-	manager, _, engine, players, _ := startCrazyEights(t, false, 4)
+	manager, _ := newManager(t)
+	_, engine, players := startFilledLobby(t, manager, crazyEightsSlug, 4, false)
 	onTurn := engine.CurrentPlayerID()
 
 	var wg sync.WaitGroup
@@ -188,7 +160,7 @@ func TestCrazyEights_ConcurrentWrongSeatSpam(t *testing.T) {
 	require.False(t, engine.IsFinished())
 	require.Equal(t, onTurn, engine.CurrentPlayerID())
 	assertCrazyEightsDeck(t, engine)
-	finishCrazyEights(t, manager, engine, players)
+	finishCrazyEights(t, engine, players)
 }
 
 func TestCrazyEights_DisconnectAndLeaveConservesDeck(t *testing.T) {
@@ -196,7 +168,8 @@ func TestCrazyEights_DisconnectAndLeaveConservesDeck(t *testing.T) {
 	mod := crazyEightsModule(t)
 	n := min(mod.MaxPlayers, maxCrazyEightsSeats)
 	require.GreaterOrEqual(t, n, 4)
-	manager, l, engine, players, _ := startCrazyEights(t, false, n)
+	manager, _ := newManager(t)
+	l, engine, players := startFilledLobby(t, manager, crazyEightsSlug, n, false)
 	assertCrazyEightsDeck(t, engine)
 
 	gone := map[string]bool{}
@@ -230,7 +203,6 @@ func TestCrazyEights_DisconnectAndLeaveConservesDeck(t *testing.T) {
 	for id := range gone {
 		requireLeft(t, engine, id)
 	}
-	require.True(t, manager.WaitForFinalizers(5*time.Second))
 }
 
 func TestCrazyEights_RepeatedFullMatches(t *testing.T) {
@@ -243,8 +215,9 @@ func TestCrazyEights_RepeatedFullMatches(t *testing.T) {
 		n := mod.MinPlayers + (i % span)
 		t.Run(fmt.Sprintf("match_%d_%d_seats", i+1, n), func(t *testing.T) {
 			t.Parallel()
-			manager, _, engine, players, _ := startCrazyEights(t, false, n)
-			finishCrazyEights(t, manager, engine, players)
+			manager, _ := newManager(t)
+			_, engine, players := startFilledLobby(t, manager, crazyEightsSlug, n, false)
+			finishCrazyEights(t, engine, players)
 		})
 	}
 }
