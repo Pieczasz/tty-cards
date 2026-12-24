@@ -1,8 +1,7 @@
 ---
-interface Card {
-  rank: string;
-  suit: "♠" | "♥" | "♦" | "♣";
-}
+type SuitedCard = { rank: string; suit: "♠" | "♥" | "♦" | "♣" };
+type UnoCard = { rank: string; color: "red" | "yellow" | "green" | "blue" };
+type Card = SuitedCard | UnoCard;
 
 interface Props {
   cards: Card[];
@@ -22,9 +21,32 @@ const RANK_NAMES: Record<string, string> = {
   Q: "queen",
   J: "jack",
 };
+const UNO_FACES = {
+  red: "bg-uno-red",
+  yellow: "bg-uno-yellow",
+  green: "bg-uno-green",
+  blue: "bg-uno-blue",
+};
 const spoken = (c: Card) =>
-  `${RANK_NAMES[c.rank] ?? c.rank} of ${SUIT_NAMES[c.suit]}`;
+  "color" in c
+    ? `${c.color} ${c.rank}`
+    : `${RANK_NAMES[c.rank] ?? c.rank} of ${SUIT_NAMES[c.suit]}`;
 const isRed = (s: string) => s === "♥" || s === "♦";
+
+const drawn = (c: Card) =>
+  "color" in c
+    ? {
+        face: `${UNO_FACES[c.color]} text-ink`,
+        corner: c.color.charAt(0).toUpperCase() + c.rank,
+        mark: c.rank,
+        markTone: "self-center font-bold",
+      }
+    : {
+        face: "bg-bg text-face",
+        corner: c.rank,
+        mark: c.suit,
+        markTone: `self-start ${isRed(c.suit) ? "text-suit-red" : "text-suit-dark"}`,
+      };
 const rot = (i: number) => i * 3 - 3;
 
 // Mirror w-[6ch] and -ml-[1.4ch] in the markup below.
@@ -42,22 +64,20 @@ const fanWidth = `${CARD_W + (cards.length - 1) * (CARD_W - OVERLAP)}ch`;
   aria-label={cards.map(spoken).join(", ")}
 >
   {
-    cards.map((c, i) => (
+    cards.map(drawn).map((c, i) => (
       <div
         data-rot={rot(i)}
         style={`--rot:${rot(i)}deg; --i:${i}; transform: rotate(var(--rot))`}
         class="-ml-[1.4ch] aspect-5/7 w-[6ch] origin-bottom first:ml-0"
       >
-        <div class="card-face flex h-full w-full flex-col justify-between rounded-[3px] border border-face bg-bg p-[0.6ch] text-body leading-tight text-face">
-          <span class="font-bold">{c.rank}</span>
-          <span
-            class:list={[
-              "suit self-start text-[1.05rem]",
-              isRed(c.suit) ? "text-suit-red" : "text-suit-dark",
-            ]}
-          >
-            {c.suit}
-          </span>
+        <div
+          class:list={[
+            "card-face flex h-full w-full flex-col justify-between rounded-[3px] border border-face p-[0.6ch] text-body leading-tight",
+            c.face,
+          ]}
+        >
+          <span class="font-bold">{c.corner}</span>
+          <span class:list={["text-[1.05rem]", c.markTone]}>{c.mark}</span>
         </div>
       </div>
     ))
