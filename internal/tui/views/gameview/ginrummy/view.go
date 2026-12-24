@@ -185,7 +185,7 @@ func (m *model) outcomeHeadline(result *logic.HandResult) string {
 	}
 	winner := m.Base.SeatNames()[result.Winner]
 	return m.outcomeBanner(result.Outcome) + "  " +
-		t.SuccessText.Render(fmt.Sprintf("+%d -> %s", result.ScoreDelta, winner))
+		t.SuccessText.Render(fmt.Sprintf("%s +%d", winner, result.ScoreDelta))
 }
 
 func (m *model) outcomeBanner(outcome logic.Outcome) string {

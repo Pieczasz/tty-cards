@@ -452,7 +452,7 @@ func TestView_HandOverKeepsTheHeadlineAtEverySize(t *testing.T) {
 			out := tuitest.StripANSI(m.View().Content)
 			assert.Contains(t, out, "HAND 3 COMPLETE")
 			assert.Contains(t, out, "KNOCK")
-			assert.Contains(t, out, "+14 -> alice")
+			assert.Contains(t, out, "alice +14")
 			assert.Contains(t, out, "enter next hand")
 		})
 	}

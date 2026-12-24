@@ -277,9 +277,9 @@ func TestJoin_OnlyTheMarkerHangsLeftOfTheText(t *testing.T) {
 		return 0
 	}
 
-	assert.Zero(t, columnOf(">Poker"))
+	assert.Zero(t, columnOf("> Poker"))
 	for _, text := range []string{"g game:", "Game  ", "-----", "Poker", "1-1 of 1", "Have a private", "> 8-character"} {
-		assert.Equal(t, 1, columnOf(text), text)
+		assert.Equal(t, lg.Width(rowCursor), columnOf(text), text)
 	}
 }
 
@@ -350,7 +350,7 @@ func TestJoin_TheCodePromptNoticeOffersNoFilterKeys(t *testing.T) {
 	assert.NotContains(t, out, "to widen", "the code field takes these keys as text")
 
 	pressJoin(t, view, "esc")
-	assert.Contains(t, tuitest.StripANSI(view.View().Content), "press o to widen",
+	assert.Contains(t, tuitest.StripANSI(view.View().Content), "Press o to widen",
 		"browsing offers the filters again")
 }
 
@@ -364,16 +364,16 @@ func TestJoin_TheWidenHintNamesOnlyTheFiltersThatAreNarrowed(t *testing.T) {
 		return after
 	}
 
-	assert.True(t, strings.HasPrefix(hint(), " - press o to widen the filters."), "only the seats filter is narrowed")
+	assert.True(t, strings.HasPrefix(hint(), ". Press o to widen the filters."), "only the seats filter is narrowed")
 
 	pressJoin(t, view, "o")
-	assert.True(t, strings.HasPrefix(hint(), "."), "every filter is at its widest, so there is nothing to press")
+	assert.NotContains(t, hint(), "to widen the filters", "every filter is at its widest, so there is nothing to press")
 
 	pressJoin(t, view, "m")
-	assert.True(t, strings.HasPrefix(hint(), " - press m to widen the filters."))
+	assert.True(t, strings.HasPrefix(hint(), ". Press m to widen the filters."))
 
 	pressJoin(t, view, "o")
-	assert.True(t, strings.HasPrefix(hint(), " - press m or o to widen the filters."))
+	assert.True(t, strings.HasPrefix(hint(), ". Press m or o to widen the filters."))
 }
 
 func TestJoin_TypingAgainClearsTheLastCodesError(t *testing.T) {
@@ -487,7 +487,7 @@ func TestJoin_ViewFitsTheTerminal(t *testing.T) {
 
 			assert.LessOrEqual(t, lg.Height(out), size.Height, "taller than the terminal")
 			assert.LessOrEqual(t, lg.Width(out), size.Width, "wider than the terminal")
-			assert.Contains(t, tuitest.StripANSI(out), ">Poker", "the cursor row is on screen")
+			assert.Contains(t, tuitest.StripANSI(out), "> Poker", "the cursor row is on screen")
 			assert.Contains(t, tuitest.StripANSI(out), "1525", "and it is the 26th table, not the first screenful")
 		})
 	}

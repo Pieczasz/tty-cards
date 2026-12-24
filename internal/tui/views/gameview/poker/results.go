@@ -221,7 +221,7 @@ func (cols resultColumns) join(cells resultCells, gap int, style lg.Style) strin
 }
 
 func alignCell(c components.Column, text string, style lg.Style) string {
-	text = truncate(text, c.Width)
+	text = styles.Truncate(text, c.Width)
 	pad := strings.Repeat(" ", max(c.Width-styles.Width(text), 0))
 	if text != "" {
 		text = style.Render(text)

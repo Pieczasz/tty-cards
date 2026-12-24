@@ -168,7 +168,7 @@ func TestView_ShowsTheLoadingPagerWhilePaging(t *testing.T) {
 	m.loading = true
 
 	out := tuitest.StripANSI(m.View().Content)
-	assert.Contains(t, out, "loading…")
+	assert.Contains(t, out, "loading...")
 	assert.Contains(t, out, "player01", "the page already held stays on screen")
 }
 
@@ -631,11 +631,11 @@ func TestPager_StatesATotalOnlyOnceEveryRankIsLoaded(t *testing.T) {
 	m := boardOf(t, 45, 120, 50)
 
 	first := tuitest.StripANSI(m.View().Content)
-	assert.Contains(t, first, "page 1  ranks 1-20, more below")
+	assert.Contains(t, first, "page 1 · ranks 1-20, more below")
 	assert.NotContains(t, first, "of 20")
 
-	assert.Contains(t, m.nextPage(t), "page 2  ranks 21-40, more below")
-	assert.Contains(t, m.nextPage(t), "page 3/3  ranks 41-45 of 45")
+	assert.Contains(t, m.nextPage(t), "page 2 · ranks 21-40, more below")
+	assert.Contains(t, m.nextPage(t), "page 3/3 · ranks 41-45 of 45")
 }
 
 func TestPager_PagingDownSkipsNoRank(t *testing.T) {
@@ -664,7 +664,7 @@ func TestPager_AFullLastPageDoesNotPromiseMore(t *testing.T) {
 	t.Parallel()
 	m := boardOf(t, 20, 120, 50)
 
-	assert.Contains(t, tuitest.StripANSI(m.View().Content), "page 1/1  ranks 1-20 of 20")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "page 1/1 · ranks 1-20 of 20")
 }
 
 func TestPager_FitsTheSmallestTerminal(t *testing.T) {

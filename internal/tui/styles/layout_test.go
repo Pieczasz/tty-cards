@@ -102,14 +102,14 @@ func TestPadTruncate_NeverSplitsAMultibyteRune(t *testing.T) {
 
 			got := styles.PadTruncate(name, width)
 			assert.True(t, utf8.ValidString(got), "a truncated name must still be valid UTF-8")
-			assert.Len(t, []rune(got), width, "the column is measured in whole runes")
+			assert.Equal(t, width, lg.Width(got), "the column is measured in terminal cells")
 		})
 	}
 
-	assert.Equal(t, name, styles.PadTruncate(name, 6), "an exactly-fitting value is returned unchanged")
+	assert.Equal(t, name, styles.PadTruncate(name, 12), "an exactly-fitting value is returned unchanged")
 	assert.Empty(t, styles.PadTruncate(name, 0), "no column, no content")
 	assert.Empty(t, styles.PadTruncate(name, -5), "a negative width is not a wider column")
-	assert.Equal(t, "日本語", styles.PadTruncate(name, 3),
+	assert.Equal(t, "日 ", styles.PadTruncate(name, 3),
 		"three cells is all ellipsis, so the value wins instead")
 }
 

@@ -261,7 +261,7 @@ func (m *model) renderError() string {
 }
 
 func (m *model) renderLoading() string {
-	return "Loading leaderboard."
+	return "Loading leaderboard..."
 }
 
 func (m *model) renderEmpty() string {
@@ -306,12 +306,12 @@ func (m *model) renderRankings(contentWidth int) string {
 
 func (m *model) pagerLine(start, end int) string {
 	if m.loading {
-		return "loading…"
+		return "loading..."
 	}
 	if !m.exhausted {
-		return fmt.Sprintf("page %d  ranks %d-%d, more below", m.page+1, start+1, end)
+		return fmt.Sprintf("page %d · ranks %d-%d, more below", m.page+1, start+1, end)
 	}
-	return fmt.Sprintf("page %d/%d  ranks %d-%d of %d", m.page+1, m.pageCount(), start+1, end, len(m.rankings))
+	return fmt.Sprintf("page %d/%d · ranks %d-%d of %d", m.page+1, m.pageCount(), start+1, end, len(m.rankings))
 }
 
 func (m *model) renderPlayerRow(tbl components.Table, index int, r db.Ranking) string {
