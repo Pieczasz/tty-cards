@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -53,9 +54,17 @@ func requireContainer(t *testing.T, err error) {
 		return
 	}
 	if dockerIsMissing(err) {
-		t.Skipf("skipping test because Docker is not available or not running: %v", err)
+		skipUnlessCI(t, err)
 	}
 	t.Fatalf("start postgres container: %v", err)
+}
+
+func skipUnlessCI(t *testing.T, err error) {
+	t.Helper()
+	if os.Getenv("CI") != "" {
+		t.Fatalf("CI must not skip the Postgres tests, and Docker is not available: %v", err)
+	}
+	t.Skipf("skipping test because Docker is not available or not running: %v", err)
 }
 
 func dockerIsMissing(err error) bool {
@@ -112,7 +121,7 @@ func PostgresDSN(t *testing.T) string {
 	}
 
 	if _, err := testcontainers.ProviderDocker.GetProvider(); err != nil {
-		t.Skipf("skipping test because Docker provider is not available: %v", err)
+		skipUnlessCI(t, err)
 	}
 
 	server := sharedServer(t)
