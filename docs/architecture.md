@@ -53,7 +53,7 @@ honored only from them. `db` is internal and holds Postgres, the backend and
 
 | Layer | Limit | Where |
 |---|---|---|
-| nginx (stream), 22 | 8 open connections / client network, 64 / IPv6 /48 | `nginx.conf` |
+| nginx (stream), 22 | 30 open connections / client network, 64 / IPv6 /48 | `nginx.conf` |
 | nginx (stream), 80 and 443 | 16 open connections / network over both ports, 64 / IPv6 /48, 512 / port in all; counted at accept, before a byte is read, and past that closed | `nginx.conf` |
 | nginx (http) | 10s for the TLS handshake and header, 10s idle; 2 r/s + burst 10 / network on `/api/`, past that 429 | `nginx.conf` |
 | PROXY header | only from `PROXY_TRUSTED_CIDRS` | `proxyListener` |
@@ -66,7 +66,7 @@ honored only from them. `db` is internal and holds Postgres, the backend and
 | auth | `RATE_LIMIT_CONNECTIONS` / `RATE_LIMIT_WINDOW` per network, 16x that per IPv6 /48 | `ssh.rateLimitAuth` |
 | session starts | `RATE_LIMIT_CONNECTIONS` / `RATE_LIMIT_WINDOW` per network, before any database read | `ssh.sessionStarts` |
 | login | 5s for the account lookup or registration | `ssh.signIn` |
-| registration | per window: 5 /64, 20 /48, 600 global; refunded if no account is created | `ssh.allowRegistration` |
+| registration | per window: 40 /64, 40 /48, 600 global, as `compose.yaml` sets them; refunded if no account is created | `ssh.allowRegistration` |
 | session input | 1 KiB/s after a 16 KiB burst; 32 KiB without a pause; bytes >= 0x80 dropped; read at most every 16ms; signals refused | `ssh.inputGuard`, `ssh.pacedReader` |
 | silent client | mid-game only: asked for a reply every 15s; closed after 40s without one, so the grace starts before a third missed turn | `ssh.sessionState.hangUpWhenDead` |
 | unread input | always read, at most 32 KiB kept for the session | `ssh.drainedChannel` |
