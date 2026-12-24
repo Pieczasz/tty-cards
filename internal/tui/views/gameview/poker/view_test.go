@@ -708,3 +708,12 @@ func TestRenderSeat_ACompactSeatStaysInsideTheWidthItIsGiven(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderSeatName_HasTheColorTheOtherGamesUse(t *testing.T) {
+	t.Parallel()
+	m := tableOf(120, 40, 2)
+	theme := m.Global.Palette()
+
+	assert.Equal(t, theme.SectionHeading.Render("bob"), m.renderSeatName(seat{Name: "bob"}, 20))
+	assert.Equal(t, theme.TurnName.Render("bob"), m.renderSeatName(seat{Name: "bob", IsTurn: true}, 20))
+}

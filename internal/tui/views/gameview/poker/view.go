@@ -161,7 +161,7 @@ func seatNameStyle(t *styles.Theme, s seat) lg.Style {
 	case s.Folded:
 		return t.Dim
 	}
-	return lg.NewStyle().Bold(true).Foreground(t.Accent)
+	return t.SectionHeading
 }
 
 func (m *model) renderSeatStack(s seat, width int) string {

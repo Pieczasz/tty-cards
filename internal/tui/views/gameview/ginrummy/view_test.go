@@ -620,3 +620,27 @@ func TestHandOver_KeepsTheLobbysFrameOnEveryDeal(t *testing.T) {
 }
 
 const dealsPerEnding = 15
+
+func TestView_HandOverCutsANameOnlyWhereItHasNoRoom(t *testing.T) {
+	t.Parallel()
+	const alice, bob = "alice_sixteen_ch", "bob_sixteen_char"
+	for _, size := range tuitest.FitSizes {
+		for name, result := range map[string]*logic.HandResult{"knock": knockResult(), "gin": ginResult()} {
+			m := viewAt(size.Width, size.Height)
+			m.Base.Seats[0].Name, m.Base.Seats[1].Name = alice, bob
+			m.handPhase, m.lastHandResult = logic.PhaseHandOver, result
+
+			out := tuitest.StripANSI(m.View().Content)
+
+			assert.LessOrEqual(t, lg.Width(out), size.Width)
+			assert.LessOrEqual(t, lg.Height(out), size.Height)
+			if size.Width < 80 {
+				assert.Regexp(t, `alice_six\w*(\.\.\.)? .* bob_sixt\w*(\.\.\.)? held 19`, out)
+				continue
+			}
+			assert.Contains(t, out, bob+" held 19", "%s %s", name, size.Name)
+			assert.Contains(t, out, alice+"'s melds", "%s %s", name, size.Name)
+			assert.NotContains(t, out, "...", "%s %s", name, size.Name)
+		}
+	}
+}
