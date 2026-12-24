@@ -699,9 +699,10 @@ unnoticed for so long.
 - A bug in a game's rules on a player's own move now ends that one table as an
   unrated match, as it already did on the turn timer, rather than leaving it
   running on half-applied state.
-- `idx_matches_ranked_created` indexes the day's ranked matches, so the
-  anti-farm check no longer reads a veteran's whole history on every ranked
-  result.
+- `idx_matches_ranked_created` indexes the day's ranked matches, and the
+  anti-farm check starts from them, so it no longer reads a veteran's whole
+  history on every ranked result.
+- A database that cannot be reached at boot is logged as one ERROR line, not two.
 - **A login no longer waits for a ranked result to save.** Stamping last-seen
   took the same per-player lock a ranked finalize holds, so a player reconnecting
   while their table's result was being written sat on a frozen screen. The stamp
@@ -710,6 +711,10 @@ unnoticed for so long.
   on start, no volume rebuild): the raw `users.username` unique, implied by the
   case-insensitive one, and `match_participants(user_id)`, a prefix of
   `(user_id, match_id DESC)`. Registering and saving a result maintain two fewer.
+- Migration `000003` (operators: it applies on start and locks every table while it
+  runs, milliseconds on a small database) makes Postgres refuse to delete a user or a
+  game that has match history, instead of deleting the history too. It also drops
+  seven indexes: the five on `deleted_at`, `rankings(game_id)` and `matches(game_id)`.
 - The `lobby.SessionAPI` interface is gone; views take the manager directly. It
   had one implementation and one consumer.
 - **Registering a game twice, or a half-declared one, panics at boot**
