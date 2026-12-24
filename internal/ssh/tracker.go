@@ -3,7 +3,6 @@ package ssh
 import (
 	"errors"
 	"sync"
-
 	"uuid"
 )
 

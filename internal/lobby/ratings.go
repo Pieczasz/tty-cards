@@ -3,12 +3,11 @@ package lobby
 import (
 	"maps"
 	"sync"
+	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/broadcaster"
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
-
-	"uuid"
 )
 
 // What finished matches wrote for the players connected now, whose own copy dates from the login.

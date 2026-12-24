@@ -6,12 +6,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/repository"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
-
-	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
