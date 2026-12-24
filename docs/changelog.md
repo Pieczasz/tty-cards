@@ -487,6 +487,14 @@ unnoticed for so long.
 
 ### Changed: terminal UI
 
+- **A second enter no longer skips a scoreboard or a result.** For its first 0.4 seconds enter does
+  not deal or leave, and esc does not leave a finished table. A double enter on a wild or an eight
+  no longer plays it as the first color or suit.
+- **The leaderboard counts right.** It says "more below" until every rank is loaded, and paging down
+  no longer skips ranks on some terminal heights.
+- **Small things in the lobby and at the table.** The create form keeps your player count while you
+  browse games, "need at least 2 players to start" goes away once someone joins, a capital Y is a
+  yes in every prompt, and `r` during a poker raise keeps the amount.
 - **The text on every Uno card is centred.** `WILD`, `SKIP` and `+2` sat half a character to
   the left; they are now `W I L D`, `S K I P` and `+ 2`.
 - **Hearts and diamonds are red and spades and clubs are not, in the confetti too.**
