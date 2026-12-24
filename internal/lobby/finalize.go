@@ -6,7 +6,6 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/Pieczasz/tty-cards/internal/broadcaster"
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/observability"
@@ -142,40 +141,4 @@ func (over finishedGame) mayRate(ctx context.Context, shuttingDown bool) bool {
 		slog.WarnContext(ctx, why, "lobby", over.lobbyCode, "game", over.game.Slug)
 	}
 	return why == ""
-}
-
-func (m *Manager) refreshRatings(slug string, written map[uuid.UUID]db.StoredRating) {
-	if len(written) == 0 {
-		return
-	}
-	m.mu.Lock()
-	var changed []*broadcaster.Broadcaster[Event]
-	for l := range m.storeFreshRatingsLocked(slug, written) {
-		if bc := l.refreshRatings(m.freshRatings); bc != nil {
-			changed = append(changed, bc)
-		}
-	}
-	m.mu.Unlock()
-
-	for _, bc := range changed {
-		bc.Broadcast(Event{Type: EventPlayersUpdated})
-	}
-}
-
-func (m *Manager) storeFreshRatingsLocked(slug string, written map[uuid.UUID]db.StoredRating) (tables map[*Lobby]struct{}) {
-	tables = make(map[*Lobby]struct{}, len(written))
-	for id, rating := range written {
-		key := id.String()
-		if m.freshRatings[key] == nil {
-			m.freshRatings[key] = make(map[string]db.StoredRating, 1)
-		}
-		if rating.MatchesPlayed < m.freshRatings[key][slug].MatchesPlayed {
-			continue
-		}
-		m.freshRatings[key][slug] = rating
-		if l := m.playerLobby[key]; l != nil {
-			tables[l] = struct{}{}
-		}
-	}
-	return tables
 }

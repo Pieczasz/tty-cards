@@ -1155,20 +1155,30 @@ func TestRefreshRatings_ASeatlessPlayerSitsDownWithTheWrittenRating(t *testing.T
 	assert.Equal(t, uint32(1456), open.Snapshot().Guests[0].Elo, "the joined table seated the login's rating")
 }
 
+func TestRefreshRatings_APlayerMidwayThroughSittingDownIsSeatedWithTheWrittenRating(t *testing.T) {
+	t.Parallel()
+	m := newTestManager(t, nil)
+	p := seated(3)
+	var wg sync.WaitGroup
+	m.mu.Lock()
+	wg.Go(func() { m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{p.UserID: {Elo: 1486}}) })
+
+	assert.Eventually(t, func() bool { return m.ratings.appliedTo(p).Ratings["mockgame"] == 1486 }, 2*time.Second, time.Millisecond,
+		"the tables are looked up first: a seat taken after that lookup keeps the login's rating")
+	m.mu.Unlock()
+	wg.Wait()
+}
+
 func TestDisconnectPlayer_ForgetsTheWrittenRatingsOfASeatlessPlayer(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
 	p := seated(3)
 	m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{p.UserID: {Elo: 1486}})
-	m.mu.RLock()
-	require.NotEmpty(t, m.freshRatings, "the write was not kept for the seatless player")
-	m.mu.RUnlock()
+	require.NotEmpty(t, m.ratings.byPlayer, "the write was not kept for the seatless player")
 
 	m.DisconnectPlayer(t.Context(), p)
 
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	assert.Empty(t, m.freshRatings)
+	assert.Empty(t, m.ratings.byPlayer)
 }
 
 func TestRefreshRatings_DoesNotRaceReadersOfTheOldSeat(t *testing.T) {

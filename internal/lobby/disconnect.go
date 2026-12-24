@@ -95,6 +95,7 @@ func (m *Manager) DisconnectPlayer(ctx context.Context, p *game.Player) {
 	if p == nil {
 		return
 	}
+	m.ratings.forget(p.ID)
 	switch m.seatAfterDrop(p) {
 	case seatGivenUp:
 		m.LeaveLobby(p)
@@ -116,7 +117,6 @@ const (
 func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.freshRatings, p.ID)
 	// Read under m.mu: BeginShutdown sets the flag, then takes m.mu to drain the holds.
 	if m.shuttingDown.Load() {
 		return seatGivenUp
