@@ -191,9 +191,6 @@ func kickers(hand []rankedCard, exclude []int, count int) []int {
 			break
 		}
 	}
-	for len(k) < count {
-		k = append(k, 0)
-	}
 	return k
 }
 
