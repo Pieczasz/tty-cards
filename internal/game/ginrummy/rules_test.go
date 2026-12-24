@@ -703,11 +703,16 @@ func TestRules_IsNotAPlayerLeaveHandler(t *testing.T) {
 	assert.False(t, ok, "gin is heads-up: a leave ends the match, it does not rewrite a hand")
 }
 
-func TestRules_ValidateAction_ForeignMoveIsUnknownBetweenHands(t *testing.T) {
+func TestRules_ValidateAction_BetweenHandsOnlyTheNextHandIsLegal(t *testing.T) {
 	t.Parallel()
 	state, extra := startedState(t)
 	extra.Phase = PhaseHandOver
+
+	for _, move := range []game.Action{ActionDrawStock{}, ActionDrawDiscard{}, ActionDiscard{}, ActionKnock{}} {
+		require.ErrorIs(t, (&Rules{}).ValidateAction(state, move), game.ErrHandOver, move.Name())
+	}
 	require.ErrorIs(t, (&Rules{}).ValidateAction(state, gametest.ForeignAction{}), game.ErrUnknownAction)
+	require.NoError(t, (&Rules{}).ValidateAction(state, ActionNextHand{}))
 }
 
 func TestKnock_ScoresThePlainKnockInAnyCardOrder(t *testing.T) {
