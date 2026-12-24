@@ -50,10 +50,17 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.NotEmpty(t, cfg.ServiceVersion)
 }
 
+func setDeployment(t *testing.T, env string) {
+	t.Helper()
+	t.Setenv("ENV", env)
+	t.Setenv("DB_PASSWORD", "secret")
+	t.Setenv("DB_SSLMODE", "")
+	t.Setenv("PROXY_PROTOCOL", "false")
+}
+
 func TestLoad_ProductionRequiresPassword(t *testing.T) {
-	t.Setenv("ENV", "production")
+	setDeployment(t, "production")
 	t.Setenv("DB_PASSWORD", "")
-	t.Setenv("DB_SSLMODE", "require")
 
 	_, err := config.Load()
 	require.Error(t, err)
@@ -63,10 +70,7 @@ func TestLoad_ProductionRequiresPassword(t *testing.T) {
 func TestLoad_SSLModeDefaultsToTLSOutsideDevelopment(t *testing.T) {
 	for env, want := range map[string]string{"development": "disable", "staging": "require", "production": "require"} {
 		t.Run(env, func(t *testing.T) {
-			t.Setenv("ENV", env)
-			t.Setenv("DB_PASSWORD", "secret")
-			t.Setenv("DB_SSLMODE", "")
-			t.Setenv("PROXY_PROTOCOL", "false")
+			setDeployment(t, env)
 
 			cfg, err := config.Load()
 			require.NoError(t, err)
@@ -213,8 +217,7 @@ func TestLoad_BoolEnvTypoFailsTheBoot(t *testing.T) {
 }
 
 func TestLoad_BoolEnvs(t *testing.T) {
-	t.Setenv("ENV", "production")
-	t.Setenv("DB_PASSWORD", "secret")
+	setDeployment(t, "production")
 	t.Setenv("PROXY_PROTOCOL", "0")
 
 	cfg, err := config.Load()
@@ -231,10 +234,7 @@ func TestLoad_OTelEndpointIsAURL(t *testing.T) {
 		{env: "production", want: "https://localhost:4317"},
 	} {
 		t.Run("default in "+tc.env, func(t *testing.T) {
-			t.Setenv("ENV", tc.env)
-			t.Setenv("DB_PASSWORD", "secret")
-			t.Setenv("DB_SSLMODE", "require")
-			t.Setenv("PROXY_PROTOCOL", "false")
+			setDeployment(t, tc.env)
 			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 
 			cfg, err := config.Load()
@@ -322,14 +322,19 @@ func TestLoad_PortsAreInRange(t *testing.T) {
 }
 
 func TestLoad_ExplicitSSLModeIsHonored(t *testing.T) {
-	t.Setenv("ENV", "production")
-	t.Setenv("DB_PASSWORD", "secret")
+	setDeployment(t, "production")
 	t.Setenv("DB_SSLMODE", "verify-full")
-	t.Setenv("PROXY_PROTOCOL", "false")
 
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	assert.Equal(t, "verify-full", cfg.DBSSLMode)
+}
+
+func runBesideDotEnv(t *testing.T, content string) {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0o600))
+	t.Chdir(dir)
 }
 
 func TestResolveEnv_DotEnvLoadedOutsideProductionOnly(t *testing.T) {
@@ -345,13 +350,9 @@ func TestResolveEnv_DotEnvLoadedOutsideProductionOnly(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("DB_NAME=from_dotenv\n"), 0o600))
-			t.Chdir(dir)
+			runBesideDotEnv(t, "DB_NAME=from_dotenv\n")
 
-			t.Setenv("ENV", tt.env)
-			t.Setenv("DB_PASSWORD", "secret")
-			t.Setenv("PROXY_PROTOCOL", "false")
+			setDeployment(t, tt.env)
 			// godotenv never overrides a variable already present, so this one has to be absent.
 			t.Setenv("DB_NAME", "")
 			require.NoError(t, os.Unsetenv("DB_NAME"))
@@ -367,9 +368,7 @@ func TestResolveEnv_DotEnvLoadedOutsideProductionOnly(t *testing.T) {
 func TestResolveEnv_ENVInDotEnvFailsTheBoot(t *testing.T) {
 	for _, process := range []string{"", "development", "staging"} {
 		t.Run("process ENV="+process, func(t *testing.T) {
-			dir := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("ENV=staging\n"), 0o600))
-			t.Chdir(dir)
+			runBesideDotEnv(t, "ENV=staging\n")
 			t.Setenv("ENV", process)
 			if process == "" {
 				require.NoError(t, os.Unsetenv("ENV"))
@@ -382,9 +381,7 @@ func TestResolveEnv_ENVInDotEnvFailsTheBoot(t *testing.T) {
 }
 
 func TestResolveEnv_MalformedDotEnvFailsTheBoot(t *testing.T) {
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("DB_NAME=\"unterminated\nnot a pair\n"), 0o600))
-	t.Chdir(dir)
+	runBesideDotEnv(t, "DB_NAME=\"unterminated\nnot a pair\n")
 	t.Setenv("ENV", "development")
 
 	_, err := config.Load()
@@ -416,9 +413,7 @@ func TestResolveEnv_DotEnvErrorNamesTheLineAndNoSecret(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte(tt.content), 0o600))
-			t.Chdir(dir)
+			runBesideDotEnv(t, tt.content)
 			t.Setenv("ENV", "development")
 
 			_, err := config.Load()
@@ -429,9 +424,7 @@ func TestResolveEnv_DotEnvErrorNamesTheLineAndNoSecret(t *testing.T) {
 }
 
 func TestResolveEnv_DotEnvValueWithoutANameFailsTheBoot(t *testing.T) {
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("=hunter2\n"), 0o600))
-	t.Chdir(dir)
+	runBesideDotEnv(t, "=hunter2\n")
 	t.Setenv("ENV", "development")
 
 	_, err := config.Load()
@@ -450,9 +443,7 @@ func TestResolveEnv_UnreadableDotEnvFailsTheBoot(t *testing.T) {
 }
 
 func TestResolveEnv_ProcessEnvironmentWinsOverDotEnv(t *testing.T) {
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("DB_NAME=from_dotenv\n"), 0o600))
-	t.Chdir(dir)
+	runBesideDotEnv(t, "DB_NAME=from_dotenv\n")
 	t.Setenv("ENV", "development")
 	t.Setenv("DB_NAME", "from_process")
 
@@ -473,18 +464,26 @@ func TestResolveEnv_UnknownIsAnError(t *testing.T) {
 	}
 }
 
+func lowestAllowedConfig() *config.Config {
+	return &config.Config{
+		Env:                     "development",
+		ServerPort:              1,
+		APIPort:                 1,
+		DBPort:                  1,
+		RateLimitCount:          1,
+		RateLimitWindow:         time.Millisecond,
+		DBMaxOpenConns:          1,
+		MaxConnections:          1,
+		APIRequestsPerMinute:    1,
+		RegistrationLimit:       1,
+		RegistrationWindow:      time.Second,
+		RegistrationLimitWide:   1,
+		RegistrationGlobalLimit: 1,
+	}
+}
+
 func TestValidate_OnlyDevelopmentMayUsePlaintext(t *testing.T) {
 	t.Parallel()
-	base := func(env, mode, host string) *config.Config {
-		return &config.Config{
-			Env: env, DBPassword: "secret", DBHost: host, DBSSLMode: mode,
-			ServerPort: 6969, APIPort: 6970, DBPort: 5432,
-			RateLimitCount: 5, RateLimitWindow: time.Second, DBMaxOpenConns: 25,
-			MaxConnections: 1, APIRequestsPerMinute: 1,
-			RegistrationLimit: 1, RegistrationWindow: time.Hour,
-			RegistrationLimitWide: 1, RegistrationGlobalLimit: 1,
-		}
-	}
 
 	tests := []struct {
 		env, mode, host string
@@ -507,7 +506,10 @@ func TestValidate_OnlyDevelopmentMayUsePlaintext(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.env+"/"+tt.mode+"@"+tt.host, func(t *testing.T) {
 			t.Parallel()
-			err := base(tt.env, tt.mode, tt.host).Validate()
+			cfg := lowestAllowedConfig()
+			cfg.Env, cfg.DBSSLMode, cfg.DBHost, cfg.DBPassword = tt.env, tt.mode, tt.host, "secret"
+
+			err := cfg.Validate()
 			if !tt.wantErr {
 				require.NoError(t, err)
 				return
@@ -625,9 +627,7 @@ func TestLoad_ProxyTrustedCIDRs(t *testing.T) {
 }
 
 func TestLoad_ProxyTrustRequiresACIDROutsideDevelopment(t *testing.T) {
-	t.Setenv("ENV", "production")
-	t.Setenv("DB_PASSWORD", "secret")
-	t.Setenv("DB_SSLMODE", "require")
+	setDeployment(t, "production")
 	t.Setenv("PROXY_PROTOCOL", "true")
 
 	_, err := config.Load()
@@ -635,10 +635,7 @@ func TestLoad_ProxyTrustRequiresACIDROutsideDevelopment(t *testing.T) {
 }
 
 func TestLoad_APITrustProxyRequiresACIDROutsideDevelopment(t *testing.T) {
-	t.Setenv("ENV", "staging")
-	t.Setenv("DB_PASSWORD", "secret")
-	t.Setenv("DB_SSLMODE", "require")
-	t.Setenv("PROXY_PROTOCOL", "false")
+	setDeployment(t, "staging")
 	t.Setenv("API_TRUST_PROXY", "true")
 
 	_, err := config.Load()
@@ -661,25 +658,7 @@ func TestLoad_ProxyTrustRejectsTheWholeNet(t *testing.T) {
 func TestValidate_LowestAllowedValuesAreValid(t *testing.T) {
 	t.Parallel()
 
-	base := func() *config.Config {
-		return &config.Config{
-			Env:                     "development",
-			ServerPort:              1,
-			APIPort:                 1,
-			DBPort:                  1,
-			RateLimitCount:          1,
-			RateLimitWindow:         time.Millisecond,
-			DBMaxOpenConns:          1,
-			MaxConnections:          1,
-			APIRequestsPerMinute:    1,
-			RegistrationLimit:       1,
-			RegistrationWindow:      time.Second,
-			RegistrationLimitWide:   1,
-			RegistrationGlobalLimit: 1,
-		}
-	}
-
-	require.NoError(t, base().Validate(), "the documented minimum of each limit is valid")
+	require.NoError(t, lowestAllowedConfig().Validate(), "the documented minimum of each limit is valid")
 
 	tests := []struct {
 		name    string
@@ -717,7 +696,7 @@ func TestValidate_LowestAllowedValuesAreValid(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			cfg := base()
+			cfg := lowestAllowedConfig()
 			tt.breakIt(cfg)
 
 			err := cfg.Validate()
@@ -822,10 +801,7 @@ func TestLogEnvironment_WarnsUnlessProduction(t *testing.T) {
 		"production":  "INFO",
 	} {
 		t.Run("ENV="+env, func(t *testing.T) {
-			t.Setenv("ENV", env)
-			t.Setenv("DB_PASSWORD", "secret")
-			t.Setenv("DB_SSLMODE", "")
-			t.Setenv("PROXY_PROTOCOL", "false")
+			setDeployment(t, env)
 			cfg, err := config.Load()
 			require.NoError(t, err)
 
@@ -846,10 +822,8 @@ func TestLogEnvironment_WarnsUnlessProduction(t *testing.T) {
 func TestLoad_ExamplePasswordIsRefusedOutsideDevelopment(t *testing.T) {
 	for env, wantErr := range map[string]bool{"development": false, "staging": true, "production": true} {
 		t.Run(env, func(t *testing.T) {
-			t.Setenv("ENV", env)
+			setDeployment(t, env)
 			t.Setenv("DB_PASSWORD", "your_local_database_password")
-			t.Setenv("DB_SSLMODE", "")
-			t.Setenv("PROXY_PROTOCOL", "false")
 
 			_, err := config.Load()
 			if !wantErr {
