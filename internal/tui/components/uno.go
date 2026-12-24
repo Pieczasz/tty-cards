@@ -37,32 +37,22 @@ func unoCentre(rank deck.Rank) string {
 }
 
 func unoFaceCells(card deck.Card) [][]string {
-	corner := UnoText(card)
-	rows := make([][]string, 0, FaceHeight)
-	rows = append(rows, rankRow(corner, false))
+	art := make([][]string, 0, pipRows)
 	for _, line := range unoOval {
-		rows = append(rows, strings.Split(line, ""))
+		art = append(art, strings.Split(line, ""))
 	}
-	text := centredText(unoCentre(card.Rank))
-	for i, glyph := range text[1 : faceWidth-1] {
+	rows := framedByCorners(UnoText(card), art)
+	for i, glyph := range centredText(unoCentre(card.Rank)) {
 		if glyph != " " {
-			rows[unoTextRow][i+1] = glyph
+			rows[unoTextRow][i] = glyph
 		}
 	}
-	return append(rows, rankRow(corner, true))
+	return rows
 }
 
-type unoInk uint8
+const bodyInk = deck.NoSuit
 
-const (
-	inkBody unoInk = iota
-	inkRed
-	inkYellow
-	inkGreen
-	inkBlue
-)
-
-var wildTextInks = []unoInk{inkRed, inkYellow, inkGreen, inkBlue}
+var wildTextInks = []deck.Suit{logic.ColorRed, logic.ColorYellow, logic.ColorGreen, logic.ColorBlue}
 
 func unoTone(t *styles.Theme, suit deck.Suit) (color.Color, bool) {
 	switch suit {
@@ -79,45 +69,33 @@ func unoTone(t *styles.Theme, suit deck.Suit) (color.Color, bool) {
 	}
 }
 
-func inkTone(t *styles.Theme, ink unoInk) color.Color {
-	switch ink {
-	case inkRed:
-		return t.UnoRed
-	case inkYellow:
-		return t.UnoYellow
-	case inkGreen:
-		return t.UnoGreen
-	case inkBlue:
-		return t.UnoBlue
-	default:
-		return t.CardFace
-	}
-}
-
-func unoStyle(t *styles.Theme, card deck.Card, ink unoInk) lg.Style {
+func unoStyle(t *styles.Theme, card deck.Card, ink deck.Suit) lg.Style {
 	if tone, painted := unoTone(t, card.Suit); painted {
 		return lg.NewStyle().Bold(true).Foreground(t.UnoInk).Background(tone)
 	}
-	return lg.NewStyle().Bold(ink != inkBody).Foreground(inkTone(t, ink))
+	if tone, coloured := unoTone(t, ink); coloured {
+		return lg.NewStyle().Bold(true).Foreground(tone)
+	}
+	return lg.NewStyle().Foreground(t.CardFace)
 }
 
-func wildInk(row, col int, text []string) unoInk {
+func wildInk(row, col int, text []string) deck.Suit {
 	switch {
 	case row == 0 || row == FaceHeight-1:
-		return inkBody
+		return bodyInk
 	case row == unoTextRow && text[col] != " ":
 		return wildTextInks[(col-firstGlyph(text))%len(wildTextInks)]
 	}
 	top, left := row <= unoTextRow, col < centreColumn
 	switch {
 	case top && left:
-		return inkRed
+		return logic.ColorRed
 	case top:
-		return inkBlue
+		return logic.ColorBlue
 	case left:
-		return inkYellow
+		return logic.ColorYellow
 	}
-	return inkGreen
+	return logic.ColorGreen
 }
 
 func firstGlyph(cells []string) int {
@@ -137,16 +115,16 @@ func unoFaceRows(t *styles.Theme, card deck.Card, width int, closed bool) []stri
 	text := centredText(unoCentre(card.Rank))
 	lines := make([]string, 0, len(cells))
 	for r, row := range cells {
-		inkAt := func(int) unoInk { return inkBody }
+		inkAt := func(int) deck.Suit { return bodyInk }
 		if logic.IsWild(card) && !deck.IsSuit(card.Suit) {
-			inkAt = func(c int) unoInk { return wildInk(r, c, text) }
+			inkAt = func(c int) deck.Suit { return wildInk(r, c, text) }
 		}
 		lines = append(lines, inkRuns(t, card, row[:width], inkAt))
 	}
 	return lines
 }
 
-func inkRuns(t *styles.Theme, card deck.Card, cells []string, inkAt func(col int) unoInk) string {
+func inkRuns(t *styles.Theme, card deck.Card, cells []string, inkAt func(col int) deck.Suit) string {
 	var out strings.Builder
 	start := 0
 	for c := 1; c <= len(cells); c++ {
@@ -179,9 +157,9 @@ func UnoText(card deck.Card) string {
 
 func unoLabel(t *styles.Theme, card deck.Card) string {
 	text := strings.Split(UnoText(card), "")
-	return inkRuns(t, card, text, func(c int) unoInk {
+	return inkRuns(t, card, text, func(c int) deck.Suit {
 		if deck.IsSuit(card.Suit) {
-			return inkBody
+			return bodyInk
 		}
 		return wildTextInks[c%len(wildTextInks)]
 	})
