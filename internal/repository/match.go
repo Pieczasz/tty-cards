@@ -375,7 +375,7 @@ func rankingsWithWrittenSeatsSeeded(
 func logCappedPairs(ctx context.Context, gameID uint, seats []rating.Seat, result rating.Result) {
 	if result.Damped() {
 		slog.InfoContext(ctx, "ranked match damped: pairs past their 24h budget moved nothing between them",
-			"user_ids", rating.IDs(seats), "game_id", gameID, "capped_pairs", result.CappedPairs)
+			"player_ids", rating.IDs(seats), "game_id", gameID, "capped_pairs", result.CappedPairs)
 	}
 }
 
