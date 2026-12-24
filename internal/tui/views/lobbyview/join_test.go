@@ -376,14 +376,6 @@ func TestJoin_TheWidenHintNamesOnlyTheFiltersThatAreNarrowed(t *testing.T) {
 	assert.True(t, strings.HasPrefix(hint(), " - press m or o to widen the filters."))
 }
 
-func TestOrList(t *testing.T) {
-	t.Parallel()
-	assert.Empty(t, orList(nil))
-	assert.Equal(t, "o", orList([]string{"o"}))
-	assert.Equal(t, "g or o", orList([]string{"g", "o"}))
-	assert.Equal(t, "g, m or o", orList([]string{"g", "m", "o"}))
-}
-
 func TestJoin_TypingAgainClearsTheLastCodesError(t *testing.T) {
 	t.Parallel()
 	view := newJoinModel(t, newManager(t))

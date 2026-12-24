@@ -7,6 +7,7 @@ import (
 
 	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/views"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
 
 	"github.com/charmbracelet/x/ansi"
@@ -115,11 +116,7 @@ func withArticle(hand string) string {
 }
 
 func listNames(names []string) string {
-	last := len(names) - 1
-	if last <= 0 {
-		return strings.Join(names, "")
-	}
-	return strings.Join(names[:last], ", ") + " and " + names[last]
+	return views.WordList(names, "and")
 }
 
 func listShortNames(names []string) string {

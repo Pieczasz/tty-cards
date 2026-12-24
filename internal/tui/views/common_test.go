@@ -273,3 +273,12 @@ func TestRenderCenteredLayout(t *testing.T) {
 		})
 	})
 }
+
+func TestWordList(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, views.WordList(nil, "or"))
+	assert.Equal(t, "o", views.WordList([]string{"o"}, "or"))
+	assert.Equal(t, "g or o", views.WordList([]string{"g", "o"}, "or"))
+	assert.Equal(t, "ann, bob and eve", views.WordList([]string{"ann", "bob", "eve"}, "and"))
+}
