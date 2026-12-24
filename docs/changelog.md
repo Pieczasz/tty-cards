@@ -480,6 +480,8 @@ unnoticed for so long.
 
 ### Changed: terminal UI
 
+- **The text on every Uno card is centred.** `WILD`, `SKIP` and `+2` sat half a character to
+  the left; they are now `W I L D`, `S K I P` and `+ 2`.
 - **Hearts and diamonds are red and spades and clubs are not, in the confetti too.**
 - **The game and max players settings go round**, as visibility and mode do: right from the
   last value is the first, and left from the first is the last. An open table goes round
