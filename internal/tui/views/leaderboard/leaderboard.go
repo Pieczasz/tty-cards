@@ -315,14 +315,9 @@ func (m *model) pagerLine(start, end int) string {
 }
 
 func (m *model) renderPlayerRow(tbl components.Table, index int, r db.Ranking) string {
-	userStr := styles.PadTruncate(r.User.Username, tbl.Cols[1].Width)
+	name := r.User.Username
 	if p := m.global.Player; p != nil && r.User.ID == p.UserID {
-		userStr = m.global.Palette().PlayerItemSelected.Bold(true).Render(userStr)
+		name = m.global.Palette().PlayerItemSelected.Bold(true).Render(styles.PadTruncate(name, tbl.Cols[1].Width))
 	}
-	return tbl.Row(
-		tbl.Cols[0].Fit(strconv.Itoa(index+1)),
-		userStr,
-		styles.PadTruncate(r.Game.Name, colGame),
-		tbl.Cols[3].Fit(strconv.FormatUint(uint64(r.Elo), 10)),
-	)
+	return tbl.Cells(strconv.Itoa(index+1), name, r.Game.Name, strconv.FormatUint(uint64(r.Elo), 10))
 }
