@@ -67,6 +67,9 @@ func serveDeps(tb testing.TB, deps Deps, reg *sessionRegistry) (*Server, string)
 	tb.Cleanup(func() {
 		_ = server.Close()
 		<-served
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(tb.Context()), 5*time.Second)
+		defer cancel()
+		assert.NoError(tb, server.WaitSessions(ctx), "a session outlived its test")
 	})
 	return server, listener.Addr().String()
 }
