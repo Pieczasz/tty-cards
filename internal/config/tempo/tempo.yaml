@@ -13,8 +13,8 @@ distributor:
 
 compactor:
   compaction:
-    # 48 hours, deliberately the shortest retention in the stack: a session span
-    # carries the username (see docs/data-inventory.md), and traces are a debugging
+    # 48 hours, deliberately the shortest retention in the stack: repository spans
+    # carry the account id (see docs/data-inventory.md), and traces are a debugging
     # aid for the last day or two.
     block_retention: 48h
 
