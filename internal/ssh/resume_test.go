@@ -18,7 +18,7 @@ func (f onDisplace) Displace(bool) { f() }
 
 func TestSessionModel_ASessionDisplacedBeforeItResumesDoesNotCancelTheHold(t *testing.T) {
 	t.Parallel()
-	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry())
+	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games))
 	user := &db.User{ID: testutil.UID(9), Username: "twice"}
 	player := lobby.NewPlayer(user)
 	host := lobby.NewPlayer(&db.User{ID: testutil.UID(10), Username: "host"})

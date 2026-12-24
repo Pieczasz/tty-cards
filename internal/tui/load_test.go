@@ -62,7 +62,7 @@ func slowSession(t *testing.T, repo *slowRepository) *session {
 		Player:       lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"}),
 		Profiles:     repo,
 		Leaderboard:  repo,
-		LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry()),
+		LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games)),
 		Games:        catalog.Games,
 	})
 	root.Global.Width, root.Global.Height = 120, 50

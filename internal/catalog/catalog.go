@@ -24,8 +24,8 @@ type Entry struct {
 	View func(global router.GlobalContext, table *game.BoundEngine, slug string) tea.Model
 }
 
-func NewRegistry() *game.Registry {
-	return game.NewRegistry(Modules(Games)...)
+func NewRegistry(games []Entry) *game.Registry {
+	return game.NewRegistry(Modules(games)...)
 }
 
 func Modules(entries []Entry) []game.Module {

@@ -26,7 +26,7 @@ func TestSystemRankedResultReachesLeaderboardAndProfile(t *testing.T) {
 	gormDB := testutil.SetupTestDB(t)
 	userRepo := repository.NewUserRepository(gormDB)
 	matchRepo := newSignallingMatchRepo(repository.NewMatchRepository(gormDB, userRepo))
-	manager := lobby.NewManager(t.Context(), matchRepo, catalog.NewRegistry())
+	manager := lobby.NewManager(t.Context(), matchRepo, catalog.NewRegistry(catalog.Games))
 
 	players := registerPlayers(t, userRepo, "alice", "bob", "carol")
 	l := seatPlayers(t, manager, players, lobby.WithCardGame(pokerSlug), lobby.WithMaxPlayers(3), lobby.WithRanked(true))
@@ -44,7 +44,7 @@ func TestSystemCasualGameRecordsHistoryWithoutElo(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	userRepo := repository.NewUserRepository(gormDB)
-	manager := lobby.NewManager(t.Context(), repository.NewMatchRepository(gormDB, userRepo), catalog.NewRegistry())
+	manager := lobby.NewManager(t.Context(), repository.NewMatchRepository(gormDB, userRepo), catalog.NewRegistry(catalog.Games))
 
 	players := registerPlayers(t, userRepo, "dave", "erin")
 	l := seatPlayers(t, manager, players, lobby.WithCardGame(pokerSlug), lobby.WithMaxPlayers(2), lobby.WithRanked(false))

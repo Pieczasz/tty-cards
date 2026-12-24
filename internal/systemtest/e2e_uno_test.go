@@ -21,7 +21,7 @@ const (
 
 func unoLimits(t *testing.T) (minPlayers, maxPlayers int) {
 	t.Helper()
-	mod, ok := catalog.NewRegistry().Module(unoSlug)
+	mod, ok := catalog.NewRegistry(catalog.Games).Module(unoSlug)
 	require.True(t, ok, "catalog must register uno")
 	require.GreaterOrEqual(t, mod.MinPlayers, 2)
 	require.GreaterOrEqual(t, mod.MaxPlayers, mod.MinPlayers)

@@ -55,7 +55,7 @@ const maxMovesPerGame = 500
 
 func playTable(t *testing.T, seats, games int) *recorder {
 	t.Helper()
-	mgr := lobby.NewManager(t.Context(), nil, catalog.NewRegistry())
+	mgr := lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games))
 	stats := &recorder{}
 	tbl := newTable()
 	stop := make(chan struct{})

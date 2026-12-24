@@ -42,7 +42,7 @@ func TestSessionState_IsPerChannelNotPerConnection(t *testing.T) {
 	user := &db.User{ID: testutil.UID(11), Username: "shared"}
 	gen, err := tracker.Connect(user.ID, nil, nil)
 	require.NoError(t, err)
-	deps := Deps{LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry()), Tracker: tracker}
+	deps := Deps{LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games)), Tracker: tracker}
 	reg := &sessionRegistry{}
 
 	accepted := &stubSession{}
@@ -66,7 +66,7 @@ func TestSessionState_IsPerChannelNotPerConnection(t *testing.T) {
 func TestReleaseSession_GivesUpTheSeatBeforeTheSlot(t *testing.T) {
 	t.Parallel()
 
-	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry())
+	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games))
 	host := &db.User{ID: testutil.UID(1), Username: "host"}
 	guest := &db.User{ID: testutil.UID(2), Username: "guest"}
 	guestPlayer := lobby.NewPlayer(guest)
@@ -524,7 +524,7 @@ func (panickingCloser) Close() { panic("close") }
 //nolint:paralleltest // swaps the process-wide logger
 func TestSessionLifecycle_APanicAnywhereInTheTeardownIsReportedAndFreesTheSlot(t *testing.T) {
 	user := &db.User{ID: testutil.UID(120), Username: "faller"}
-	manager := func() *lobby.Manager { return lobby.NewManager(t.Context(), nil, catalog.NewRegistry()) }
+	manager := func() *lobby.Manager { return lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games)) }
 
 	for _, tt := range []struct {
 		name   string

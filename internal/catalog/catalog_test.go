@@ -43,7 +43,7 @@ func TestGames_SlugsArePersisted(t *testing.T) {
 
 func TestNewRegistry_HasEveryCatalogGame(t *testing.T) {
 	t.Parallel()
-	registry := NewRegistry()
+	registry := NewRegistry(Games)
 
 	for _, e := range Games {
 		mod, ok := registry.Module(e.Slug)

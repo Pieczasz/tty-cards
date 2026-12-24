@@ -40,7 +40,7 @@ func seat(t *testing.T, entry catalog.Entry, seats int) table {
 	t.Cleanup(engine.Close)
 	global := router.GlobalContext{
 		Player:       lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: names[0]}),
-		LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry()),
+		LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games)),
 		Games:        catalog.Modules(catalog.Games),
 		Width:        120, Height: 40,
 	}

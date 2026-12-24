@@ -331,7 +331,7 @@ func (s *journeyServer) leaderboard(t *testing.T) []apiEntry {
 
 func (s *journeyServer) seedRated(t *testing.T, name string, elo uint32) {
 	t.Helper()
-	crazyEights, ok := catalog.NewRegistry().Module("crazy_eights")
+	crazyEights, ok := catalog.NewRegistry(catalog.Games).Module("crazy_eights")
 	require.True(t, ok)
 	row := &db.Game{Slug: crazyEights.Slug, Name: crazyEights.Name}
 	require.NoError(t, s.db.Create(row).Error)

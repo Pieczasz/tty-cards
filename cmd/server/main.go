@@ -19,7 +19,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/config"
 	"github.com/Pieczasz/tty-cards/internal/db"
-	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/httpapi"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/observability"
@@ -115,8 +114,7 @@ func runServers(ctx context.Context, cfg *config.Config, signals <-chan os.Signa
 
 	userRepo := repository.NewUserRepository(database)
 	games := catalog.Games
-	registry := game.NewRegistry(catalog.Modules(games)...)
-	lobbyManager := lobby.NewManager(ctx, repository.NewMatchRepository(database, userRepo), registry)
+	lobbyManager := lobby.NewManager(ctx, repository.NewMatchRepository(database, userRepo), catalog.NewRegistry(games))
 	defer waitForFinalizers(ctx, lobbyManager.WaitForFinalizers)
 
 	tracker := ssh.NewSessionTracker(cfg.MaxConnections)

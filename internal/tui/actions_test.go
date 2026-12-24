@@ -101,7 +101,7 @@ type table struct {
 
 func newTable(t *testing.T) *table {
 	t.Helper()
-	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry())
+	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games))
 	hero := lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"})
 	repo := &slowRepository{}
 	root := New(Deps{

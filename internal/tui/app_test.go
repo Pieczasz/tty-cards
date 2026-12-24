@@ -55,7 +55,7 @@ func TestRegisterGameViews_EveryCatalogSlugResolves(t *testing.T) {
 func sessionModel(t *testing.T) (*router.Router, *lobby.Manager, *db.User) {
 	t.Helper()
 
-	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry())
+	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games))
 	user := &db.User{ID: testutil.UID(1), Username: "alice"}
 
 	r := New(Deps{
@@ -185,7 +185,7 @@ func TestModel_AWrongPayloadFallsBackToHome(t *testing.T) {
 func TestModel_AReconnectingPlayerResumesTheirSeat(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry())
+		manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games))
 
 		user := &db.User{ID: testutil.UID(1), Username: "alice"}
 		host := lobby.NewPlayer(user)

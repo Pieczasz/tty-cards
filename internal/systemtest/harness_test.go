@@ -137,7 +137,7 @@ func (r *matchRecorder) awaitOnlyMatch(t *testing.T, manager *lobby.Manager, kin
 func newManager(t *testing.T) (*lobby.Manager, *matchRecorder) {
 	t.Helper()
 	recorder := &matchRecorder{finalizeSignal: newFinalizeSignal()}
-	manager := lobby.NewManager(t.Context(), recorder, catalog.NewRegistry())
+	manager := lobby.NewManager(t.Context(), recorder, catalog.NewRegistry(catalog.Games))
 	t.Cleanup(func() { assert.True(t, manager.WaitForFinalizers(drainTimeout), "watchers did not drain") })
 	return manager, recorder
 }

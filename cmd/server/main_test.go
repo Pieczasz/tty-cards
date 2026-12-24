@@ -146,7 +146,7 @@ func TestDrainServer_ClosesOnEveryPath(t *testing.T) {
 
 func TestDrainServer_NoGameStartsInTheWindow(t *testing.T) {
 	t.Parallel()
-	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry())
+	manager := lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games))
 	leader := &game.Player{ID: "leader", UserID: testutil.UID(1)}
 	guest := &game.Player{ID: "guest", UserID: testutil.UID(2)}
 	table, err := manager.CreateLobby(leader, lobby.WithCardGame("gin_rummy"), lobby.WithMaxPlayers(2))
