@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
+	"github.com/Pieczasz/tty-cards/internal/tui/memo"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 
 	lg "charm.land/lipgloss/v2"
@@ -186,21 +186,14 @@ type columnKey struct {
 	dark     bool
 }
 
-var columnCache sync.Map
+var fanColumns memo.Memo[columnKey, []string]
 
-// The returned slice is shared with the cache and must not be mutated.
 func fanColumn(t *styles.Theme, pack Pack, card deck.Card, selected bool, width int, closed bool) []string {
 	key := columnKey{
 		pack: pack, rank: card.Rank, suit: card.Suit, width: width,
 		selected: selected, closed: closed, dark: t.Dark,
 	}
-	if cached, ok := columnCache.Load(key); ok {
-		lines, _ := cached.([]string)
-		return lines
-	}
-	lines := renderFanColumn(t, pack, card, selected, width, closed)
-	columnCache.Store(key, lines)
-	return lines
+	return fanColumns.Get(key, func() []string { return renderFanColumn(t, pack, card, selected, width, closed) })
 }
 
 func renderFanColumn(t *styles.Theme, pack Pack, card deck.Card, selected bool, width int, closed bool) []string {

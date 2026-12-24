@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
+	"github.com/Pieczasz/tty-cards/internal/tui/memo"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 
 	lg "charm.land/lipgloss/v2"
@@ -72,7 +72,7 @@ type cardKey struct {
 	dark bool
 }
 
-var cardCache sync.Map
+var renderedCards memo.Memo[cardKey, string]
 
 func RenderCard(t *styles.Theme, card deck.Card) string {
 	return RenderPackCard(t, FrenchPack, card)
@@ -80,13 +80,7 @@ func RenderCard(t *styles.Theme, card deck.Card) string {
 
 func RenderPackCard(t *styles.Theme, pack Pack, card deck.Card) string {
 	key := cardKey{pack: pack, rank: card.Rank, suit: card.Suit, dark: t.Dark}
-	if cached, ok := cardCache.Load(key); ok {
-		rendered, _ := cached.(string)
-		return rendered
-	}
-	rendered := renderCard(t, pack, card)
-	cardCache.Store(key, rendered)
-	return rendered
+	return renderedCards.Get(key, func() string { return renderCard(t, pack, card) })
 }
 
 func renderCard(t *styles.Theme, pack Pack, card deck.Card) string {
@@ -261,33 +255,23 @@ func padLeft(s string, width int) string {
 	return strings.Repeat(" ", max(width-styles.Width(s), 0)) + s
 }
 
+type blankCardKey struct {
+	isSlot bool
+	dark   bool
+}
+
+var blankCards memo.Memo[blankCardKey, string]
+
 func EmptyCardSlot(t *styles.Theme) string {
-	return cachedChrome(chromeKey{slot: true, dark: t.Dark}, func() string {
+	return blankCards.Get(blankCardKey{isSlot: true, dark: t.Dark}, func() string {
 		blank := strings.Repeat(" ", faceWidth)
 		inner := blank + strings.Repeat("\n"+blank, FaceHeight-1)
 		return t.CardFrame.BorderForeground(t.BorderMuted).MarginTop(1).Render(inner)
 	})
 }
 
-type chromeKey struct {
-	slot bool
-	dark bool
-}
-
-var chromeCache sync.Map
-
-func cachedChrome(key chromeKey, render func() string) string {
-	if cached, ok := chromeCache.Load(key); ok {
-		s, _ := cached.(string)
-		return s
-	}
-	s := render()
-	chromeCache.Store(key, s)
-	return s
-}
-
 func FaceDownCard(t *styles.Theme) string {
-	return cachedChrome(chromeKey{dark: t.Dark}, func() string {
+	return blankCards.Get(blankCardKey{dark: t.Dark}, func() string {
 		lines := make([]string, FaceHeight)
 		fill := lg.NewStyle().Foreground(t.CardBack).Render(strings.Repeat("░", faceWidth))
 		for i := range lines {
