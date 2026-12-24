@@ -50,7 +50,7 @@ func setupTestEnvironment(t *testing.T) testEnv {
 	t.Helper()
 	gormDB := testutil.SetupTestDB(t)
 	userRepo := repository.NewUserRepository(gormDB)
-	matchRepo := repository.NewMatchRepository(gormDB)
+	matchRepo := repository.NewMatchRepository(gormDB, userRepo)
 
 	listener := listenLocal(t)
 	addr := listener.Addr().String()

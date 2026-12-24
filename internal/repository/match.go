@@ -32,18 +32,13 @@ type MatchRepository struct {
 
 var _ db.MatchRepository = (*MatchRepository)(nil)
 
-func NewMatchRepository(conn *gorm.DB) *MatchRepository {
-	return &MatchRepository{db: conn}
-}
-
-// WithLeaderboard makes every committed rating write drop the leaderboard's cached tables.
-func (q *MatchRepository) WithLeaderboard(board *UserRepository) *MatchRepository {
-	q.leaderboard = board
-	return q
+// NewMatchRepository drops the cached tables of leaderboard after every rating write it commits.
+func NewMatchRepository(conn *gorm.DB, leaderboard *UserRepository) *MatchRepository {
+	return &MatchRepository{db: conn, leaderboard: leaderboard}
 }
 
 func (q *MatchRepository) leaderboardChanged(writes []rating.Write) {
-	if q.leaderboard != nil && len(writes) > 0 {
+	if len(writes) > 0 {
 		q.leaderboard.invalidateBestPlayers()
 	}
 }

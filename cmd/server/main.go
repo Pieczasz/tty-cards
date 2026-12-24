@@ -113,7 +113,7 @@ func runServers(ctx context.Context, cfg *config.Config, signals <-chan os.Signa
 	defer closeDatabase(ctx, sqlDB)
 
 	userRepo := repository.NewUserRepository(database)
-	lobbyManager := lobby.NewManager(ctx, repository.NewMatchRepository(database).WithLeaderboard(userRepo), catalog.NewRegistry())
+	lobbyManager := lobby.NewManager(ctx, repository.NewMatchRepository(database, userRepo), catalog.NewRegistry())
 	defer waitForFinalizers(ctx, lobbyManager.WaitForFinalizers)
 
 	tracker := ssh.NewSessionTracker(cfg.MaxConnections)
