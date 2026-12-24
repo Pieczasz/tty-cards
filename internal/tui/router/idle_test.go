@@ -297,6 +297,19 @@ func TestRouter_KeysDoNotReachAHiddenView(t *testing.T) {
 	assert.Equal(t, tuitest.Key("enter"), last, "keys reach the view again once it is drawn")
 }
 
+func TestRouter_CtrlCQuitsBeforeTheViewHearsIt(t *testing.T) {
+	t.Parallel()
+	var last tea.Msg
+	r := New(GlobalContext{Width: 80, Height: 24})
+	r.Register("recording", func(GlobalContext, Payload) tea.Model { return recordingModel{last: &last} })
+	r.Goto("recording", Payload{})
+
+	_, cmd := r.Update(tuitest.Key("ctrl+c"))
+
+	assert.True(t, isQuit(cmd))
+	assert.Nil(t, last, "no dialog, picker or finale gets to answer it")
+}
+
 func TestRouter_ViewUsesTheSessionTheme(t *testing.T) {
 	t.Parallel()
 

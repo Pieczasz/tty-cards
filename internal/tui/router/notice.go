@@ -34,11 +34,8 @@ func idleFarewell(idleFor time.Duration) string {
 }
 
 func (r *Router) updateFarewell(msg tea.Msg) tea.Cmd {
-	switch msg := msg.(type) {
-	case farewellDoneMsg:
+	if _, done := msg.(farewellDoneMsg); done {
 		return tea.Quit
-	case tea.KeyPressMsg:
-		return quitOnly(msg)
 	}
 	r.Global.Apply(msg)
 	return nil

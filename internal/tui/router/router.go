@@ -198,6 +198,9 @@ func (r *Router) Init() tea.Cmd {
 }
 
 func (r *Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == components.KeyQuit {
+		return r, tea.Quit
+	}
 	if r.farewell != "" {
 		cmd := r.updateFarewell(msg)
 		return r, cmd
@@ -206,7 +209,7 @@ func (r *Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg, tea.MouseMsg:
 		r.lastActivity = time.Now()
 		if r.tooSmallToShowItsView() {
-			return r, quitOnly(msg)
+			return r, nil
 		}
 	case tickMsg:
 		if r.activeIdleExempt() {
@@ -231,13 +234,6 @@ func (r *Router) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (r *Router) tooSmallToShowItsView() bool {
 	return styles.TooSmall(r.Global.Width, r.Global.Height)
-}
-
-func quitOnly(input tea.Msg) tea.Cmd {
-	if key, ok := input.(tea.KeyPressMsg); ok && key.String() == components.KeyQuit {
-		return tea.Quit
-	}
-	return nil
 }
 
 func (r *Router) idledOut() bool {

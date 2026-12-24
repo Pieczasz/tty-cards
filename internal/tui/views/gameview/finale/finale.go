@@ -104,8 +104,6 @@ func (m Model) advance(msg frameMsg) (Model, tea.Cmd, bool) {
 
 func (m Model) press(key string) (Model, tea.Cmd, bool) {
 	switch {
-	case key == components.KeyQuit:
-		return m, tea.Quit, true
 	case m.Done() && leaving(key):
 		return m, func() tea.Msg { return ContinueMsg{} }, true
 	case m.skippable():

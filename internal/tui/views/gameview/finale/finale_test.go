@@ -100,19 +100,6 @@ func TestModel_AKeyMeantForTheTableDoesNotSkip(t *testing.T) {
 	}
 }
 
-func TestModel_CtrlCQuitsAtAnyFrame(t *testing.T) {
-	t.Parallel()
-	for _, frame := range []int{0, 1, 35, 70} {
-		m := newPoker(t)
-		m.frame = frame
-		_, cmd, consumed := m.Update(tuitest.Key("ctrl+c"))
-
-		assert.True(t, consumed)
-		require.NotNil(t, cmd)
-		assert.Equal(t, tea.QuitMsg{}, cmd(), "frame %d", frame)
-	}
-}
-
 func TestModel_SkippingEndsTheTickChain(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

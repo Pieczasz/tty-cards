@@ -50,8 +50,8 @@ func (m *createModel) Init() tea.Cmd {
 }
 
 func (m *createModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
-		return m, cmd
+	if m.global.Apply(msg) {
+		return m, nil
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		return m.handleKey(key)

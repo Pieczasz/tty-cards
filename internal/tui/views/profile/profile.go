@@ -123,8 +123,8 @@ func (m *model) failed() bool {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
-		return m, cmd
+	if m.global.Apply(msg) {
+		return m, nil
 	}
 	switch msg := msg.(type) {
 	case accountDeletedMsg:
