@@ -97,6 +97,27 @@ func TestEngine_RemovePlayer_RulesPanicOnAClosedEngineIsRecorded(t *testing.T) {
 	assert.Equal(t, EndReasonRulesError, engine.EndReason())
 }
 
+type afterRemovalPanicRules struct{ leavePanicRules }
+
+func (*afterRemovalPanicRules) OnPlayerLeave(*State, string) {}
+func (*afterRemovalPanicRules) AfterPlayerRemoved(*State, int) (LeaveOutcome, error) {
+	panic("rules bug after the removal")
+}
+
+func TestEngine_RemovePlayer_RulesPanicAfterTheRemovalEndsTheTable(t *testing.T) {
+	t.Parallel()
+	rules := &afterRemovalPanicRules{leavePanicRules{&timeoutRules{safe: namedAction{name: "safe"}}}}
+	engine := newTimeoutEngine(t, rules, "a", "b", "c")
+	events, err := engine.Subscribe()
+	require.NoError(t, err)
+
+	require.NotPanics(t, func() { engine.RemovePlayer("a") })
+
+	assert.True(t, engine.IsFinished())
+	assert.True(t, engine.turnDeadline().IsZero(), "a finished table must not auto-play")
+	assert.Equal(t, EndReasonRulesError, endedEvent(t, drainEvents(events)).Reason)
+}
+
 type startPanicRules struct{ *timeoutRules }
 
 func (*startPanicRules) OnGameStart(*State) error { panic("deal bug") }
