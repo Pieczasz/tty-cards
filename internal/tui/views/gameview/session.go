@@ -219,6 +219,10 @@ func (s *Session) MoveNotShownYet() bool {
 	return s.moveNotShownYet
 }
 
+func (s *Session) SubmitOnTurn(action game.Action) (accepted bool) {
+	return s.Base.MyTurn && s.Submit(action) == nil
+}
+
 func (s *Session) SelectedCard() (deck.Card, bool) {
 	if s.Selected < 0 || s.Selected >= len(s.Base.Hand) {
 		return deck.Card{}, false

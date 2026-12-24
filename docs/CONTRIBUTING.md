@@ -170,11 +170,12 @@ clockwise from the hero's left. Wire it the way `crazyeight` does:
   key: mid-game esc must ask before it forfeits.
 - `m.Overlay()` is the finale or the leave prompt. The finale shows cards left; a game
   that keeps score passes its own results to `m.OnMatchEnd`.
-- Submit through `m.Submit(action)`, which keeps the result in `m.ActionErr` and ignores
-  a second press until the next `Sync`. Do not sync right after it: the table's own event
-  does, and until then a key is about a table the player has not seen. `m.RenderHero` draws
-  the hand with that error
-  (`gameview.RenderHeroBand` if your hero is not a hand of cards).
+- Submit through `m.SubmitOnTurn(action)`, which does nothing off turn, keeps the result in
+  `m.ActionErr` and ignores a second press until the next `Sync`. Do not sync right after
+  it: the table's own event does, and until then a key is about a table the player has not
+  seen. `m.RenderHero` draws the hand with that error (`gameview.RenderHeroBand` if your hero is not a hand of cards).
+- Between hands, call `m.NoteResult(handNumber)` from your sync while the scoreboard is up:
+  enter then does nothing for its first 400ms, so a double press cannot deal past it.
 - Key hints are `[]styles.Hint` drawn by `Theme.KeyBar` (`gameview.RenderBands` does it
   for you): lowercase verbs, `esc leave` while seated, `enter back to lobby` once it is over.
 

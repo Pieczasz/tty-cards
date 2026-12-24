@@ -53,8 +53,8 @@ func (t *ShedTable) handleKey(key string, moves ShedMoves) tea.Cmd {
 	switch {
 	case key == components.KeyEnter:
 		t.play(moves)
-	case key == "d" && t.Base.MyTurn && !t.Picker.Open:
-		_ = t.Submit(moves.Draw)
+	case key == "d" && !t.Picker.Open:
+		t.SubmitOnTurn(moves.Draw)
 	case !t.Picker.Open:
 		t.selectDigit(key)
 	}
@@ -75,7 +75,7 @@ func (t *ShedTable) play(moves ShedMoves) {
 
 	if t.Picker.Open {
 		if choice, picked := t.Picker.Pick(); picked {
-			_ = t.Submit(moves.Play(card, choice))
+			t.SubmitOnTurn(moves.Play(card, choice))
 		}
 		return
 	}
@@ -84,7 +84,7 @@ func (t *ShedTable) play(moves ShedMoves) {
 		t.Picker.Show()
 		return
 	}
-	_ = t.Submit(moves.Play(card, deck.NoSuit))
+	t.SubmitOnTurn(moves.Play(card, deck.NoSuit))
 }
 
 func (t *ShedTable) handLayout() (rows int, miniPiles bool) {

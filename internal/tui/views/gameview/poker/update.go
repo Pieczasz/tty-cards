@@ -127,7 +127,7 @@ func (m *model) confirm() {
 		m.submit(logic.ActionNextHand{})
 		return
 	}
-	if m.raising && m.Base.MyTurn {
+	if m.raising {
 		amount := m.raiseAmount
 		m.raising = false
 		m.submitOrAsk(logic.ActionRaiseTo{Amount: amount}, m.wholeStack(amount))
@@ -143,10 +143,7 @@ func (m *model) beginRaise() {
 }
 
 func (m *model) submit(action game.Action) {
-	if m.HeroID() == "" || !m.Base.MyTurn {
-		return
-	}
-	if m.Submit(action) == nil {
+	if m.SubmitOnTurn(action) {
 		m.raising = false
 	}
 }

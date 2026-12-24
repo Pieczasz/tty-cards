@@ -2,7 +2,6 @@ package ginrummy
 
 import (
 	"github.com/Pieczasz/tty-cards/internal/deck"
-	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/ginrummy"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
@@ -27,9 +26,9 @@ func (m *model) handleKey(key string) tea.Cmd {
 
 	switch key {
 	case "s":
-		m.submitOnTurn(logic.ActionDrawStock{})
+		m.SubmitOnTurn(logic.ActionDrawStock{})
 	case "t":
-		m.submitOnTurn(logic.ActionDrawDiscard{})
+		m.SubmitOnTurn(logic.ActionDrawDiscard{})
 	case "k":
 		m.handleKnock()
 	case components.KeyEnter:
@@ -40,29 +39,23 @@ func (m *model) handleKey(key string) tea.Cmd {
 
 func (m *model) handleEnter() {
 	if m.handPhase == logic.PhaseHandOver && !m.matchComplete {
-		m.submitOnTurn(logic.ActionNextHand{})
+		m.SubmitOnTurn(logic.ActionNextHand{})
 		return
 	}
 	if card, ok := m.discardCandidate(); ok {
-		_ = m.Submit(logic.ActionDiscard{Card: card})
+		m.SubmitOnTurn(logic.ActionDiscard{Card: card})
 	}
 }
 
 func (m *model) handleKnock() {
 	if card, ok := m.discardCandidate(); ok {
-		_ = m.Submit(logic.ActionKnock{Discard: card})
+		m.SubmitOnTurn(logic.ActionKnock{Discard: card})
 	}
 }
 
 func (m *model) discardCandidate() (deck.Card, bool) {
-	if !m.Base.MyTurn || m.handPhase != logic.PhaseAwaitingDiscard {
+	if m.handPhase != logic.PhaseAwaitingDiscard {
 		return deck.Card{}, false
 	}
 	return m.SelectedCard()
-}
-
-func (m *model) submitOnTurn(action game.Action) {
-	if m.Base.MyTurn {
-		_ = m.Submit(action)
-	}
 }
