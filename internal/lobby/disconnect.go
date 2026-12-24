@@ -159,6 +159,8 @@ func (m *Manager) ResumePlayer(ctx context.Context, p *game.Player) {
 	if p == nil {
 		return
 	}
+	// Before the wait below: the expiry it waits for can end a match and rate this player.
+	m.ratings.follow(p.ID)
 	m.mu.Lock()
 	cancelled, expiryDone := m.grace.tryCancel(p.ID)
 	if l := m.playerLobby[p.ID]; cancelled && l != nil {

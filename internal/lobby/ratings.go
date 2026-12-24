@@ -11,7 +11,7 @@ import (
 	"uuid"
 )
 
-// What finished matches wrote since a player signed in, whose own copy dates from the login.
+// What finished matches wrote for the players connected now, whose own copy dates from the login.
 // mu guards byPlayer. No other lock is taken while it is held.
 type writtenRatings struct {
 	mu       sync.RWMutex
@@ -22,16 +22,21 @@ func newWrittenRatings() writtenRatings {
 	return writtenRatings{byPlayer: make(map[string]map[string]db.StoredRating)}
 }
 
+func (w *writtenRatings) follow(playerID string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.byPlayer[playerID] == nil {
+		w.byPlayer[playerID] = make(map[string]db.StoredRating)
+	}
+}
+
 func (w *writtenRatings) store(slug string, written map[uuid.UUID]db.StoredRating) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for id, rating := range written {
-		player := id.String()
-		if w.byPlayer[player] == nil {
-			w.byPlayer[player] = make(map[string]db.StoredRating, 1)
-		}
-		if rating.MatchesPlayed >= w.byPlayer[player][slug].MatchesPlayed {
-			w.byPlayer[player][slug] = rating
+		latest, connected := w.byPlayer[id.String()]
+		if connected && rating.MatchesPlayed >= latest[slug].MatchesPlayed {
+			latest[slug] = rating
 		}
 	}
 }
