@@ -10,7 +10,7 @@ import (
 )
 
 func (m *model) View() tea.View {
-	return m.RenderTable(m.renderCenterTable())
+	return m.RenderTable(m.renderCenterTable)
 }
 
 func (m *model) renderCenterTable() string {
