@@ -16,14 +16,21 @@ import (
 )
 
 type session struct {
-	*ssh.Session
 	conn    *ssh.Client
 	connect time.Duration
+	started time.Time
+
+	shell  *ssh.Session
+	stdout io.Reader
+	stdin  io.WriteCloser
+	stderr *syncBuffer
 }
 
-func (s *session) close() {
-	_ = s.Close()
-	_ = s.conn.Close()
+func (s *session) close() { _ = s.conn.Close() }
+
+// Closing the connection fails every read and write on it, so nothing waits longer than this.
+func (s *session) hangUpAfter(patience time.Duration) (cancel func() (inTime bool)) {
+	return time.AfterFunc(patience, s.close).Stop
 }
 
 var (
@@ -35,6 +42,8 @@ var (
 		"and REGISTRATION_GLOBAL_LIMIT past -sessions on the server under test)")
 	errNameTaken  = errors.New("session refused: username taken (use a new -prefix per run on the same database)")
 	errServerFull = errors.New("session refused: server full (MAX_CONNECTIONS sessions already open)")
+
+	errServerSilent = errors.New("the server stopped answering while a session was being opened or closed")
 )
 
 func dialError(err error) error {
@@ -108,39 +117,42 @@ func (r *runner) openSession(i int, size termSize) (*session, error) {
 	if err != nil {
 		return nil, dialError(err)
 	}
-	connect := time.Since(dialStart)
+	s := &session{conn: conn, connect: time.Since(dialStart)}
 
-	sess, err := conn.NewSession()
-	if err != nil {
-		_ = conn.Close()
-		return nil, fmt.Errorf("new session: %w", err)
+	answered := s.hangUpAfter(r.setupTimeout)
+	err = s.startShell(size)
+	if !answered() {
+		err = errServerSilent
 	}
-	s := &session{Session: sess, conn: conn, connect: connect}
-
-	if err := sess.RequestPty("xterm-256color", size.rows, size.cols, ssh.TerminalModes{
-		ssh.ECHO: 0, ssh.TTY_OP_ISPEED: 14400, ssh.TTY_OP_OSPEED: 14400,
-	}); err != nil {
+	if err != nil {
 		s.close()
-		return nil, fmt.Errorf("request pty: %w", err)
+		return nil, err
 	}
 	return s, nil
 }
 
-func startShell(sess *session) (io.Reader, io.WriteCloser, *syncBuffer, error) {
-	stdout, err := sess.StdoutPipe()
+func (s *session) startShell(size termSize) error {
+	shell, err := s.conn.NewSession()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("stdout pipe: %w", err)
+		return fmt.Errorf("new session: %w", err)
 	}
-	stdin, err := sess.StdinPipe()
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("stdin pipe: %w", err)
+	if err := shell.RequestPty("xterm-256color", size.rows, size.cols, ssh.TerminalModes{
+		ssh.ECHO: 0, ssh.TTY_OP_ISPEED: 14400, ssh.TTY_OP_OSPEED: 14400,
+	}); err != nil {
+		return fmt.Errorf("request pty: %w", err)
 	}
-	stderr := &syncBuffer{}
-	sess.Stderr = stderr
-	if err := sess.Shell(); err != nil {
-		return nil, nil, nil, fmt.Errorf("shell: %w", err)
+	s.shell, s.stderr, s.started = shell, &syncBuffer{}, time.Now()
+	shell.Stderr = s.stderr
+	if s.stdout, err = shell.StdoutPipe(); err != nil {
+		return fmt.Errorf("stdout pipe: %w", err)
 	}
-	return stdout, stdin, stderr, nil
+	if s.stdin, err = shell.StdinPipe(); err != nil {
+		return fmt.Errorf("stdin pipe: %w", err)
+	}
+	if err := shell.Shell(); err != nil {
+		return fmt.Errorf("shell: %w", err)
+	}
+	return nil
 }
 
 const (
@@ -151,7 +163,7 @@ const (
 func waitExit(sess *session) {
 	done := make(chan struct{})
 	go func() {
-		_ = sess.Wait()
+		_ = sess.shell.Wait()
 		close(done)
 	}()
 	select {

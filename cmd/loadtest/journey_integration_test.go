@@ -128,19 +128,16 @@ func (s *journeyServer) connect(t *testing.T, p person) *terminal {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	sess, err := conn.NewSession()
-	require.NoError(t, err)
-	require.NoError(t, sess.RequestPty("xterm-256color", termHeight, termWidth, ssh.TerminalModes{}))
-	stdout, stdin, stderr, err := startShell(&session{Session: sess, conn: conn})
-	require.NoError(t, err)
+	sess := &session{conn: conn}
+	require.NoError(t, sess.startShell(playerTermSize))
 
 	term := &terminal{
-		t: t, who: p.name, conn: conn, scr: newScreen(termWidth, termHeight), keys: stdin, stderr: stderr,
+		t: t, who: p.name, conn: conn, scr: newScreen(termWidth, termHeight), keys: sess.stdin, stderr: sess.stderr,
 		ended: make(chan struct{}),
 	}
 	go func() {
-		_, _ = io.Copy(term.scr, stdout)
-		_ = sess.Wait()
+		_, _ = io.Copy(term.scr, sess.stdout)
+		_ = sess.shell.Wait()
 		close(term.ended)
 	}()
 	return term

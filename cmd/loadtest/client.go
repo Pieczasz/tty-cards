@@ -15,13 +15,6 @@ func (r *runner) client(i int, role role, release <-chan struct{}) {
 		return
 	}
 	defer sess.close()
-	sessionStart := time.Now()
-
-	stdout, stdin, stderr, err := startShell(sess)
-	if err != nil {
-		r.results.fail(err)
-		return
-	}
 	r.results.countLive()
 	defer r.results.live.Add(-1)
 
@@ -29,17 +22,17 @@ func (r *runner) client(i int, role role, release <-chan struct{}) {
 	var actors sync.WaitGroup
 	defer actors.Wait()
 	defer close(stop)
-	journey, sink := r.startActor(&actors, role, stdin, stop)
+	journey, sink := r.startActor(&actors, role, sess.stdin, stop)
 
 	drained := make(chan drainResult, 1)
-	go drain(stdout, sessionStart, sink, drained)
+	go drain(sess.stdout, sess.started, sink, drained)
 
-	res, err := holdUntilReleased(sess, stderr, drained, release)
+	res, err := r.holdUntilReleased(sess, drained, release)
 	if err != nil {
 		r.results.fail(err)
 		return
 	}
-	r.results.recordSession(journey, sess.connect, res, time.Since(sessionStart))
+	r.results.recordSession(journey, sess.connect, res, time.Since(sess.started))
 }
 
 func (r *runner) termSizeFor(role role) termSize {
@@ -49,18 +42,20 @@ func (r *runner) termSizeFor(role role) termSize {
 	return r.cfg.menuSize
 }
 
-func holdUntilReleased(
-	sess *session, stderr *syncBuffer, drained <-chan drainResult, release <-chan struct{},
-) (drainResult, error) {
+func (r *runner) holdUntilReleased(sess *session, drained <-chan drainResult, release <-chan struct{}) (drainResult, error) {
 	select {
 	case <-drained:
 		// stdout's EOF can precede the ssh package copying stderr: read too soon, a refusal reads as a silent hang-up.
 		waitExit(sess)
-		return drainResult{}, endedError(stderr.String())
+		return drainResult{}, endedError(sess.stderr.String())
 	case <-release:
 	}
-	_ = sess.Close()
+	answered := sess.hangUpAfter(r.closeTimeout)
+	_ = sess.shell.Close()
 	res := <-drained
+	if !answered() {
+		return res, errServerSilent
+	}
 	if res.err != nil && !errors.Is(res.err, io.EOF) {
 		return res, fmt.Errorf("read: %w", res.err)
 	}

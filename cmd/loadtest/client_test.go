@@ -71,7 +71,7 @@ func TestClient_NamesTheServersRefusal(t *testing.T) {
 	t.Parallel()
 	for range 20 {
 		addr := refusingServer(t, "too many new accounts from your network; please try again later\n")
-		r := &runner{cfg: config{addr: addr, journey: "idle", prefix: "t", menuSize: playerTermSize}, results: &results{}}
+		r := newRunner(config{addr: addr, journey: "idle", prefix: "t", menuSize: playerTermSize})
 
 		r.client(0, role{}, make(chan struct{}))
 
