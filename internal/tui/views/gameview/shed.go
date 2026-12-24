@@ -126,25 +126,28 @@ func (t *ShedTable) RenderTable(center string) tea.View {
 	if screen, ok := t.Overlay(); ok {
 		return tea.NewView(screen)
 	}
-	g := t.Global
 	if t.Base.Phase != game.Playing {
 		return tea.NewView(t.renderOffTable())
 	}
-
-	minimalSeats := IsCompact(g.Width, g.Height)
-	top := RenderOpponentTop(g.Palette(), t.Base, g.Width, minimalSeats)
 	if t.Picker.Open {
-		center = t.Picker.Render(g.Palette())
+		center = t.Picker.Render(t.Global.Palette())
 	}
 
-	pickerNeedsTheRow := t.Picker.Open && !t.fitsBetweenTheSides(styles.Width(center))
-	return tea.NewView(RenderBands(g.Terminal, top, t.renderHero(), t.keyHints(), func(height int) string {
-		left, right := FitOpponentSides(g.Palette(), t.Base, SideRoom(g.Width, styles.Width(center)), height, minimalSeats)
-		if pickerNeedsTheRow {
-			left, right = "", ""
-		}
-		return RenderTableRow(g.Width, height, left, styles.MarginTop(1, center), right)
+	term := t.Global.Terminal
+	top := RenderOpponentTop(term.Palette(), t.Base, term.Width, IsCompact(term.Width, term.Height))
+	return tea.NewView(RenderBands(term, top, t.renderHero(), t.keyHints(), func(height int) string {
+		left, right := t.renderSides(styles.Width(center), height)
+		return RenderTableRow(term.Width, height, left, styles.MarginTop(1, center), right)
 	}))
+}
+
+func (t *ShedTable) renderSides(centerWidth, height int) (left, right string) {
+	pickerNeedsTheRow := t.Picker.Open && !t.fitsBetweenTheSides(centerWidth)
+	if pickerNeedsTheRow {
+		return "", ""
+	}
+	term := t.Global.Terminal
+	return FitOpponentSides(term.Palette(), t.Base, SideRoom(term.Width, centerWidth), height, IsCompact(term.Width, term.Height))
 }
 
 func (t *ShedTable) keyHints() []styles.Hint {
