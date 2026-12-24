@@ -130,7 +130,7 @@ Personal data in those logs today:
   `internal/game/hearts/trick.go`, `knocker` and `winner` in
   `internal/game/ginrummy/settle.go`.
 - **`player_ids`, every account at one table**, on two lines. At INFO when a ranked match
-  has a pair past the 24-hour cap (`internal/repository/match.go`), to look into rating
+  has a pair past the 24-hour cap (`internal/repository/match_rating.go`), to look into rating
   farming. At ERROR, with the reason the game ended, when a finished match could not be
   recorded (`internal/lobby/finalize.go`), so the operator can tell whose result is
   missing and put it right.
