@@ -620,14 +620,15 @@ func TestRenderHandOver_ARulesErrorNamesNoWinner(t *testing.T) {
 	t.Parallel()
 
 	m := tableOf(80, 24, 3)
-	m.handComplete, m.matchComplete = true, true
-	m.Base.Phase = game.Finished
+	finishMatch(t, m)
 	m.Base.EndReason = game.EndReasonRulesError
 
 	out := tuitest.StripANSI(m.View().Content)
 	assert.Contains(t, out, "table error")
 	assert.NotContains(t, out, "wins")
 	assert.NotContains(t, out, "MATCH COMPLETE")
+	assert.Contains(t, out, "player_2")
+	assert.NotContains(t, out, ". player_", "a match without a result ranks nobody")
 }
 
 func TestRenderHandOver_FitsNineSeatsAtTheMinimum(t *testing.T) {
