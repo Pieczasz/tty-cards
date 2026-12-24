@@ -8,6 +8,8 @@ import Base from "../layouts/Base.astro";
 
 const H2 = "text-section font-bold text-balance";
 const BLOCK = "shell mt-[clamp(10ch,11vw,16ch)]";
+const STEP = "mb-cell font-bold text-fg";
+const CODE = "font-mono whitespace-nowrap text-accent";
 
 // Mirrors internal/catalog/catalog.go by hand: a static site cannot read the registry.
 const games = [
@@ -91,8 +93,44 @@ const games = [
     <p
       class="max-w-[54ch] text-lead text-muted text-pretty"
     >
-      Nothing to install or sign up for. All you need is ssh.
+      Nothing to install or sign up for.
     </p>
+  </section>
+
+  <section class={BLOCK} id="start" data-rise>
+    <h2 class={`${H2} mb-gutter`}>Your first game.</h2>
+
+    <p class="mb-gap max-w-[62ch] text-muted text-pretty">
+      It works in the terminal on Mac, Linux and Windows (Windows Terminal or
+      PowerShell).
+    </p>
+
+    <TerminalWindow title="HOW TO JOIN" tone="gold">
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(min(30ch,100%),1fr))] gap-gap text-muted">
+        <div>
+          <h3 class={STEP}>Pick your name</h3>
+          <p class="text-pretty">
+            <code class={CODE}>ssh nickname@tty.cards</code><br />
+            2 to 16 letters, digits or underscores. It is yours from then on.
+          </p>
+        </div>
+        <div>
+          <h3 class={STEP}>Permission denied (publickey)?</h3>
+          <p class="text-pretty">
+            It needs an ssh key and you have none yet. Run <code class={CODE}>ssh-keygen</code>,
+            press enter at every question, and try again.
+          </p>
+        </div>
+        <div>
+          <h3 class={STEP}>Play with friends</h3>
+          <p class="text-pretty">
+            Press <kbd class={CODE}>n</kbd>, create a lobby and send them its
+            8-character code. They press <kbd class={CODE}>f</kbd>, then
+            <kbd class={CODE}>c</kbd>, and type it in.
+          </p>
+        </div>
+      </div>
+    </TerminalWindow>
   </section>
 
   <section class={BLOCK} data-rise>
