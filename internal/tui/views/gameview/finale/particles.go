@@ -39,7 +39,12 @@ func seededRand(seed, stream uint64) *rand.Rand {
 }
 
 func newParticle(rng *rand.Rand, glyphs []string, inks int) particle {
-	return particle{glyph: glyphs[rng.IntN(len(glyphs))], ink: rng.IntN(inks), rarity: rng.Float64()}
+	ink := rng.IntN(inks)
+	return particle{glyph: inItsInk(glyphs, ink), ink: ink, rarity: rng.Float64()}
+}
+
+func inItsInk(glyphs []string, ink int) string {
+	return glyphs[ink%len(glyphs)]
 }
 
 func newSparks(seed uint64, glyphs []string, inks int) []spark {

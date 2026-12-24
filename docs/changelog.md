@@ -480,6 +480,7 @@ unnoticed for so long.
 
 ### Changed: terminal UI
 
+- **Hearts and diamonds are red and spades and clubs are not, in the confetti too.**
 - **The game and max players settings go round**, as visibility and mode do: right from the
   last value is the first, and left from the first is the last. An open table goes round
   from the players seated to the game's maximum.
