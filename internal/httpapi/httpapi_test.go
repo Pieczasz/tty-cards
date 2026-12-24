@@ -448,6 +448,36 @@ func TestTrustedProxy_BlankForwardedHeaderFallsBackToTheSocket(t *testing.T) {
 	}
 }
 
+type panickingLobbies struct{}
+
+func (panickingLobbies) Stats() (int, int) { panic("lobby bug") }
+
+//nolint:paralleltest // swaps the slog default
+func TestNewServer_AHandlerPanicIsAnErrorRecord(t *testing.T) {
+	var logs strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	srv, err := NewServer(Deps{
+		Sessions: fakeSessions(0), Lobbies: panickingLobbies{}, Users: &stubUsers{},
+		Health: func(context.Context) error { return nil }, RequestsPerMinute: 1, AllowOrigin: "*",
+	})
+	require.NoError(t, err)
+	web := httptest.NewUnstartedServer(nil)
+	web.Config = srv
+	web.Start()
+
+	resp, err := web.Client().Get(web.URL + "/v1/stats")
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+	web.Close()
+
+	require.Error(t, err)
+	assert.Contains(t, logs.String(), `"level":"ERROR"`)
+	assert.Contains(t, logs.String(), "lobby bug")
+}
+
 //nolint:paralleltest // swaps the slog default
 func TestHealthz_AProbeThatWentAwayIsNotAnOutage(t *testing.T) {
 	var logs strings.Builder
