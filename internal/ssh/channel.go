@@ -256,11 +256,13 @@ func (g *requestGate) admits(req *gossh.Request) bool {
 }
 
 func (g *requestGate) start() {
-	if g.started.Swap(true) {
+	if g.started.Load() {
 		return
 	}
 	g.shellDeadline.Stop()
+	// Counted before the flag shows: end, on another goroutine, takes the count back as soon as it sees it.
 	g.conn.handlerStarted()
+	g.started.Store(true)
 }
 
 func (g *requestGate) close() {

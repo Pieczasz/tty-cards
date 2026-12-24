@@ -426,6 +426,29 @@ func TestSessionChannel_AnUnconfirmedCloseDoesNotHoldTheConnection(t *testing.T)
 	})
 }
 
+func TestRequestGate_AChannelClosedWhileItStartsStillArmsTheNoSessionTimer(t *testing.T) {
+	t.Parallel()
+	const tries = 50_000
+	unarmed := 0
+	for range tries {
+		cs := &connSessions{timeout: time.Hour, idle: time.NewTimer(time.Hour)}
+		cs.idle.Stop()
+		gate := &requestGate{conn: cs, shellDeadline: time.NewTimer(time.Hour)}
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			gate.end()
+		}()
+		gate.start()
+		<-closed
+		gate.close()
+		if !cs.idle.Stop() {
+			unarmed++
+		}
+	}
+	assert.Zero(t, unarmed, "a connection with no session left is never closed")
+}
+
 func TestNewServer_RefusesSignals(t *testing.T) {
 	t.Parallel()
 	addr, _ := startInProcessServer(t, &db.User{ID: testutil.UID(111), Username: "signaller"})
