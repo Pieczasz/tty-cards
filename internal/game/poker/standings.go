@@ -8,19 +8,18 @@ import (
 )
 
 func rankPlayers(state *game.State, extra *State) []game.Standing {
-	level := stackThenSurvival(extra)
-	playedOut, forfeited := splitLeavers(state.LeftPlayers, extra)
-	ranked := placeByResult(slices.Concat(state.Players, playedOut), level, 1)
-	ranked = append(ranked, placeByResult(forfeited, level, len(ranked)+1)...)
+	playedOut, forfeited := extra.splitLeavers(state.LeftPlayers)
+	ranked := extra.placeFrom(1, slices.Concat(state.Players, playedOut))
+	ranked = append(ranked, extra.placeFrom(len(ranked)+1, forfeited)...)
 	for i, s := range ranked {
 		ranked[i].PlayedOut = slices.Contains(playedOut, s.Player)
 	}
 	return ranked
 }
 
-func splitLeavers(leavers []*game.Player, extra *State) (playedOut, forfeited []*game.Player) {
+func (s *State) splitLeavers(leavers []*game.Player) (playedOut, forfeited []*game.Player) {
 	for _, p := range leavers {
-		if extra.seatOrZero(p.ID).PlayedOut {
+		if s.seatOrZero(p.ID).PlayedOut {
 			playedOut = append(playedOut, p)
 		} else {
 			forfeited = append(forfeited, p)
@@ -29,17 +28,15 @@ func splitLeavers(leavers []*game.Player, extra *State) (playedOut, forfeited []
 	return playedOut, forfeited
 }
 
-func placeByResult(players []*game.Player, level func(a, b *game.Player) int, first int) []game.Standing {
+func (s *State) placeFrom(first int, players []*game.Player) []game.Standing {
 	slices.SortFunc(players, func(a, b *game.Player) int { return cmp.Compare(a.ID, b.ID) })
-	return game.RankFrom(first, players, level)
+	return game.RankFrom(first, players, s.byStackThenSurvival)
 }
 
-func stackThenSurvival(extra *State) func(a, b *game.Player) int {
-	return func(a, b *game.Player) int {
-		sa, sb := extra.Seats[a.ID], extra.Seats[b.ID]
-		return cmp.Or(
-			cmp.Compare(sb.Chips, sa.Chips),
-			cmp.Compare(sb.BustedAtHand, sa.BustedAtHand),
-		)
-	}
+func (s *State) byStackThenSurvival(a, b *game.Player) int {
+	seatA, seatB := s.Seats[a.ID], s.Seats[b.ID]
+	return cmp.Or(
+		cmp.Compare(seatB.Chips, seatA.Chips),
+		cmp.Compare(seatB.BustedAtHand, seatA.BustedAtHand),
+	)
 }

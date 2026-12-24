@@ -6,7 +6,7 @@ import "github.com/Pieczasz/tty-cards/internal/game"
 // on a new street or, from finishHand, the one that deals the next hand.
 func continueHand(state *game.State, extra *State, lastActor int) error {
 	if live := contenders(state, extra); len(live) == 1 {
-		awardUncontested(extra, live[0])
+		extra.awardUncontested(live[0])
 		return finishHand(state, extra)
 	}
 	if bettingRoundComplete(state, extra) {

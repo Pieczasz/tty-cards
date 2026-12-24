@@ -43,7 +43,7 @@ func leaversShownDown(state *game.State, extra *State, viewer string) []SeatView
 	}
 	var seats []SeatView
 	for _, leaver := range state.LeftPlayers {
-		if view := seatView(extra, leaver, viewer); !view.Folded {
+		if view := extra.seatView(leaver, viewer); !view.Folded {
 			seats = append(seats, view)
 		}
 	}
@@ -51,7 +51,7 @@ func leaversShownDown(state *game.State, extra *State, viewer string) []SeatView
 }
 
 func seatedView(state *game.State, extra *State, i int, viewer string) SeatView {
-	s := seatView(extra, state.Players[i], viewer)
+	s := extra.seatView(state.Players[i], viewer)
 	s.IsDealer = s.PlayerID == extra.dealt.dealer
 	s.IsSB = s.PlayerID == extra.dealt.smallBlind
 	s.IsBB = s.PlayerID == extra.dealt.bigBlind
@@ -59,9 +59,9 @@ func seatedView(state *game.State, extra *State, i int, viewer string) SeatView 
 	return s
 }
 
-func seatView(extra *State, p *game.Player, viewer string) SeatView {
-	seat := extra.seatOrZero(p.ID)
-	s := SeatView{
+func (s *State) seatView(p *game.Player, viewer string) SeatView {
+	seat := s.seatOrZero(p.ID)
+	view := SeatView{
 		PlayerID:    p.ID,
 		Name:        p.DisplayName(),
 		Chips:       seat.Chips,
@@ -72,14 +72,14 @@ func seatView(extra *State, p *game.Player, viewer string) SeatView {
 		IsHero:      p.ID == viewer,
 		HandSize:    len(p.Cards),
 	}
-	shownDown := extra.ReachedShowdown && !s.Folded
-	if s.IsHero || shownDown {
-		s.Hole = slices.Clone(p.Cards)
+	shownDown := s.ReachedShowdown && !view.Folded
+	if view.IsHero || shownDown {
+		view.Hole = slices.Clone(p.Cards)
 	}
 	if shownDown {
-		s.Hand = handName(p, extra.Table)
+		view.Hand = handName(p, s.Table)
 	}
-	return s
+	return view
 }
 
 func CoWinners(state *game.State) []string {

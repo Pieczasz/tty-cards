@@ -21,7 +21,7 @@ func TestMatchStandings_SharesAPlaceAndListsLeaversLast(t *testing.T) {
 		extra.Seats["p2"].Chips = 1500
 		extra.Seats["p3"].Chips = 0
 		extra.Seats["p4"].Chips = 1000
-		extra.handStartChips = chipsInPlay(extra)
+		extra.handStartChips = extra.chipsInPlay()
 	})
 	engine.RemovePlayer("p4")
 

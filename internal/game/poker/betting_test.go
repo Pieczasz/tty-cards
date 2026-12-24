@@ -322,7 +322,7 @@ func TestBuildSidePots_DeadMoney(t *testing.T) {
 		t.Parallel()
 		state, extra := sidePotState(t, map[string]uint{"a": 100, "b": 100, "c": 30}, "c")
 
-		pots := buildSidePots(extra, contenders(state, extra))
+		pots := extra.buildSidePots(contenders(state, extra))
 
 		assert.Equal(t, []Pot{{Amount: 230, Eligible: []string{"a", "b"}}}, pots,
 			"c's dead 30 is in the one pot a and b contest")
@@ -332,7 +332,7 @@ func TestBuildSidePots_DeadMoney(t *testing.T) {
 		t.Parallel()
 		state, extra := sidePotState(t, map[string]uint{"short": 100, "a": 300, "b": 300})
 
-		pots := buildSidePots(extra, contenders(state, extra))
+		pots := extra.buildSidePots(contenders(state, extra))
 
 		require.Len(t, pots, 2)
 		assert.Equal(t, Pot{Amount: 300, Eligible: []string{"a", "b", "short"}}, pots[0])
@@ -390,7 +390,7 @@ func TestRefundUncalled(t *testing.T) {
 			_, extra := sidePotState(t, tt.contributed, tt.folded...)
 			poolBefore := extra.Pool
 
-			refundUncalled(extra)
+			extra.refundUncalled()
 
 			var refunded uint
 			for id := range tt.contributed {
