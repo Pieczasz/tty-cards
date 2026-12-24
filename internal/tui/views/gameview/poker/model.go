@@ -33,7 +33,6 @@ type tableState struct {
 	handsTotal    int
 	handWinners   []string
 	winningHand   string
-	coWinners     []string
 	potResults    []logic.PotResult
 	standings     []logic.Placing
 	leftThisHand  []string
@@ -124,7 +123,6 @@ func readTable(state *game.State, heroID string) tableState {
 	}
 	t.raiseMin, t.raiseMax, t.raiseOK = logic.RaiseBounds(state, heroID)
 	if t.matchComplete {
-		t.coWinners = logic.CoWinners(state)
 		t.standings = logic.MatchStandings(state, heroID)
 	}
 	return t

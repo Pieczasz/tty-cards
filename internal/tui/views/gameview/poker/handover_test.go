@@ -155,10 +155,10 @@ func TestHandOver_SitsInTheSameBoxAsTheLobby(t *testing.T) {
 	screens := map[string]func(*model){
 		"hand over":    func(m *model) { m.handComplete = true },
 		"busiest hand": func(m *model) { m.handComplete = true; crowdTheResult(m) },
-		"match over":   finishMatch,
+		"match over":   func(m *model) { finishMatch(t, m) },
 		"busiest match": func(m *model) {
-			finishMatch(m)
 			crowdTheResult(m)
+			finishMatch(t, m, "p1")
 		},
 	}
 	for _, size := range tuitest.GallerySizes {

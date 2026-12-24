@@ -74,20 +74,7 @@ func NameColumn(results []Result) int {
 	return width
 }
 
-func (s *Session) ApplyMatchEnd(h *HandOver, matchOver bool) {
-	h.ApplyMatchEnd(s.Base, matchOver)
-	var winners []string
-	for _, r := range s.Results() {
-		if r.Won {
-			winners = append(winners, r.Name)
-		}
-	}
-	if len(winners) > 1 {
-		h.Title = TieTitle(s.Global.Terminal, winners)
-	}
-}
-
-func TieTitle(term router.Terminal, winners []string) string {
+func tieTitle(term router.Terminal, winners []string) string {
 	title := MatchOverTitle("") + " - "
 	return FirstFitting(HandOverWidth(term),
 		title+views.WordList(winners, "and")+" tie for first",

@@ -167,7 +167,7 @@ func (t *ShedTable) renderOffTable() string {
 		return t.renderResult()
 	}
 	var h HandOver
-	h.ApplyMatchEnd(t.Base, true)
+	t.ApplyMatchEnd(&h, true)
 	return RenderHandOver(t.Global.Terminal, h)
 }
 

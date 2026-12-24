@@ -37,15 +37,28 @@ func interruptedTitle(leavers string) string {
 
 const rulesErrorTitle = "MATCH ENDED - table error"
 
-func (h *HandOver) ApplyMatchEnd(base BaseState, matchOver bool) {
+func (s *Session) ApplyMatchEnd(h *HandOver, matchOver bool) {
 	switch {
-	case base.EndReason == game.EndReasonInterrupted:
-		h.Title, h.Hints = interruptedTitle(base.LeaverNames()), LobbyHints
-	case base.EndReason == game.EndReasonRulesError:
+	case s.Base.EndReason == game.EndReasonInterrupted:
+		h.Title, h.Hints = interruptedTitle(s.Base.LeaverNames()), LobbyHints
+	case s.Base.EndReason == game.EndReasonRulesError:
 		h.Title, h.Hints = rulesErrorTitle, LobbyHints
-	case matchOver || base.Phase == game.Finished:
-		h.Title, h.Hints = MatchOverTitle(base.WinnerName), LobbyHints
+	case matchOver || s.Base.Phase == game.Finished:
+		h.Title, h.Hints = s.wonOrTiedTitle(), LobbyHints
 	}
+}
+
+func (s *Session) wonOrTiedTitle() string {
+	var winners []string
+	for _, r := range s.Results() {
+		if r.Won {
+			winners = append(winners, r.Name)
+		}
+	}
+	if len(winners) > 1 {
+		return tieTitle(s.Global.Terminal, winners)
+	}
+	return MatchOverTitle(s.Base.WinnerName)
 }
 
 type HandOverBody func() string

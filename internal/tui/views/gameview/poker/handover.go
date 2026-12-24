@@ -14,10 +14,7 @@ import (
 
 func (m *model) renderHandOver() string {
 	h := gameview.HandOver{Hints: m.handOverHints()}
-	h.ApplyMatchEnd(m.Base, m.matchComplete)
-	if m.Base.EndReason == game.EndReasonWin && len(m.coWinners) > 1 {
-		h.Title = gameview.TieTitle(m.Global.Terminal, m.coWinners)
-	}
+	m.ApplyMatchEnd(&h, m.matchComplete)
 	h.Header, h.Rows = m.resultTable().render(m.Global.Palette(), gameview.HandOverWidth(m.Global.Terminal))
 	h = m.withHeadline(h)
 	return gameview.RenderHandOver(m.Global.Terminal, h, m.boardsLargestFirst()...)
