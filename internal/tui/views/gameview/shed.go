@@ -134,7 +134,7 @@ func (t *ShedTable) RenderTable(center string) tea.View {
 
 	term := t.Global.Terminal
 	top := RenderOpponentTop(term.Palette(), t.Base, term.Width, IsCompact(term.Width, term.Height))
-	return tea.NewView(RenderBands(term, top, t.renderHero(), t.keyHints(), func(height int) string {
+	return tea.NewView(RenderBands(term, top, t.renderShedHero(), t.keyHints(), func(height int) string {
 		left, right := t.renderSides(styles.Width(center), height)
 		return RenderTableRow(term.Width, height, left, styles.MarginTop(1, center), right)
 	}))
@@ -171,7 +171,7 @@ func (t *ShedTable) renderOffTable() string {
 	return RenderHandOver(t.Global.Terminal, h)
 }
 
-func (t *ShedTable) renderHero() string {
+func (t *ShedTable) renderShedHero() string {
 	rows, _ := t.handLayout()
 	return t.RenderHero(Hand{Pack: t.Pack}, rows)
 }

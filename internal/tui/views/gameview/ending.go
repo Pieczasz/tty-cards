@@ -7,19 +7,17 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-type Results func() map[string]int
-
 type ending struct {
 	flavour finale.Flavour
-	results Results
+	scores  func() map[string]int
 	synced  bool
 	played  bool
 	showing bool
 	show    finale.Model
 }
 
-func (s *Session) OnMatchEnd(results Results) {
-	s.ending.results = results
+func (s *Session) OnMatchEnd(scores func() map[string]int) {
+	s.ending.scores = scores
 }
 
 // A view that opens on a table already over (a reconnect) missed the moment: it never plays the finale.
@@ -40,9 +38,9 @@ func (s *Session) startFinale() tea.Cmd {
 }
 
 func (s *Session) finaleMatch() finale.Match {
-	results := s.cardsLeft()
-	if s.ending.results != nil {
-		results = s.ending.results()
+	scores := s.cardsLeft()
+	if s.ending.scores != nil {
+		scores = s.ending.scores()
 	}
 	standings := s.Bound.Standings()
 	m := finale.Match{
@@ -51,7 +49,7 @@ func (s *Session) finaleMatch() finale.Match {
 	seed := make([]string, 0, len(standings)+1)
 	seed = append(seed, s.slug)
 	for i, st := range standings {
-		m.Players[i] = finale.Player{Name: st.Player.Name, Place: st.Place, Result: results[st.Player.ID], Left: st.Left}
+		m.Players[i] = finale.Player{Name: st.Player.Name, Place: st.Place, Result: scores[st.Player.ID], Left: st.Left}
 		if st.Player.ID == s.HeroID() {
 			m.Viewer = i
 		}
