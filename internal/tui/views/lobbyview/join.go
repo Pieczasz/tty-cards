@@ -365,7 +365,7 @@ func (m *joinModel) noTablesNotice() string {
 	if len(keys) == 0 {
 		return noTablesMatch
 	}
-	return strings.TrimSuffix(noTablesMatch, ".") + " - press " + orList(keys) + " to widen the filters."
+	return strings.TrimSuffix(noTablesMatch, ".") + " - press " + views.WordList(keys, "or") + " to widen the filters."
 }
 
 func (m *joinModel) narrowedFilterKeys() []string {
@@ -380,13 +380,6 @@ func (m *joinModel) narrowedFilterKeys() []string {
 		keys = append(keys, "o")
 	}
 	return keys
-}
-
-func orList(items []string) string {
-	if len(items) < 2 {
-		return strings.Join(items, "")
-	}
-	return strings.Join(items[:len(items)-1], ", ") + " or " + items[len(items)-1]
 }
 
 func (m *joinModel) View() tea.View {

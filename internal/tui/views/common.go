@@ -1,4 +1,4 @@
-// Package views holds what every full-screen view shares: global shortcuts and the framed layout.
+// Package views holds what the full-screen views share: global shortcuts, the framed layout and wording.
 package views
 
 import (
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/lobby"
@@ -135,4 +136,12 @@ func RenderCenteredLayout(term router.Terminal, header, content, footer string) 
 		lg.Center, lg.Center,
 		term.Palette().RenderMainLayout(term.Width, term.Height, header, content, footer),
 	)
+}
+
+func WordList(words []string, conjunction string) string {
+	last := len(words) - 1
+	if last < 1 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:last], ", ") + " " + conjunction + " " + words[last]
 }

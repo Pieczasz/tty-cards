@@ -201,8 +201,7 @@ func (m *model) outcomeBanner(outcome logic.Outcome) string {
 }
 
 func (m *model) knockLine(result *logic.HandResult) string {
-	names := m.Base.SeatNames()
-	knocker, defender := shortName(names[result.Knocker]), shortName(names[result.Defender])
+	knocker, defender := m.knockerAndDefender(result)
 	knocked := fmt.Sprintf("%s knocked on %d", knocker, result.KnockerDeadwoodPoints)
 	if result.Outcome == logic.OutcomeGin {
 		knocked = knocker + " went gin"
@@ -211,8 +210,9 @@ func (m *model) knockLine(result *logic.HandResult) string {
 		fmt.Sprintf("%s · %s left with %d", knocked, defender, result.DefenderDeadwoodPoints))
 }
 
-func shortName(name string) string {
-	return strings.TrimSpace(styles.PadTruncate(name, nameInTextWidth))
+func (m *model) knockerAndDefender(result *logic.HandResult) (knocker, defender string) {
+	names := m.Base.SeatNames()
+	return styles.Truncate(names[result.Knocker], nameInTextWidth), styles.Truncate(names[result.Defender], nameInTextWidth)
 }
 
 type handLabels struct {
@@ -220,8 +220,7 @@ type handLabels struct {
 }
 
 func (m *model) handLabels(result *logic.HandResult) handLabels {
-	names := m.Base.SeatNames()
-	knocker, defender := shortName(names[result.Knocker]), shortName(names[result.Defender])
+	knocker, defender := m.knockerAndDefender(result)
 	labels := handLabels{
 		knockerMelds:     knocker + "'s melds",
 		knockerDeadwood:  knocker + "'s deadwood",
