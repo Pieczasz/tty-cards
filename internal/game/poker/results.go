@@ -21,7 +21,7 @@ func MatchStandings(state *game.State, viewer string) []Placing {
 	ranked := rankPlayers(state, extra)
 	out := make([]Placing, len(ranked))
 	for i, s := range ranked {
-		out[i] = Placing{SeatView: seatView(extra, s.Player, viewer), Place: s.Place, Left: !s.PlayedOut && hasLeft(state, s.Player)}
+		out[i] = Placing{SeatView: extra.seatView(s.Player, viewer), Place: s.Place, Left: !s.PlayedOut && hasLeft(state, s.Player)}
 	}
 	return out
 }
@@ -58,18 +58,18 @@ func PotResults(state *game.State) []PotResult {
 	everyone := slices.Concat(state.Players, state.LeftPlayers)
 	out := make([]PotResult, len(extra.Pots))
 	for i, pot := range extra.Pots {
-		out[i] = potResult(extra, everyone, pot, extra.PotWinners[i])
+		out[i] = extra.potResult(everyone, pot, extra.PotWinners[i])
 	}
 	return out
 }
 
-func potResult(extra *State, everyone []*game.Player, pot Pot, winnerIDs []string) PotResult {
+func (s *State) potResult(everyone []*game.Player, pot Pot, winnerIDs []string) PotResult {
 	result := PotResult{Amount: pot.Amount}
 	for _, id := range winnerIDs {
 		if p := playerByID(everyone, id); p != nil {
 			result.Winners = append(result.Winners, p.DisplayName())
 			if result.Hand == "" && len(pot.Eligible) > 1 {
-				result.Hand = handName(p, extra.Table)
+				result.Hand = handName(p, s.Table)
 			}
 		}
 	}
@@ -93,7 +93,7 @@ func CollectedPots(state *game.State) []uint {
 	for id, seat := range extra.Seats {
 		collected.Seats[id] = &Seat{Contributed: seat.Contributed - seat.Bet}
 	}
-	pots := buildSidePots(collected, contenders(state, extra))
+	pots := collected.buildSidePots(contenders(state, extra))
 	amounts := make([]uint, len(pots))
 	for i, pot := range pots {
 		amounts[i] = pot.Amount

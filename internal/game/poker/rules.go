@@ -158,7 +158,7 @@ func validateBet(state *game.State, extra *State, action game.Action) error {
 	case ActionRaiseTo:
 		return validateRaiseTo(state, extra, p.ID, action.Amount)
 	case ActionAllIn:
-		return validateAllIn(extra, seat)
+		return extra.validateAllIn(seat)
 	}
 	return nil
 }

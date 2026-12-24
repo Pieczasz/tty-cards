@@ -168,7 +168,7 @@ func TestBetting_AllInShortStackSidePotAward(t *testing.T) {
 		},
 		Seats: seatsWithChips(map[string]uint{"short": 100, "mid": 500, "big": 500}),
 	}
-	extra.handStartChips = chipsInPlay(extra)
+	extra.handStartChips = extra.chipsInPlay()
 	state.Extra = extra
 
 	state.CurrentTurn = 0
@@ -205,7 +205,7 @@ func TestBuildSidePots_LayeredWithDeadMoney(t *testing.T) {
 	}
 	state.Extra = extra
 
-	pots := buildSidePots(extra, contenders(state, extra))
+	pots := extra.buildSidePots(contenders(state, extra))
 
 	require.Len(t, pots, 3, "the folded p4's 50 closes no pot of its own")
 	assert.Equal(t, Pot{Amount: 350, Eligible: []string{"p1", "p2", "p3"}}, pots[0])
@@ -263,7 +263,7 @@ func TestBuildSidePots_UncalledOvershoveReturned(t *testing.T) {
 	}
 	state.Extra = extra
 
-	pots := buildSidePots(extra, contenders(state, extra))
+	pots := extra.buildSidePots(contenders(state, extra))
 
 	require.Len(t, pots, 2)
 	assert.Equal(t, Pot{Amount: 200, Eligible: []string{"p1", "p2"}}, pots[0])
@@ -386,7 +386,7 @@ func TestSmoke_PassiveHands(t *testing.T) {
 			withExtra(t, engine, func(extra *State) {
 				assert.Equal(t, HandsPerMatch, extra.HandNumber, "a passive match runs the full distance")
 				assert.Len(t, extra.Table, BoardSize)
-				assert.Equal(t, DefaultStack*uint(n), chipsInPlay(extra))
+				assert.Equal(t, DefaultStack*uint(n), extra.chipsInPlay())
 			})
 		})
 	}
@@ -473,7 +473,7 @@ func seatedIDs(t gametest.TB, e *game.Engine) []string {
 
 func checkSettledHand(rt *rapid.T, ledger handLedger, extra *State, want uint) {
 	require.Zero(rt, extra.Pool, "a completed hand must leave nothing in the pool")
-	require.Equal(rt, want, chipsInPlay(extra), "payouts must return exactly what was collected")
+	require.Equal(rt, want, extra.chipsInPlay(), "payouts must return exactly what was collected")
 	ledger.checkNoUnmatchedLoss(rt, extra)
 }
 
@@ -487,7 +487,7 @@ func TestChipsAreConservedAcrossRandomHands(t *testing.T) {
 		want := uint(n) * DefaultStack
 		ledger := handLedger{}
 
-		require.Equal(rt, want, readExtra(rt, engine, chipsInPlay), "blinds must not create or destroy chips")
+		require.Equal(rt, want, readExtra(rt, engine, (*State).chipsInPlay), "blinds must not create or destroy chips")
 
 		for step := range 400 {
 			if engine.IsFinished() {
@@ -508,7 +508,7 @@ func TestChipsAreConservedAcrossRandomHands(t *testing.T) {
 
 			if handDone {
 				require.NoError(rt, engine.SubmitAction(id, ActionNextHand{}), "dealing the next hand")
-				require.Equal(rt, want, readExtra(rt, engine, chipsInPlay), "the next hand's blinds must not mint chips")
+				require.Equal(rt, want, readExtra(rt, engine, (*State).chipsInPlay), "the next hand's blinds must not mint chips")
 				continue
 			}
 
@@ -517,7 +517,7 @@ func TestChipsAreConservedAcrossRandomHands(t *testing.T) {
 			if seats := seatedIDs(rt, engine); len(seats) > 2 &&
 				rapid.IntRange(0, 24).Draw(rt, fmt.Sprintf("leave%d", step)) == 0 {
 				engine.RemovePlayer(seats[rapid.IntRange(0, len(seats)-1).Draw(rt, fmt.Sprintf("who%d", step))])
-				require.Equal(rt, want, readExtra(rt, engine, chipsInPlay), "a leave must not move chips off the table")
+				require.Equal(rt, want, readExtra(rt, engine, (*State).chipsInPlay), "a leave must not move chips off the table")
 				continue
 			}
 
@@ -538,7 +538,7 @@ func TestChipsAreConservedAcrossRandomHands(t *testing.T) {
 			}
 			require.True(rt, acted, "the seat on turn at step %d has no legal action", step)
 
-			require.Equal(rt, want, readExtra(rt, engine, chipsInPlay),
+			require.Equal(rt, want, readExtra(rt, engine, (*State).chipsInPlay),
 				"chips changed after step %d (%d players)", step, n)
 		}
 
@@ -568,7 +568,7 @@ func TestAllInPreflop_RunsOutBoardAndPays(t *testing.T) {
 		assert.Equal(t, PhaseShowdown, extra.Phase)
 		assert.Len(t, extra.Table, BoardSize, "board runs out to the river when nobody can act")
 		assert.NotEmpty(t, extra.Winners)
-		assert.Equal(t, want, chipsInPlay(extra))
+		assert.Equal(t, want, extra.chipsInPlay())
 		assert.Zero(t, extra.Pool)
 	})
 }
@@ -583,9 +583,9 @@ func TestUnequalAllIns_ShortStackCannotWinSidePot(t *testing.T) {
 		extra.Seats[s.Players[0].ID].Chips = 100
 		extra.Seats[s.Players[1].ID].Chips = 500
 		extra.Seats[s.Players[2].ID].Chips = 900
-		extra.handStartChips = chipsInPlay(extra)
+		extra.handStartChips = extra.chipsInPlay()
 	})
-	before := readExtra(t, engine, chipsInPlay)
+	before := readExtra(t, engine, (*State).chipsInPlay)
 
 	for range 10 {
 		if engine.IsFinished() || readExtra(t, engine, (*State).HandComplete) {
@@ -596,7 +596,7 @@ func TestUnequalAllIns_ShortStackCannotWinSidePot(t *testing.T) {
 
 	withExtra(t, engine, func(extra *State) {
 		require.True(t, extra.HandComplete())
-		assert.Equal(t, before, chipsInPlay(extra), "side-pot split must conserve chips")
+		assert.Equal(t, before, extra.chipsInPlay(), "side-pot split must conserve chips")
 		for _, pot := range extra.Pots {
 			assert.NotEmpty(t, pot.Eligible, "a pot with no eligible player would strand chips")
 		}
@@ -638,7 +638,7 @@ func TestBuildSidePots_DeadMoneyCarriesIntoTheLastPot(t *testing.T) {
 	state, extra := sidePotState(t,
 		map[string]uint{"a": 100, "b": 100, "c": 300, "d": 300}, "c", "d")
 
-	pots := buildSidePots(extra, contenders(state, extra))
+	pots := extra.buildSidePots(contenders(state, extra))
 
 	require.Len(t, pots, 1, "only the level a and b reached can be contested")
 	assert.Equal(t, []string{"a", "b"}, pots[0].Eligible)
@@ -652,7 +652,7 @@ func TestBuildSidePots_DepartedContributorIsNotEligible(t *testing.T) {
 
 	state.Players = slices.DeleteFunc(state.Players, func(p *game.Player) bool { return p.ID == "left" })
 
-	pots := buildSidePots(extra, contenders(state, extra))
+	pots := extra.buildSidePots(contenders(state, extra))
 
 	require.Len(t, pots, 1)
 	assert.Equal(t, []string{"stayed"}, pots[0].Eligible, "a departed player cannot win")
@@ -724,7 +724,7 @@ func TestLeave_AllInPlayerStaysInThePot(t *testing.T) {
 	engine.WithState(func(s *game.State) {
 		extra := gametest.Extra[*State](t, s)
 		extra.Seats[shover].Chips = 100
-		extra.handStartChips = chipsInPlay(extra)
+		extra.handStartChips = extra.chipsInPlay()
 	})
 
 	require.NoError(t, engine.SubmitAction(shover, ActionAllIn{}))
@@ -765,7 +765,7 @@ func TestLeave_HeadsUpAllInDoesNotForfeit(t *testing.T) {
 	engine.WithState(func(s *game.State) {
 		extra := gametest.Extra[*State](t, s)
 		extra.Seats[shover].Chips = 100
-		extra.handStartChips = chipsInPlay(extra)
+		extra.handStartChips = extra.chipsInPlay()
 	})
 	require.NoError(t, engine.SubmitAction(shover, ActionAllIn{}))
 	engine.RemovePlayer(shover)
@@ -831,7 +831,7 @@ func TestAwardUncontested_ReturnsWhatNobodyMatched(t *testing.T) {
 		Pool:  60,
 	}
 
-	awardUncontested(extra, button)
+	extra.awardUncontested(button)
 
 	assert.Equal(t, uint(20), extra.Seats["button"].Chips, "wins only the 10 it was matched for, plus its own")
 	assert.Equal(t, uint(990), extra.Seats["bb"].Chips, "the uncalled 40 comes back")
@@ -846,7 +846,7 @@ func TestAwardUncontested_NoRefundWhenWinnerRiskedMost(t *testing.T) {
 		Pool:  600,
 	}
 
-	awardUncontested(extra, bettor)
+	extra.awardUncontested(bettor)
 
 	assert.Equal(t, uint(600), extra.Seats["bettor"].Chips)
 	assert.Zero(t, extra.Seats["folder"].Chips)
@@ -1004,14 +1004,14 @@ func TestLeave_BetweenHandsReParksTheDealer(t *testing.T) {
 		id := engine.CurrentPlayerID()
 		require.NoError(t, engine.SubmitAction(id, ActionFold{}))
 	}
-	chipsBefore := readExtra(t, engine, chipsInPlay)
+	chipsBefore := readExtra(t, engine, (*State).chipsInPlay)
 
 	engine.RemovePlayer(engine.CurrentPlayerID())
 
 	require.False(t, engine.IsFinished(), "two funded seats still have a match to play")
 	withExtra(t, engine, func(extra *State) {
 		assert.Zero(t, extra.Pool, "the pot was already paid")
-		assert.Equal(t, chipsBefore, chipsInPlay(extra), "a leave between hands moves no chips")
+		assert.Equal(t, chipsBefore, extra.chipsInPlay(), "a leave between hands moves no chips")
 	})
 	require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), ActionNextHand{}),
 		"the re-parked dealer can still deal")
@@ -1034,7 +1034,7 @@ func TestLeave_TheOnlyPlayerWithChipsBehindStillPaysTheAllIns(t *testing.T) {
 		},
 		Pool: 900,
 	}
-	extra.handStartChips = chipsInPlay(extra)
+	extra.handStartChips = extra.chipsInPlay()
 	state.Extra = extra
 	state.Deck.Shuffle()
 	rules := &Rules{}
@@ -1071,7 +1071,7 @@ func TestLeave_TheLastSeatAbleToBetIsNotAskedToCheckAgainstAllIns(t *testing.T) 
 		},
 		Pool: 900,
 	}
-	extra.handStartChips = chipsInPlay(extra)
+	extra.handStartChips = extra.chipsInPlay()
 	state.Extra = extra
 	state.Deck.Shuffle()
 	state.CurrentTurn = 1
@@ -1097,7 +1097,7 @@ func TestAwardUncontested_DeadMoneyGoesToTheWinner(t *testing.T) {
 		Pool:  900,
 	}
 
-	awardUncontested(extra, winner)
+	extra.awardUncontested(winner)
 
 	assert.Equal(t, uint(200), extra.Seats["a"].Chips, "only the unmatched top of A's bet comes back")
 	assert.Zero(t, extra.Seats["c"].Chips, "C's folded 300 is dead money")
@@ -1164,7 +1164,7 @@ func TestDealNextStreets_ClearsAnAllInLeaverBet(t *testing.T) {
 	engine.WithState(func(s *game.State) {
 		extra := gametest.Extra[*State](t, s)
 		extra.Seats[shover].Chips = 100
-		extra.handStartChips = chipsInPlay(extra)
+		extra.handStartChips = extra.chipsInPlay()
 	})
 	require.NoError(t, engine.SubmitAction(shover, ActionAllIn{}))
 	for range 2 {
@@ -1204,7 +1204,7 @@ func TestLeave_LastSeatedPaysAllInLeavers(t *testing.T) {
 	engine.WithState(func(s *game.State) {
 		extra := gametest.Extra[*State](t, s)
 		extra.Seats[shover].Chips = 100
-		extra.handStartChips = chipsInPlay(extra)
+		extra.handStartChips = extra.chipsInPlay()
 	})
 	require.NoError(t, engine.SubmitAction(shover, ActionAllIn{}))
 	engine.RemovePlayer(shover)

@@ -37,29 +37,29 @@ func beginHand(state *game.State, extra *State, dealer int) error {
 }
 
 func openNextHand(state *game.State, extra *State) {
-	resetForHand(extra)
+	extra.resetForHand()
 	for _, leaver := range state.LeftPlayers {
 		extra.Seats[leaver.ID].Folded = true
 	}
 	extra.HandNumber++
-	extra.handStartChips = chipsInPlay(extra)
+	extra.handStartChips = extra.chipsInPlay()
 	state.Deck = deck.New(deck.Standard())
 	state.Deck.Shuffle()
 }
 
-func resetForHand(extra *State) {
-	for _, seat := range extra.Seats {
+func (s *State) resetForHand() {
+	for _, seat := range s.Seats {
 		seat.resetForHand()
 	}
-	extra.Table = extra.Table[:0]
-	extra.Pots = nil
-	extra.PotWinners = nil
-	extra.Winners = nil
-	extra.Pool = 0
-	extra.CurrentBet = 0
-	extra.MinRaise = extra.BigBlind
-	extra.Phase = PhasePreFlop
-	extra.ReachedShowdown = false
+	s.Table = s.Table[:0]
+	s.Pots = nil
+	s.PotWinners = nil
+	s.Winners = nil
+	s.Pool = 0
+	s.CurrentBet = 0
+	s.MinRaise = s.BigBlind
+	s.Phase = PhasePreFlop
+	s.ReachedShowdown = false
 }
 
 func dealHoleCards(state *game.State, extra *State) error {
@@ -118,7 +118,7 @@ func recordBustouts(state *game.State, extra *State) {
 
 func finishHand(state *game.State, extra *State) error {
 	extra.Phase = PhaseShowdown
-	if err := checkChipConservation(extra); err != nil {
+	if err := extra.checkChipConservation(); err != nil {
 		return err
 	}
 	recordBustouts(state, extra)
@@ -130,19 +130,19 @@ func finishHand(state *game.State, extra *State) error {
 	return nil
 }
 
-func checkChipConservation(extra *State) error {
-	if extra.Pool != 0 {
-		return fmt.Errorf("hand %d: %w: %d", extra.HandNumber, errChipsInPot, extra.Pool)
+func (s *State) checkChipConservation() error {
+	if s.Pool != 0 {
+		return fmt.Errorf("hand %d: %w: %d", s.HandNumber, errChipsInPot, s.Pool)
 	}
-	if total := chipsInPlay(extra); total != extra.handStartChips {
-		return fmt.Errorf("hand %d: %w: %d at the deal, %d now", extra.HandNumber, errChipsBroken, extra.handStartChips, total)
+	if total := s.chipsInPlay(); total != s.handStartChips {
+		return fmt.Errorf("hand %d: %w: %d at the deal, %d now", s.HandNumber, errChipsBroken, s.handStartChips, total)
 	}
 	return nil
 }
 
-func chipsInPlay(extra *State) uint {
-	total := extra.Pool
-	for _, seat := range extra.Seats {
+func (s *State) chipsInPlay() uint {
+	total := s.Pool
+	for _, seat := range s.Seats {
 		total += seat.Chips
 	}
 	return total

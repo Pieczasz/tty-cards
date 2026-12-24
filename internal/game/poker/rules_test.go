@@ -30,7 +30,7 @@ func createTestState() *game.State {
 		Table:      make([]deck.Card, 0),
 		Seats:      seatsWithChips(map[string]uint{"p1": 1000, "p2": 1000, "p3": 1000}),
 	}
-	extra.handStartChips = chipsInPlay(extra)
+	extra.handStartChips = extra.chipsInPlay()
 	state.Extra = extra
 	state.CurrentTurn = 0
 	state.Phase = game.Playing
@@ -242,7 +242,7 @@ func TestRules_CheckWinCondition(t *testing.T) {
 		state := createTestState()
 		extra := gametest.Extra[*State](t, state)
 		extra.Pool = 150
-		extra.handStartChips = chipsInPlay(extra)
+		extra.handStartChips = extra.chipsInPlay()
 		extra.Seats["p2"].Folded = true
 		extra.Seats["p3"].Folded = true
 		require.NoError(t, continueHand(state, extra, state.CurrentTurn))

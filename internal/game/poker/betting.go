@@ -7,8 +7,8 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 )
 
-func checkBettingReopened(extra *State, seat *Seat) error {
-	if seat.Acted && extra.CurrentBet-seat.LastBetLevel < extra.MinRaise {
+func (s *State) checkBettingReopened(seat *Seat) error {
+	if seat.Acted && s.CurrentBet-seat.LastBetLevel < s.MinRaise {
 		return errors.New("betting is not reopened, you may only call or fold")
 	}
 	return nil
@@ -16,7 +16,7 @@ func checkBettingReopened(extra *State, seat *Seat) error {
 
 func validateRaiseTo(state *game.State, extra *State, playerID string, amount uint) error {
 	seat := extra.Seats[playerID]
-	if err := checkBettingReopened(extra, seat); err != nil {
+	if err := extra.checkBettingReopened(seat); err != nil {
 		return err
 	}
 	if amount <= extra.CurrentBet {
@@ -42,7 +42,7 @@ func raiseRange(state *game.State, extra *State, playerID string) (lo, hi uint) 
 
 func RaiseBounds(state *game.State, playerID string) (lo, hi uint, ok bool) {
 	extra, seat := seatAbleToAct(state, playerID)
-	if seat == nil || checkBettingReopened(extra, seat) != nil {
+	if seat == nil || extra.checkBettingReopened(seat) != nil {
 		return 0, 0, false
 	}
 	lo, hi = raiseRange(state, extra, playerID)
@@ -54,7 +54,7 @@ func RaiseBounds(state *game.State, playerID string) (lo, hi uint, ok bool) {
 
 func AllInOK(state *game.State, playerID string) bool {
 	extra, seat := seatAbleToAct(state, playerID)
-	return seat != nil && validateAllIn(extra, seat) == nil
+	return seat != nil && extra.validateAllIn(seat) == nil
 }
 
 func seatAbleToAct(state *game.State, playerID string) (*State, *Seat) {
@@ -68,13 +68,13 @@ func seatAbleToAct(state *game.State, playerID string) (*State, *Seat) {
 	return nil, nil
 }
 
-func validateAllIn(extra *State, seat *Seat) error {
+func (s *State) validateAllIn(seat *Seat) error {
 	if !seat.funded() {
 		return errors.New("no chips to go all-in")
 	}
-	shoveIsARaise := seat.Bet+seat.Chips > extra.CurrentBet
+	shoveIsARaise := seat.Bet+seat.Chips > s.CurrentBet
 	if shoveIsARaise {
-		return checkBettingReopened(extra, seat)
+		return s.checkBettingReopened(seat)
 	}
 	return nil
 }
