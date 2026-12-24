@@ -1058,18 +1058,21 @@ func TestFinalize_OrdinaryRankedFinishNamesItsLeavers(t *testing.T) {
 	}
 }
 
-func seated(n uint64) *game.Player {
-	return &game.Player{ID: testutil.UID(n).String(), UserID: testutil.UID(n), Ratings: map[string]uint32{"other": 1700}}
+func signedIn(t *testing.T, m *Manager, n uint64) *game.Player {
+	t.Helper()
+	p := &game.Player{ID: testutil.UID(n).String(), UserID: testutil.UID(n), Ratings: map[string]uint32{"other": 1700}}
+	m.ResumePlayer(t.Context(), p)
+	return p
 }
 
 func TestFinalize_RefreshesTheSeatedPlayersRatings(t *testing.T) {
 	t.Parallel()
-	leader, guest := seated(1), seated(2)
-	written := map[uuid.UUID]db.StoredRating{leader.UserID: {Elo: 1516}, guest.UserID: {Elo: 1484}}
+	written := map[uuid.UUID]db.StoredRating{testutil.UID(1): {Elo: 1516}, testutil.UID(2): {Elo: 1484}}
 	repo := new(MockMatchRepo)
 	repo.On("FinalizeRankedMatch", mock.Anything, gameRef("MockGame"), mock.Anything).
 		Return(written, nil)
 	m := newTestManager(t, repo)
+	leader, guest := signedIn(t, m, 1), signedIn(t, m, 2)
 	l, err := m.CreateLobby(leader, WithMaxPlayers(2), WithCardGame("mockgame"), WithRanked(true))
 	require.NoError(t, err)
 	require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), guest)))
@@ -1101,7 +1104,7 @@ func TestFinalize_RefreshesTheSeatedPlayersRatings(t *testing.T) {
 func TestRefreshRatings_FollowsEachPlayerToTheirCurrentTable(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
-	stayed, moved, gone := seated(1), seated(2), seated(3)
+	stayed, moved, gone := signedIn(t, m, 1), signedIn(t, m, 2), signedIn(t, m, 3)
 	here, err := m.CreateLobby(stayed, WithCardGame("mockgame"))
 	require.NoError(t, err)
 	there, err := m.CreateLobby(moved, WithCardGame("mockgame"))
@@ -1121,7 +1124,7 @@ func TestRefreshRatings_FollowsEachPlayerToTheirCurrentTable(t *testing.T) {
 func TestRefreshRatings_ALateReplyDoesNotBringBackAnOlderRating(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
-	p := seated(1)
+	p := signedIn(t, m, 1)
 	l, err := m.CreateLobby(p, WithCardGame("mockgame"))
 	require.NoError(t, err)
 
@@ -1134,7 +1137,7 @@ func TestRefreshRatings_ALateReplyDoesNotBringBackAnOlderRating(t *testing.T) {
 func TestRefreshRatings_ASeatlessPlayerSitsDownWithTheWrittenRating(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
-	forfeiter, joiner, host := seated(3), seated(4), seated(5)
+	forfeiter, joiner, host := signedIn(t, m, 3), signedIn(t, m, 4), signedIn(t, m, 5)
 	m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{forfeiter.UserID: {Elo: 1486}, joiner.UserID: {Elo: 1456}})
 
 	own, err := m.CreateLobby(forfeiter, WithCardGame("mockgame"))
@@ -1158,7 +1161,7 @@ func TestRefreshRatings_ASeatlessPlayerSitsDownWithTheWrittenRating(t *testing.T
 func TestRefreshRatings_APlayerMidwayThroughSittingDownIsSeatedWithTheWrittenRating(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
-	p := seated(3)
+	p := signedIn(t, m, 3)
 	var wg sync.WaitGroup
 	m.mu.Lock()
 	wg.Go(func() { m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{p.UserID: {Elo: 1486}}) })
@@ -1172,7 +1175,7 @@ func TestRefreshRatings_APlayerMidwayThroughSittingDownIsSeatedWithTheWrittenRat
 func TestDisconnectPlayer_ForgetsTheWrittenRatingsOfASeatlessPlayer(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
-	p := seated(3)
+	p := signedIn(t, m, 3)
 	m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{p.UserID: {Elo: 1486}})
 	require.NotEmpty(t, m.ratings.byPlayer, "the write was not kept for the seatless player")
 
@@ -1181,10 +1184,21 @@ func TestDisconnectPlayer_ForgetsTheWrittenRatingsOfASeatlessPlayer(t *testing.T
 	assert.Empty(t, m.ratings.byPlayer)
 }
 
+func TestRefreshRatings_KeepsNothingForAPlayerWhoIsGone(t *testing.T) {
+	t.Parallel()
+	m := newTestManager(t, nil)
+	p := signedIn(t, m, 3)
+	m.DisconnectPlayer(t.Context(), p)
+
+	m.refreshRatings("mockgame", map[uuid.UUID]db.StoredRating{p.UserID: {Elo: 1486}})
+
+	assert.Empty(t, m.ratings.byPlayer, "the next login reads the rating from the database; this copy is never freed")
+}
+
 func TestRefreshRatings_DoesNotRaceReadersOfTheOldSeat(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
-	p := seated(1)
+	p := signedIn(t, m, 1)
 	l, err := m.CreateLobby(p, WithCardGame("mockgame"))
 	require.NoError(t, err)
 
