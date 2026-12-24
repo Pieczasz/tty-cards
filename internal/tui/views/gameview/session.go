@@ -273,7 +273,7 @@ func (s *Session) HandleLeaveKey(key string) (tea.Cmd, bool) {
 	armed := s.confirmingLeave()
 	s.confirmLeave = false
 	switch {
-	case armed && key == "y":
+	case armed && components.IsYes(key):
 		return s.Leave(), true
 	case armed:
 		return nil, true

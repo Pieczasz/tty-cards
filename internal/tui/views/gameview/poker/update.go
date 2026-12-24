@@ -31,7 +31,7 @@ func (m *model) answerAllInPrompt(key string) bool {
 	}
 	action := m.pendingAllIn
 	m.pendingAllIn = nil
-	if key == "y" {
+	if components.IsYes(key) {
 		m.submit(action)
 	}
 	return true

@@ -243,13 +243,13 @@ func (m *model) removalNotice() string {
 }
 
 func (m *model) handleLeaveConfirm(key string) (tea.Model, tea.Cmd) {
-	switch key {
-	case "y", "Y":
+	switch {
+	case components.IsYes(key):
 		m.global.LobbyManager.LeaveLobby(m.global.Player)
 		m.unsubscribe()
 		cmd := m.goHome()
 		return m, cmd
-	case "n", "N", components.KeyEsc:
+	case key == "n", key == "N", key == components.KeyEsc:
 		m.showLeaveConfirm = false
 	}
 	return m, nil
