@@ -77,7 +77,7 @@ func TestFinalizeFailureAtAnyStepWritesNothing(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
 	installStatementHooks(t, database)
-	matches := repository.NewMatchRepository(database)
+	matches := repository.NewMatchRepository(database, repository.NewUserRepository(database))
 
 	tests := []struct {
 		fragment string
@@ -135,7 +135,7 @@ func TestFinalizeIsNotRepeatedOnceCommitWasSent(t *testing.T) {
 	defer cancel()
 	ctx := withHook(limited, `INSERT INTO "matches"`, func(*gorm.DB) { ran.Add(1) })
 
-	err := repository.NewMatchRepository(database).
+	err := repository.NewMatchRepository(database, repository.NewUserRepository(database)).
 		RecordCasualMatch(ctx, db.GameRef{Slug: "commit", Name: "Commit"}, testutil.FinishOrder(ids...))
 
 	pgErr, ok := errors.AsType[*pgconn.PgError](err)
@@ -156,7 +156,7 @@ func TestFinalizeRetriesATransactionPostgresAborted(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
 	installStatementHooks(t, database)
-	matches := repository.NewMatchRepository(database)
+	matches := repository.NewMatchRepository(database, repository.NewUserRepository(database))
 
 	for i, code := range []string{"40P01", "40001", "57P01"} {
 		t.Run(code, func(t *testing.T) {
@@ -226,7 +226,7 @@ func TestRecordCasualMatchReportsAFailedGameLookup(t *testing.T) {
 	installStatementHooks(t, database)
 	u := createUser(t, database, "casual")
 
-	err := repository.NewMatchRepository(database).
+	err := repository.NewMatchRepository(database, repository.NewUserRepository(database)).
 		RecordCasualMatch(failAt(t.Context(), `FROM "games"`), gameRef("Poker"), testutil.FinishOrder(u.ID))
 	require.ErrorIs(t, err, errInjected)
 	assert.ErrorContains(t, err, "record casual match: find game")

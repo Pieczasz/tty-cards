@@ -19,7 +19,7 @@ func TestRepositoriesReportDatabaseFailures(t *testing.T) {
 	ctx := t.Context()
 
 	users := repository.NewUserRepository(database)
-	matches := repository.NewMatchRepository(database)
+	matches := repository.NewMatchRepository(database, repository.NewUserRepository(database))
 
 	user, key, err := users.RegisterUserWithSSHKey(ctx, "closed_pool", "closed_fp")
 	require.NoError(t, err)

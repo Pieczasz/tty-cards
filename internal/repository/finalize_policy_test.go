@@ -30,7 +30,7 @@ func TestFinalizeRankedMatchSkipsAnErasedSeat(t *testing.T) {
 	users := repository.NewUserRepository(gormDB)
 	require.NoError(t, users.DeleteAccount(ctx, erased))
 
-	written, err := repository.NewMatchRepository(gormDB).
+	written, err := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB)).
 		FinalizeRankedMatch(ctx, gameRef(antiFarmGame), testutil.FinishOrder(ids...))
 	require.NoError(t, err)
 	assert.NotContains(t, written, erased, "a rating was reported for a seat nothing was written for")
@@ -64,7 +64,7 @@ func TestFinalizeQueuedBehindAnErasureLeavesTheAccountUnrated(t *testing.T) {
 	go func() { errs <- repository.NewUserRepository(gormDB).DeleteAccount(ctx, erased) }()
 	awaitBlockedTransactions(t, gormDB, 1)
 	go func() {
-		errs <- finalizeErr(repository.NewMatchRepository(gormDB).
+		errs <- finalizeErr(repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB)).
 			FinalizeRankedMatch(ctx, gameRef(antiFarmGame), testutil.FinishOrder(ids...)))
 	}()
 	awaitBlockedTransactions(t, gormDB, 2)
@@ -107,7 +107,7 @@ func TestRecordCasualMatchDoesNotWaitOnTheGameRow(t *testing.T) {
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
 	u := createUser(t, gormDB, "solo")
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), testutil.FinishOrder(u.ID)))
 
 	holder := gormDB.Begin()
@@ -134,7 +134,7 @@ func TestFinalizeInterruptedMatchChargesOnlyTheLeaver(t *testing.T) {
 		{UserID: first, Place: 1}, {UserID: second, Place: 2}, {UserID: newcomer.ID, Place: 3}, {UserID: leaver, Place: 4, Left: true},
 	}
 
-	written, err := repository.NewMatchRepository(gormDB).FinalizeInterruptedMatch(
+	written, err := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB)).FinalizeInterruptedMatch(
 		ctx, gameRef(antiFarmGame), seats)
 	require.NoError(t, err)
 
@@ -173,7 +173,7 @@ func TestRecordCasualMatchKeepsAnInterruptedMatchUnplaced(t *testing.T) {
 	gormDB := testutil.SetupTestDB(t)
 	_, ids := antiFarmTable(t, gormDB, seat{elo: 1500, played: 10}, seat{elo: 1500, played: 10})
 
-	require.NoError(t, repository.NewMatchRepository(gormDB).
+	require.NoError(t, repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB)).
 		RecordCasualMatch(t.Context(), gameRef(antiFarmGame), db.WithoutPlaces(testutil.FinishOrder(ids...))))
 
 	var match db.Match
@@ -188,7 +188,7 @@ func TestFinalizeInterruptedMatchChargesEveryLeaverAndPaysNone(t *testing.T) {
 	gameID, ids := antiFarmTable(t, gormDB,
 		seat{elo: 1500, played: 10}, seat{elo: 1900, played: 10}, seat{elo: 1100, played: 10})
 
-	require.NoError(t, finalizeErr(repository.NewMatchRepository(gormDB).FinalizeInterruptedMatch(
+	require.NoError(t, finalizeErr(repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB)).FinalizeInterruptedMatch(
 		ctx, gameRef(antiFarmGame), []db.Seat{
 			{UserID: ids[0], Place: 1}, {UserID: ids[1], Place: 2, Left: true}, {UserID: ids[2], Place: 2, Left: true},
 		})))
@@ -202,7 +202,7 @@ func TestFinalizeInterruptedMatchWithNobodyToChargeMovesNoRating(t *testing.T) {
 	gormDB := testutil.SetupTestDB(t)
 	gameID, ids := antiFarmTable(t, gormDB, seat{elo: 1600, played: 10}, seat{elo: 1400, played: 10})
 
-	require.NoError(t, finalizeErr(repository.NewMatchRepository(gormDB).FinalizeInterruptedMatch(
+	require.NoError(t, finalizeErr(repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB)).FinalizeInterruptedMatch(
 		t.Context(), gameRef(antiFarmGame), testutil.FinishOrder(ids...))))
 
 	for id, was := range map[uuid.UUID]uint32{ids[0]: 1600, ids[1]: 1400} {
@@ -221,7 +221,7 @@ func TestFinalizeInterruptedMatchWithNobodyToChargeMovesNoRating(t *testing.T) {
 func TestFinalizeInterruptedMatchWithNobodyToChargeDoesNotDampTheNextMatch(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	gameID, ids := antiFarmTable(t, gormDB, seat{elo: 1500, played: 10}, seat{elo: 1500, played: 10})
 
 	for range 3 {

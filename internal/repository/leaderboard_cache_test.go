@@ -173,7 +173,7 @@ func TestUserRepository_BestPlayersShowsARankedResultAtOnce(t *testing.T) {
 			t.Parallel()
 			database := testutil.SetupTestDB(t)
 			board := repository.NewUserRepository(database)
-			matches := repository.NewMatchRepository(database).WithLeaderboard(board)
+			matches := repository.NewMatchRepository(database, board)
 			ctx := t.Context()
 			users := seedLeaderboard(t, database, "winner", "loser")
 			_, err := board.BestPlayers(ctx, "board", 10)
