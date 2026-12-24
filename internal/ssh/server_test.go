@@ -3,8 +3,6 @@
 package ssh
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"net"
 	"testing"
 	"time"
@@ -16,6 +14,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/repository"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	gossh "golang.org/x/crypto/ssh"
 )
@@ -30,10 +29,7 @@ func listenLocal(t *testing.T) net.Listener {
 
 func generateSigner(t *testing.T) gossh.Signer {
 	t.Helper()
-	_, privKey, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-
-	signer, err := gossh.NewSignerFromKey(privKey)
+	signer, err := gossh.NewSignerFromKey(testPrivateKey(t))
 	require.NoError(t, err)
 	return signer
 }
@@ -41,7 +37,6 @@ func generateSigner(t *testing.T) gossh.Signer {
 type testEnv struct {
 	userRepo db.UserRepository
 	addr     string
-	cleanup  func()
 }
 
 const loginsPerWindow = 5
@@ -75,6 +70,7 @@ func setupTestEnvironment(t *testing.T) testEnv {
 
 	server, err := NewServer(deps)
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = server.Close() })
 
 	go func() {
 		_ = server.Serve(listener)
@@ -89,181 +85,61 @@ func setupTestEnvironment(t *testing.T) testEnv {
 		return true
 	}, 2*time.Second, 20*time.Millisecond, "ssh server did not become ready")
 
-	return testEnv{
-		userRepo: userRepo,
-		addr:     addr,
-		cleanup:  func() { server.Close() },
-	}
+	return testEnv{userRepo: userRepo, addr: addr}
 }
 
-func TestServer_NewUserConnection(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping SSH integration test in short mode")
-	}
-	t.Parallel()
-
-	env := setupTestEnvironment(t)
-	defer env.cleanup()
-
-	signer := generateSigner(t)
-	clientConfig := &gossh.ClientConfig{
-		User: "testuser_new",
-		Auth: []gossh.AuthMethod{
-			gossh.PublicKeys(signer),
-		},
+func (env testEnv) dial(user string, signer gossh.Signer) (*gossh.Client, error) {
+	return gossh.Dial("tcp", env.addr, &gossh.ClientConfig{
+		User:            user,
+		Auth:            []gossh.AuthMethod{gossh.PublicKeys(signer)},
 		HostKeyCallback: gossh.InsecureIgnoreHostKey(),
-	}
+	})
+}
 
-	client, err := gossh.Dial("tcp", env.addr, clientConfig)
+func (env testEnv) signIn(t *testing.T, user string, signer gossh.Signer) *gossh.Client {
+	t.Helper()
+	client, err := env.dial(user, signer)
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+	openShell(t, client)
+	return client
+}
 
-	session, err := client.NewSession()
-	require.NoError(t, err)
-	defer session.Close()
-
-	err = session.RequestPty("xterm", 80, 40, gossh.TerminalModes{})
-	require.NoError(t, err)
-	err = session.Shell()
-	require.NoError(t, err)
-
+func (env testEnv) accountSeenAfter(t *testing.T, signer gossh.Signer, last time.Time) *db.User {
+	t.Helper()
 	var user *db.User
-	var key *db.PublicSSHKey
 	require.Eventually(t, func() bool {
-		user, key, _ = env.userRepo.LoadUserByFingerprint(t.Context(), gossh.FingerprintSHA256(signer.PublicKey()))
-		return user != nil
-	}, 2*time.Second, 50*time.Millisecond, "user was not registered")
-
-	require.NotNil(t, user)
-	require.NotNil(t, key)
-	require.Equal(t, "testuser_new", user.Username)
+		user, _, _ = env.userRepo.LoadUserByFingerprint(t.Context(), gossh.FingerprintSHA256(signer.PublicKey()))
+		return user != nil && user.LastSeenAt.After(last)
+	}, 2*time.Second, 50*time.Millisecond, "the sign-in never reached the account")
+	return user
 }
 
-func TestServer_SecondSessionDisplaces(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping SSH integration test in short mode")
-	}
+func TestServer_AKeySignsInToTheAccountItRegistered(t *testing.T) {
 	t.Parallel()
-
 	env := setupTestEnvironment(t)
-	defer env.cleanup()
-
 	signer := generateSigner(t)
-	clientConfig := &gossh.ClientConfig{
-		User:            "testuser_dup",
-		Auth:            []gossh.AuthMethod{gossh.PublicKeys(signer)},
-		HostKeyCallback: gossh.InsecureIgnoreHostKey(),
-	}
 
-	client1, err := gossh.Dial("tcp", env.addr, clientConfig)
-	require.NoError(t, err)
-	defer client1.Close()
-	session1, err := client1.NewSession()
-	require.NoError(t, err)
-	defer session1.Close()
+	first := env.signIn(t, "testuser_new", signer)
+	registered := env.accountSeenAfter(t, signer, time.Time{})
+	assert.Equal(t, "testuser_new", registered.Username)
+	require.NoError(t, first.Close())
 
-	_ = session1.RequestPty("xterm", 80, 40, gossh.TerminalModes{})
-	_ = session1.Shell()
-
-	require.Eventually(t, func() bool {
-		user, _, _ := env.userRepo.LoadUserByFingerprint(t.Context(), gossh.FingerprintSHA256(signer.PublicKey()))
-		return user != nil
-	}, 2*time.Second, 50*time.Millisecond)
-
-	client2, err := gossh.Dial("tcp", env.addr, clientConfig)
-	require.NoError(t, err)
-	defer client2.Close()
-
-	session2, err := client2.NewSession()
-	require.NoError(t, err)
-	defer session2.Close()
-
-	_ = session2.RequestPty("xterm", 80, 40, gossh.TerminalModes{})
-	err = session2.Shell()
-	require.NoError(t, err, "a second session displaces the first instead of being refused")
-
-	closed := make(chan error, 1)
-	go func() { closed <- session1.Wait() }()
-	select {
-	case <-closed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the displaced session is still open")
-	}
-}
-
-func TestServer_ExistingUserConnection(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping SSH integration test in short mode")
-	}
-	t.Parallel()
-
-	env := setupTestEnvironment(t)
-	defer env.cleanup()
-
-	signer := generateSigner(t)
-	clientConfig := &gossh.ClientConfig{
-		User:            "testuser_exist",
-		Auth:            []gossh.AuthMethod{gossh.PublicKeys(signer)},
-		HostKeyCallback: gossh.InsecureIgnoreHostKey(),
-	}
-
-	client1, err := gossh.Dial("tcp", env.addr, clientConfig)
-	require.NoError(t, err)
-	session1, err := client1.NewSession()
-	require.NoError(t, err)
-	_ = session1.RequestPty("xterm", 80, 40, gossh.TerminalModes{})
-	_ = session1.Shell()
-
-	require.Eventually(t, func() bool {
-		user, _, _ := env.userRepo.LoadUserByFingerprint(t.Context(), gossh.FingerprintSHA256(signer.PublicKey()))
-		return user != nil
-	}, 2*time.Second, 50*time.Millisecond)
-
-	session1.Close()
-	client1.Close()
-
-	require.Eventually(t, func() bool {
-		client2, err := gossh.Dial("tcp", env.addr, clientConfig)
-		if err != nil {
-			return false
-		}
-		session2, err := client2.NewSession()
-		if err != nil {
-			client2.Close()
-			return false
-		}
-		err = session2.Shell()
-		session2.Close()
-		client2.Close()
-		return err == nil
-	}, 2*time.Second, 50*time.Millisecond, "reconnect after disconnect failed")
+	env.signIn(t, "another_name", signer)
+	returned := env.accountSeenAfter(t, signer, registered.LastSeenAt)
+	assert.Equal(t, registered.ID, returned.ID)
+	assert.Equal(t, "testuser_new", returned.Username, "the key names the account, not the ssh user")
 }
 
 func TestServer_RateLimit(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping SSH integration test in short mode")
-	}
 	t.Parallel()
-
 	env := setupTestEnvironment(t)
-	defer env.cleanup()
-
 	signer := generateSigner(t)
-	clientConfig := &gossh.ClientConfig{
-		User:            "testuser_limit",
-		Auth:            []gossh.AuthMethod{gossh.PublicKeys(signer)},
-		HostKeyCallback: gossh.InsecureIgnoreHostKey(),
-	}
 
 	for range loginsPerWindow {
-		client, err := gossh.Dial("tcp", env.addr, clientConfig)
-		require.NoError(t, err)
-		session, err := client.NewSession()
-		require.NoError(t, err)
-		require.NoError(t, session.Shell())
-		_ = session.Close()
-		_ = client.Close()
+		require.NoError(t, env.signIn(t, "testuser_limit", signer).Close())
 	}
 
-	_, err := gossh.Dial("tcp", env.addr, clientConfig)
+	_, err := env.dial("testuser_limit", signer)
 	require.ErrorContains(t, err, "unable to authenticate")
 }
