@@ -31,9 +31,10 @@ func sessionProgram(deps Deps, reg *sessionRegistry, registerBudget registration
 		}
 		st, _ := reg.load(s)
 		st.input = newInputGuard(&pacedReader{r: s}, func() { st.reportInputTrip(s) })
-		pty, _, _ := s.Pty()
+		terminal := clientTerminal{s}
+		pty, _, _ := terminal.Pty()
 		size, tierMoved := st.size.start(&reg.sizes, termSize{pty.Window.Width, pty.Window.Height})
-		program := tea.NewProgram(model, append(bm.MakeOptions(s),
+		program := tea.NewProgram(model, append(bm.MakeOptions(terminal),
 			tea.WithoutSignalHandler(),
 			tea.WithInput(&typing{keys: st.input, term: pty.Term, send: st.send}),
 			tea.WithWindowSize(size.w, size.h),
