@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
@@ -136,6 +137,13 @@ func (m *model) seatClock(s seat) string {
 	return gameview.RenderTurnClock(m.Global.Palette(), m.Base.TurnRemaining, false)
 }
 
+func (m *model) heroClock() time.Duration {
+	if !m.Base.MyTurn {
+		return 0
+	}
+	return m.Base.TurnRemaining
+}
+
 func (m *model) renderSeatName(s seat, width int) string {
 	t := m.Global.Palette()
 	style, badges := seatNameStyle(t, s), seatBadges(s)
@@ -221,7 +229,7 @@ func (m *model) renderHero(compact bool) string {
 	if hero := m.heroSeat(); hero != nil {
 		seatBlock = m.renderSeat(*hero, seatLook{compact: compact, width: m.Global.Width}, gameview.OrientationTop)
 	}
-	status := gameview.RenderStatus(t, m.Base.CurrentPlayerName, m.Base.MyTurn, m.Base.TurnRemaining)
+	status := gameview.RenderStatus(t, m.Base.CurrentPlayerName, m.Base.MyTurn, m.heroClock())
 
 	block := gameview.RenderHeroBand(t, m.ActionErr, seatBlock, status, m.renderActionBar())
 	if !compact {
