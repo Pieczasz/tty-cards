@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -13,6 +14,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/finale"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
@@ -82,23 +84,26 @@ func TestAddChip_IsANoOpWhenNotRaising(t *testing.T) {
 
 func TestConfirm_DealsTheNextHandInsteadOfLeaving(t *testing.T) {
 	t.Parallel()
-	engine, m := startedTable(t)
+	synctest.Test(t, func(t *testing.T) {
+		engine, m := startedTable(t)
 
-	require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), logic.ActionFold{}))
-	m.syncState()
-	require.True(t, m.handComplete)
-	require.False(t, m.matchComplete, "one hand is not the whole match")
-
-	heroDeals := m.canDeal()
-	assert.Nil(t, playKey(m, "enter"), "enter between hands never navigates away")
-	if !heroDeals {
-		assert.True(t, m.handComplete, "the hero cannot deal on another player's button")
-		require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), logic.ActionNextHand{}))
+		require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), logic.ActionFold{}))
 		m.syncState()
-	}
+		require.True(t, m.handComplete)
+		require.False(t, m.matchComplete, "one hand is not the whole match")
 
-	assert.False(t, m.handComplete, "the next hand is under way")
-	assert.Equal(t, 2, m.handNumber)
+		heroDeals := m.canDeal()
+		time.Sleep(finale.CarryOverGuard)
+		assert.Nil(t, playKey(m, "enter"), "enter between hands never navigates away")
+		if !heroDeals {
+			assert.True(t, m.handComplete, "the hero cannot deal on another player's button")
+			require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), logic.ActionNextHand{}))
+			m.syncState()
+		}
+
+		assert.False(t, m.handComplete, "the next hand is under way")
+		assert.Equal(t, 2, m.handNumber)
+	})
 }
 
 func TestSyncState_UncontestedPotKeepsOpponentCardsHidden(t *testing.T) {
@@ -727,4 +732,29 @@ func TestRaisePrompt_AKeyItDoesNotOfferPlaysNoMove(t *testing.T) {
 			engine.WithState(func(s *game.State) { assert.False(t, extra(t, s).HandComplete(), "the key folded") })
 		})
 	}
+}
+
+func TestAllIn_ACapitalYIsAYes(t *testing.T) {
+	t.Parallel()
+	_, m := tableOnTurn(t, 3)
+
+	_, _ = m.Update(tuitest.Key("a"))
+	_ = playKey(m, "Y")
+
+	assert.True(t, m.heroSeat().AllIn)
+}
+
+func TestBeginRaise_PressedAgainKeepsTheAmount(t *testing.T) {
+	t.Parallel()
+	_, m := tableOnTurn(t, 3)
+	for _, key := range []string{"r", "1", "2"} {
+		_, _ = m.Update(tuitest.Key(key))
+	}
+	built := m.raiseAmount
+	require.Greater(t, built, m.raiseMin)
+
+	_, _ = m.Update(tuitest.Key("r"))
+
+	assert.True(t, m.raising)
+	assert.Equal(t, built, m.raiseAmount)
 }

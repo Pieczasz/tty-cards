@@ -17,8 +17,8 @@ type frameMsg struct {
 	id uint64
 }
 
-// A key this soon after the start was meant for the table, not for the finale.
-const carryOverGuard = 400 * time.Millisecond
+// A key this soon after the finale, or a result, comes up was meant for what was there before.
+const CarryOverGuard = 400 * time.Millisecond
 
 var instances atomic.Uint64
 
@@ -115,7 +115,7 @@ func (m Model) press(key string) (Model, tea.Cmd, bool) {
 }
 
 func (m Model) skippable() bool {
-	return m.elapsed() >= carryOverGuard
+	return m.elapsed() >= CarryOverGuard
 }
 
 func leaving(key string) bool {

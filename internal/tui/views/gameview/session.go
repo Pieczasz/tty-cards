@@ -42,7 +42,8 @@ type Session struct {
 
 	clockGen uint64
 
-	ending ending
+	ending    ending
+	carryOver carryOver
 }
 
 func NewSession(global router.GlobalContext, table *game.BoundEngine, slug string, flavour finale.Flavour) Session {
@@ -105,6 +106,9 @@ func (s *Session) Sync(fn func(*game.State)) {
 	s.Base = syncBaseState(s.Bound, fn)
 	s.moveNotShownYet = false
 	s.noteFirstSync()
+	if s.Base.Phase == game.Finished {
+		s.NoteResult(matchResult)
+	}
 	if s.refusedOn != "" && s.Base.CurrentPlayerID != s.refusedOn {
 		s.ActionErr, s.refusedOn = nil, ""
 	}
@@ -120,7 +124,7 @@ func (s *Session) Dispatch(msg tea.Msg, sync func(), handleKey func(key string) 
 	if cmd, handled := s.handleFrame(msg, sync); handled {
 		return cmd
 	}
-	if key, ok := msg.(tea.KeyPressMsg); ok {
+	if key, ok := msg.(tea.KeyPressMsg); ok && !s.carriedOver(key.String()) {
 		return handleKey(key.String())
 	}
 	return nil
@@ -215,12 +219,12 @@ func (s *Session) Submit(action game.Action) error {
 	return s.ActionErr
 }
 
-func (s *Session) MoveNotShownYet() bool {
-	return s.moveNotShownYet
-}
-
 func (s *Session) SubmitOnTurn(action game.Action) (accepted bool) {
 	return s.Base.MyTurn && s.Submit(action) == nil
+}
+
+func (s *Session) MoveNotShownYet() bool {
+	return s.moveNotShownYet
 }
 
 func (s *Session) SelectedCard() (deck.Card, bool) {

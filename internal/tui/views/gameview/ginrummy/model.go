@@ -41,6 +41,9 @@ func (m *model) syncState() {
 	var t tableState
 	m.Sync(func(state *game.State) { t = readTable(state) })
 	m.tableState = t
+	if m.handPhase == logic.PhaseHandOver {
+		m.NoteResult(m.handNumber)
+	}
 }
 
 func readTable(state *game.State) tableState {

@@ -2,6 +2,8 @@ package ginrummy
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
@@ -12,6 +14,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/finale"
 
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 	"github.com/stretchr/testify/assert"
@@ -238,24 +241,27 @@ func TestHandleEnter_TheSeatOnTurnDealsTheNextHand(t *testing.T) {
 
 func TestHandleEnter_ASecondEnterDoesNotDealAgain(t *testing.T) {
 	t.Parallel()
-	engine, m := tableOnTurn(t)
-	engine.WithState(func(state *game.State) {
-		s, ok := state.Extra.(*logic.State)
-		require.True(t, ok)
-		s.Phase = logic.PhaseHandOver
-		s.FirstActor = state.CurrentTurn
+	synctest.Test(t, func(t *testing.T) {
+		engine, m := tableOnTurn(t)
+		engine.WithState(func(state *game.State) {
+			s, ok := state.Extra.(*logic.State)
+			require.True(t, ok)
+			s.Phase = logic.PhaseHandOver
+			s.FirstActor = state.CurrentTurn
+		})
+		m.syncState()
+		require.Equal(t, logic.PhaseHandOver, m.handPhase)
+
+		time.Sleep(finale.CarryOverGuard)
+		_, _ = m.Update(tuitest.Key("enter"))
+		require.NoError(t, m.ActionErr, "the first enter deals")
+		_, _ = m.Update(tuitest.Key("enter"))
+		_, _ = m.Update(m.Listen()())
+
+		require.NoError(t, m.ActionErr, "the second enter arrived before the new hand was on screen")
+		assert.Equal(t, logic.PhaseAwaitingDraw, m.handPhase)
+		assert.Equal(t, 2, m.handNumber)
 	})
-	m.syncState()
-	require.Equal(t, logic.PhaseHandOver, m.handPhase)
-
-	_, _ = m.Update(tuitest.Key("enter"))
-	require.NoError(t, m.ActionErr, "the first enter deals")
-	_, _ = m.Update(tuitest.Key("enter"))
-	_, _ = m.Update(m.Listen()())
-
-	require.NoError(t, m.ActionErr, "the second enter arrived before the new hand was on screen")
-	assert.Equal(t, logic.PhaseAwaitingDraw, m.handPhase)
-	assert.Equal(t, 2, m.handNumber)
 }
 
 func TestView_AForfeitKeepsTheLeaverOnTheScoreboard(t *testing.T) {

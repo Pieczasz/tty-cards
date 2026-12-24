@@ -288,6 +288,7 @@ func (term *terminal) leaveFinishedTable() {
 		case viewFinale:
 			term.press(keySkip)
 		case viewFinaleOver, viewGameOver:
+			time.Sleep(unreadScreenPause)
 			term.press(keyEnter)
 		case viewLobby:
 			term.press(keyEsc)
