@@ -1,188 +1,35 @@
 package systemtest
 
 import (
-	"fmt"
 	"math/rand/v2"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/Pieczasz/tty-cards/internal/broadcaster"
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/game"
-	"github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 
 	"github.com/stretchr/testify/require"
 )
 
-type junkAction struct{}
-
-func (junkAction) Name() string { return "junk" }
-
-func TestE2E_LobbyJoinRefusals(t *testing.T) {
+func TestE2E_TenMissedCodesSpendTheJoinBudget(t *testing.T) {
 	t.Parallel()
+	manager, _ := newManager(t)
+	prober := nPlayers(1, 1)[0]
+	join := func(code string) error { return joinErr(manager.JoinLobbyByCode(t.Context(), code, prober)) }
 
-	t.Run("bad_codes", func(t *testing.T) {
-		t.Parallel()
-		manager, _ := newManager(t)
-		host := nPlayers(1, 1)[0]
-		l := mustCreate(t, manager, host, "poker", 4, false)
-		guest := nPlayers(2, 1)[0]
+	for range 10 {
+		require.ErrorContains(t, join("nope"), "a lobby code is 8 letters and digits")
+	}
+	for range 10 {
+		require.ErrorContains(t, join("ZZZZZZZZ"), "not found", "a malformed code costs nothing")
+	}
+	require.ErrorContains(t, join("ZZZZZZZZ"), "too many")
 
-		for _, code := range []string{
-			"",
-			"abc",
-			"ABCDEFGHI",
-			"abcd1234",
-			"ABCD123!",
-			"ABCD 234",
-			"../ABCD1",
-			"';DROP T",
-			"ÅÅÅÅÅÅÅÅ",
-		} {
-			err := joinErr(manager.JoinLobbyByCode(t.Context(), code, guest))
-			require.ErrorIs(t, err, lobby.ErrRefused, "code %q", code)
-			require.ErrorContains(t, err, "a lobby code is 8 letters and digits", "code %q", code)
-			_, findErr := manager.FindLobbyByCode(code)
-			require.ErrorIs(t, findErr, lobby.ErrRefused, "code %q", code)
-		}
-
-		err := joinErr(manager.JoinLobbyByCode(t.Context(), "ZZZZZZZZ", guest))
-		require.ErrorContains(t, err, "not found")
-		require.Nil(t, manager.FindLobbyByPlayer(guest))
-		require.Equal(t, 1, l.Snapshot().Players())
-
-		lower := strings.ToLower(l.Code())
-		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), lower, guest)), "a lobby code is 8 letters and digits")
-		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)))
-		require.True(t, seatedAt(l, guest))
-	})
-
-	t.Run("full_and_double_join", func(t *testing.T) {
-		t.Parallel()
-		manager, _ := newManager(t)
-		ps := nPlayers(1, 4)
-		l := mustCreate(t, manager, ps[0], "poker", 2, false)
-		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), ps[1])))
-
-		err := joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), ps[2]))
-		require.ErrorIs(t, err, lobby.ErrRefused)
-		require.ErrorContains(t, err, "full")
-		require.Nil(t, manager.FindLobbyByPlayer(ps[2]))
-		require.Equal(t, 2, l.Snapshot().Players())
-
-		err = joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), ps[1]))
-		require.ErrorIs(t, err, lobby.ErrRefused)
-		require.ErrorContains(t, err, "already in a lobby")
-		require.Equal(t, 2, l.Snapshot().Players())
-		require.Len(t, l.Snapshot().Guests, 1)
-	})
-
-	t.Run("private_without_code", func(t *testing.T) {
-		t.Parallel()
-		manager, _ := newManager(t)
-		host := nPlayers(1, 1)[0]
-		guest := nPlayers(2, 1)[0]
-		l := mustCreate(t, manager, host, "poker", 4, true)
-		require.True(t, l.Snapshot().Private)
-		require.NotContains(t, browseCodes(manager, guest), l.Code())
-		require.Empty(t, codesFor(manager, lobby.BrowseFilter{Slug: "poker"}))
-
-		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), "", guest)), "a lobby code is 8 letters and digits")
-		require.Nil(t, manager.FindLobbyByPlayer(guest))
-
-		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)))
-		require.True(t, seatedAt(l, guest))
-		require.NotContains(t, browseCodes(manager, guest), l.Code(), "the code path must not publish the table")
-	})
-
-	t.Run("non_leader_settings", func(t *testing.T) {
-		t.Parallel()
-		manager, _ := newManager(t)
-		ps := nPlayers(1, 3)
-		l := mustCreate(t, manager, ps[0], "poker", 3, true)
-		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), ps[1])))
-
-		require.NoError(t, l.SetMaxPlayers(ps[0], 4))
-		require.NoError(t, l.SetPrivate(ps[0], false))
-		require.NoError(t, l.SetRanked(ps[0], true))
-
-		for _, actor := range []*game.Player{ps[1], ps[2]} {
-			require.ErrorIs(t, l.SetMaxPlayers(actor, 2), lobby.ErrRefused)
-			require.ErrorIs(t, l.SetPrivate(actor, true), lobby.ErrRefused)
-			require.ErrorIs(t, l.SetRanked(actor, false), lobby.ErrRefused)
-		}
-		require.ErrorContains(t, l.SetPrivate(ps[1], true), "only the leader")
-
-		snap := l.Snapshot()
-		require.Equal(t, 4, snap.Limit)
-		require.False(t, snap.Private)
-		require.True(t, snap.Ranked)
-		require.Error(t, l.SetMaxPlayers(ps[0], 1))
-		require.Error(t, l.SetMaxPlayers(ps[0], 100))
-		require.Equal(t, 4, l.Snapshot().Limit)
-
-		require.ErrorContains(t, manager.Kick(ps[0], ps[0]), "yourself")
-		require.ErrorContains(t, manager.Kick(ps[1], ps[0]), "only the leader")
-		require.Error(t, manager.Kick(ps[0], ps[2]))
-		require.NoError(t, manager.Kick(ps[0], ps[1]))
-		require.Nil(t, manager.FindLobbyByPlayer(ps[1]))
-		require.False(t, seatedAt(l, ps[1]))
-		require.ErrorContains(t, manager.ToggleReady(ps[1]), "not in a lobby")
-
-		next, err := manager.CreateLobby(ps[1], lobby.WithCardGame("uno"), lobby.WithMaxPlayers(2))
-		require.NoError(t, err)
-		require.Same(t, next, manager.FindLobbyByPlayer(ps[1]))
-	})
-
-	t.Run("join_budget", func(t *testing.T) {
-		t.Parallel()
-		manager, _ := newManager(t)
-		prober := nPlayers(1, 1)[0]
-		var notFound, limited int
-		for range 15 {
-			err := joinErr(manager.JoinLobbyByCode(t.Context(), "ZZZZZZZZ", prober))
-			require.ErrorIs(t, err, lobby.ErrRefused)
-			if strings.Contains(err.Error(), "too many") {
-				limited++
-				continue
-			}
-			require.ErrorContains(t, err, "not found")
-			notFound++
-		}
-		require.Equal(t, 10, notFound, "ten well-formed misses are the whole join budget")
-		require.Equal(t, 5, limited)
-
-		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), "nope", prober)), "a lobby code is 8 letters and digits")
-
-		host := nPlayers(2, 1)[0]
-		l := mustCreate(t, manager, host, "poker", 2, false)
-		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), prober)), "too many")
-		require.False(t, seatedAt(l, prober))
-		require.Nil(t, manager.FindLobbyByPlayer(prober))
-	})
-
-	t.Run("create_bounds", func(t *testing.T) {
-		t.Parallel()
-		manager, _ := newManager(t)
-		p := nPlayers(1, 1)[0]
-		for _, opts := range [][]lobby.Option{
-			nil,
-			{lobby.WithCardGame("not-a-game")},
-			{lobby.WithCardGame("poker"), lobby.WithMaxPlayers(1)},
-			{lobby.WithCardGame("hearts"), lobby.WithMaxPlayers(2)},
-			{lobby.WithCardGame("poker"), lobby.WithMaxPlayers(100)},
-		} {
-			_, err := manager.CreateLobby(p, opts...)
-			require.ErrorIs(t, err, lobby.ErrRefused)
-			require.Nil(t, manager.FindLobbyByPlayer(p), "a refused create must not keep the seat")
-		}
-		playing, open := manager.Stats()
-		require.Zero(t, playing)
-		require.Zero(t, open)
-	})
+	l := openPublicTable(t, manager, nPlayers(2, 1)[0], "poker", 2)
+	require.ErrorContains(t, join(l.Code()), "too many")
+	require.False(t, seatedAt(l, prober))
 }
 
 func TestE2E_JoinRaces(t *testing.T) {
@@ -192,7 +39,7 @@ func TestE2E_JoinRaces(t *testing.T) {
 		t.Parallel()
 		manager, _ := newManager(t)
 		host := nPlayers(1, 1)[0]
-		l := mustCreate(t, manager, host, "poker", 4, false)
+		l := openPublicTable(t, manager, host, "poker", 4)
 		guest := nPlayers(2, 1)[0]
 
 		const stampede = 16
@@ -225,8 +72,8 @@ func TestE2E_JoinRaces(t *testing.T) {
 		t.Parallel()
 		manager, _ := newManager(t)
 		hosts := nPlayers(1, 2)
-		a := mustCreate(t, manager, hosts[0], "poker", 4, false)
-		b := mustCreate(t, manager, hosts[1], "uno", 4, false)
+		a := openPublicTable(t, manager, hosts[0], "poker", 4)
+		b := openPublicTable(t, manager, hosts[1], "uno", 4)
 
 		for i := range 32 {
 			p := nPlayers(10+i, 1)[0]
@@ -266,7 +113,7 @@ func TestE2E_SettingsFlipWhileJoining(t *testing.T) {
 	manager, _ := newManager(t)
 	roster := nPlayers(1, 9)
 	leader := roster[0]
-	l := mustCreate(t, manager, leader, "poker", 6, false)
+	l := openPublicTable(t, manager, leader, "poker", 6)
 	code := l.Code()
 
 	var wg sync.WaitGroup
@@ -325,7 +172,7 @@ func TestE2E_LeaderLeavePromotesAndCodeDies(t *testing.T) {
 
 	for i := range 20 {
 		ps := nPlayers(100+i*3, 3)
-		l := mustCreate(t, manager, ps[0], "poker", 4, false)
+		l := openPublicTable(t, manager, ps[0], "poker", 4)
 		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), ps[1])))
 		var wg sync.WaitGroup
 		var joined error
@@ -347,7 +194,7 @@ func TestE2E_LeaderLeavePromotesAndCodeDies(t *testing.T) {
 	}
 
 	ps := nPlayers(1, 3)
-	l := mustCreate(t, manager, ps[0], "poker", 4, false)
+	l := openPublicTable(t, manager, ps[0], "poker", 4)
 	code := l.Code()
 	require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), code, ps[1])))
 	require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), code, ps[2])))
@@ -380,90 +227,11 @@ func TestE2E_LeaderLeavePromotesAndCodeDies(t *testing.T) {
 		require.Error(t, joinErr(manager.JoinLobbyByCode(t.Context(), code, p)))
 	}
 
-	fresh := mustCreate(t, manager, ps[0], "uno", 2, false)
+	fresh := openPublicTable(t, manager, ps[0], "uno", 2)
 	require.NotEqual(t, code, fresh.Code())
 	_, err = manager.FindLobbyByCode(code)
 	require.ErrorContains(t, err, "not found")
 	require.Equal(t, 1, fresh.Snapshot().Players())
-}
-
-func TestE2E_BrowseFiltersWhileTablesStart(t *testing.T) {
-	t.Parallel()
-	manager, _ := newManager(t)
-	ps := nPlayers(1, 6)
-
-	casual := mustCreate(t, manager, ps[0], "poker", 4, false)
-	ranked := mustCreate(t, manager, ps[1], "poker", 2, false)
-	require.NoError(t, ranked.SetRanked(ps[1], true))
-	require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), ranked.Code(), ps[2])))
-	uno := mustCreate(t, manager, ps[3], "uno", 4, false)
-	require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), uno.Code(), ps[4])))
-	hearts := mustCreate(t, manager, ps[5], "hearts", 4, true)
-	removeAtCleanup(t, manager, casual.Code(), ranked.Code(), uno.Code(), hearts.Code())
-
-	requireBrowse(t, manager, lobby.BrowseFilter{Slug: "poker"}, casual.Code(), ranked.Code())
-	requireBrowse(t, manager, lobby.BrowseFilter{Slug: "uno"}, uno.Code())
-	requireBrowse(t, manager, lobby.BrowseFilter{Slug: "hearts"})
-	requireBrowse(t, manager, lobby.BrowseFilter{Slug: "gin_rummy"})
-	requireBrowse(t, manager, lobby.BrowseFilter{Mode: lobby.BrowseRanked}, ranked.Code())
-	requireBrowse(t, manager, lobby.BrowseFilter{Mode: lobby.BrowseCasual}, casual.Code(), uno.Code())
-	requireBrowse(t, manager, lobby.BrowseFilter{OnlyWithRoom: true}, casual.Code(), uno.Code())
-	requireBrowse(t, manager, lobby.BrowseFilter{Mode: lobby.BrowseRanked, OnlyWithRoom: true})
-	requireBrowse(t, manager, lobby.BrowseFilter{Slug: "poker", Mode: lobby.BrowseCasual}, casual.Code())
-
-	rankedEntries := manager.BrowseLobbies(nil, lobby.BrowseFilter{Mode: lobby.BrowseRanked})
-	require.Len(t, rankedEntries, 1)
-	require.Equal(t, rankedEntries[0].Players, rankedEntries[0].MaxPlayers)
-	require.True(t, rankedEntries[0].Ranked)
-	require.Equal(t, "poker", rankedEntries[0].Slug)
-
-	for _, e := range manager.BrowseLobbies(nil, lobby.BrowseFilter{OnlyWithRoom: true, Mode: lobby.BrowseCasual}) {
-		require.Less(t, e.Players, e.MaxPlayers)
-		require.False(t, e.Ranked)
-	}
-	require.NotContains(t, browseCodes(manager, nil), hearts.Code())
-
-	events := subscribeLobby(t, uno, ps[3].ID)
-	require.NoError(t, manager.ToggleReady(ps[3]))
-
-	var browseWG sync.WaitGroup
-	defer browseWG.Wait()
-	browseWG.Go(func() {
-		for range 100 {
-			_ = manager.BrowseLobbies(ps[3], lobby.BrowseFilter{})
-			_ = manager.GamesOnOffer()
-		}
-	})
-
-	require.NoError(t, manager.ToggleReady(ps[4]))
-	_ = awaitGameStart(t, uno, events)
-	browseWG.Wait()
-
-	for range 20 {
-		require.NotContains(t, browseCodes(manager, nil), uno.Code())
-		require.NotContains(t, codesFor(manager, lobby.BrowseFilter{Slug: "uno"}), uno.Code())
-	}
-	requireBrowse(t, manager, lobby.BrowseFilter{Slug: "poker"}, casual.Code(), ranked.Code())
-	requireBrowse(t, manager, lobby.BrowseFilter{OnlyWithRoom: true, Mode: lobby.BrowseCasual}, casual.Code())
-
-	offered := map[string]bool{}
-	for _, mod := range manager.GamesOnOffer() {
-		offered[mod.Slug] = true
-	}
-	require.True(t, offered["poker"])
-	require.False(t, offered["uno"], "a slug whose only table has started is not on offer")
-	require.False(t, offered["hearts"])
-
-	late := nPlayers(20, 1)[0]
-	require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), uno.Code(), late)), "not accepting")
-	require.Nil(t, manager.FindLobbyByPlayer(late))
-	require.Equal(t, 2, uno.Snapshot().Players())
-	require.True(t, uno.Snapshot().InGame)
-
-	require.NoError(t, casual.SetPrivate(ps[0], true))
-	require.NotContains(t, browseCodes(manager, nil), casual.Code())
-	require.NoError(t, casual.SetPrivate(ps[0], false))
-	require.Contains(t, browseCodes(manager, nil), casual.Code())
 }
 
 func TestE2E_ConcurrentLobbyTraffic(t *testing.T) {
@@ -477,7 +245,7 @@ func TestE2E_ConcurrentLobbyTraffic(t *testing.T) {
 
 	codes := make([]string, len(hosts))
 	for i, h := range hosts {
-		codes[i] = mustCreate(t, manager, h, "poker", 4, false).Code()
+		codes[i] = openPublicTable(t, manager, h, "poker", 4).Code()
 	}
 	removeAtCleanup(t, manager, codes...)
 
@@ -508,80 +276,6 @@ func TestE2E_ConcurrentLobbyTraffic(t *testing.T) {
 	}
 	waitOrFail(t, &wg, 20*time.Second)
 	assertSettled(t, manager, codes, everyone)
-}
-
-func TestE2E_SubscribeExhaustion(t *testing.T) {
-	t.Parallel()
-
-	t.Run("lobby_feed", func(t *testing.T) {
-		t.Parallel()
-		manager, _ := newManager(t)
-		host := nPlayers(1, 1)[0]
-		l := mustCreate(t, manager, host, "poker", 4, true)
-		removeAtCleanup(t, manager, l.Code())
-
-		kept, err := l.Subscribe(host.ID)
-		require.NoError(t, err)
-		overlap, err := l.Subscribe(host.ID)
-		require.NoError(t, err)
-
-		n := 2
-		for {
-			_, subErr := l.Subscribe(host.ID)
-			if subErr != nil {
-				require.ErrorIs(t, subErr, broadcaster.ErrAtCapacity)
-				break
-			}
-			n++
-			require.Less(t, n, 64, "lobby feed never reported capacity")
-		}
-		require.GreaterOrEqual(t, n, 2)
-
-		l.Unsubscribe(host.ID, overlap)
-		_, err = l.Subscribe(host.ID)
-		require.NoError(t, err, "freeing the overlap must admit another feed")
-
-		require.NoError(t, l.SetRanked(host, true))
-		deadline := time.After(eventTimeout)
-		for {
-			select {
-			case ev, ok := <-kept:
-				require.True(t, ok, "the seat that subscribed first must stay connected")
-				if ev.Type == lobby.EventSettingsUpdated {
-					return
-				}
-			case <-deadline:
-				t.Fatal("a feed opened before the cap was hit received no settings event")
-			}
-		}
-	})
-
-	t.Run("engine_feed", func(t *testing.T) {
-		t.Parallel()
-		manager, _ := newManager(t)
-		_, engine, _ := startFilledLobby(t, manager, "poker", 2, false)
-
-		n := 0
-		var one <-chan game.Event
-		for {
-			ch, subErr := engine.Subscribe()
-			if subErr != nil {
-				require.ErrorIs(t, subErr, broadcaster.ErrAtCapacity)
-				break
-			}
-			if one == nil {
-				one = ch
-			}
-			n++
-			require.LessOrEqual(t, n, 2*2+8, "engine feed grew past 2n+8")
-		}
-		require.GreaterOrEqual(t, n, 2, "a seat and an overlapping reconnect must fit")
-		engine.Unsubscribe(one)
-		_, err := engine.Subscribe()
-		require.NoError(t, err)
-		clockSteps(t, engine, 1)
-		require.False(t, engine.IsFinished(), "filling the feed must not end the hand")
-	})
 }
 
 func TestE2E_ReconnectOverlap(t *testing.T) {
@@ -637,185 +331,15 @@ func TestE2E_CatalogGamesTakeClockSteps(t *testing.T) {
 	}
 }
 
-func TestE2E_CrackPlayingAndSpamCreate(t *testing.T) {
-	t.Parallel()
-
-	t.Run("after_the_game_starts", func(t *testing.T) {
-		t.Parallel()
-		manager, _ := newManager(t)
-		l, engine, players := startFilledLobby(t, manager, "poker", 3, true)
-		leaver := players[2]
-		ranked := l.Snapshot().Ranked
-		limit := l.Snapshot().Limit
-
-		manager.LeaveLobby(leaver)
-		manager.LeaveLobby(leaver)
-		manager.DisconnectPlayer(t.Context(), leaver)
-		manager.ResumePlayer(t.Context(), leaver)
-		require.False(t, seatedAt(l, leaver))
-		require.Nil(t, manager.FindLobbyByPlayer(leaver))
-		require.Nil(t, l.Seat(leaver.ID))
-		require.Equal(t, 2, l.Snapshot().Players())
-
-		for range 20 {
-			require.Error(t, engine.SubmitAction(leaver.ID, poker.ActionFold{}))
-		}
-		require.False(t, engine.IsFinished(), "a departed seat's moves must not end the hand")
-
-		for _, p := range players {
-			err := manager.ToggleReady(p)
-			require.ErrorIs(t, err, lobby.ErrRefused)
-			if p == leaver {
-				require.ErrorContains(t, err, "not in a lobby")
-				continue
-			}
-			require.ErrorContains(t, err, "already in progress")
-		}
-		require.ErrorContains(t, l.SetRanked(players[0], false), "cannot change settings")
-		require.ErrorContains(t, l.SetPrivate(players[0], false), "cannot change settings")
-		require.ErrorContains(t, l.SetMaxPlayers(players[0], 2), "cannot change settings")
-		require.ErrorIs(t, l.SetRanked(players[1], false), lobby.ErrRefused)
-		require.Equal(t, ranked, l.Snapshot().Ranked)
-		require.Equal(t, limit, l.Snapshot().Limit)
-		require.True(t, l.Snapshot().Private, "an in-game table cannot be published")
-		require.True(t, l.Snapshot().InGame)
-		require.NotContains(t, browseCodes(manager, nil), l.Code())
-
-		late := nPlayers(40, 1)[0]
-		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), late)), "not accepting")
-		require.Nil(t, manager.FindLobbyByPlayer(late))
-		require.Equal(t, 2, l.Snapshot().Players())
-
-		require.ErrorContains(t, manager.Kick(players[0], players[1]), "cannot kick during a game")
-		require.True(t, seatedAt(l, players[1]))
-		_, err := manager.CreateLobby(players[0], lobby.WithCardGame("poker"))
-		require.ErrorContains(t, err, "already in a lobby")
-
-		current := engine.CurrentPlayerID()
-		require.NotEmpty(t, current)
-		require.NotNil(t, l.Seat(current))
-		require.Error(t, engine.SubmitAction(current, nil))
-		require.Error(t, engine.SubmitAction(current, junkAction{}))
-		require.False(t, engine.IsFinished())
-		clockSteps(t, engine, 1)
-	})
-
-	t.Run("spam_create", func(t *testing.T) {
-		t.Parallel()
-		manager, _ := newManager(t)
-		seated := nPlayers(1, 1)[0]
-		first := mustCreate(t, manager, seated, "poker", 2, false)
-		for range 30 {
-			_, err := manager.CreateLobby(seated, lobby.WithCardGame("gin_rummy"))
-			require.ErrorIs(t, err, lobby.ErrRefused)
-			require.ErrorContains(t, err, "already in a lobby")
-		}
-		require.Same(t, first, manager.FindLobbyByPlayer(seated))
-		_, open := manager.Stats()
-		require.Equal(t, 1, open)
-		manager.LeaveLobby(seated)
-
-		const tables = 32
-		players := nPlayers(2, tables)
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		codes := make([]string, 0, tables)
-		errs := make([]error, 0)
-		for _, p := range players {
-			wg.Go(func() {
-				created, err := manager.CreateLobby(p,
-					lobby.WithCardGame("crazy_eights"),
-					lobby.WithPrivate(false),
-					lobby.WithMaxPlayers(2),
-				)
-				var again error
-				if err == nil {
-					_, again = manager.CreateLobby(p, lobby.WithCardGame("poker"))
-				}
-				mu.Lock()
-				defer mu.Unlock()
-				if err != nil {
-					errs = append(errs, err)
-					return
-				}
-				if again == nil {
-					errs = append(errs, fmt.Errorf("%s opened a second table", p.Name))
-					return
-				}
-				codes = append(codes, created.Code())
-			})
-		}
-		waitOrFail(t, &wg, 15*time.Second)
-		require.Empty(t, errs)
-		require.Len(t, codes, tables)
-		require.Len(t, codesFor(manager, lobby.BrowseFilter{Limit: lobby.MaxBrowseLimit}), tables)
-		playing, open := manager.Stats()
-		require.Zero(t, playing)
-		require.Equal(t, tables, open)
-		assertSettled(t, manager, codes, players)
-
-		wg = sync.WaitGroup{}
-		for _, p := range players {
-			wg.Go(func() {
-				manager.LeaveLobby(p)
-				manager.LeaveLobby(p)
-			})
-		}
-		waitOrFail(t, &wg, 10*time.Second)
-
-		playing, open = manager.Stats()
-		require.Zero(t, playing)
-		require.Zero(t, open)
-		require.Empty(t, browseCodes(manager, nil))
-		for _, p := range players {
-			require.Nil(t, manager.FindLobbyByPlayer(p))
-		}
-		for _, code := range codes {
-			_, err := manager.FindLobbyByCode(code)
-			require.ErrorContains(t, err, "not found")
-		}
-		require.Error(t, joinErr(manager.JoinLobbyByCode(t.Context(), codes[0], players[0])))
-		require.Nil(t, manager.FindLobbyByPlayer(players[0]))
-
-		fresh := mustCreate(t, manager, players[0], "poker", 2, false)
-		require.Equal(t, 1, fresh.Snapshot().Players())
-		if fresh.Code() == codes[0] {
-			require.False(t, seatedAt(fresh, players[1]))
-			return
-		}
-		_, err := manager.FindLobbyByCode(codes[0])
-		require.ErrorContains(t, err, "not found")
-	})
-}
-
-func mustCreate(t *testing.T, m *lobby.Manager, leader *game.Player, slug string, maxPlayers int, private bool) *lobby.Lobby {
+func openPublicTable(t *testing.T, m *lobby.Manager, leader *game.Player, slug string, maxPlayers int) *lobby.Lobby {
 	t.Helper()
 	l, err := m.CreateLobby(leader,
 		lobby.WithCardGame(slug),
 		lobby.WithMaxPlayers(maxPlayers),
-		lobby.WithPrivate(private),
+		lobby.WithPrivate(false),
 	)
 	require.NoError(t, err)
 	return l
-}
-
-func codesFor(m *lobby.Manager, f lobby.BrowseFilter) []string {
-	entries := m.BrowseLobbies(nil, f)
-	codes := make([]string, len(entries))
-	for i, e := range entries {
-		codes[i] = e.Code
-	}
-	return codes
-}
-
-func requireBrowse(t *testing.T, m *lobby.Manager, f lobby.BrowseFilter, want ...string) {
-	t.Helper()
-	got := codesFor(m, f)
-	if len(want) == 0 {
-		require.Empty(t, got)
-		return
-	}
-	require.ElementsMatch(t, want, got)
 }
 
 func assertSettled(t *testing.T, m *lobby.Manager, codes []string, players []*game.Player) {

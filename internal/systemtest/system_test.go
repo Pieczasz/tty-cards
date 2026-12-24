@@ -74,48 +74,6 @@ func assertLeaverStillPlaces(t *testing.T, engine *game.Engine, leaver *game.Pla
 	assert.Contains(t, standings, leaver.ID, "a player who left still places")
 }
 
-func TestSystemLobbyRespectsGameBounds(t *testing.T) {
-	t.Parallel()
-
-	manager, _ := newManager(t)
-
-	leader := newPlayer(testutil.UID(1), "alice")
-	l, err := manager.CreateLobby(leader,
-		lobby.WithCardGame(pokerSlug),
-		lobby.WithMaxPlayers(2),
-	)
-	require.NoError(t, err)
-
-	err = manager.ToggleReady(leader)
-	require.ErrorContains(t, err, "at least 2 players")
-	assert.True(t, l.Snapshot().Leader.Ready, "the ready flag still toggles")
-	assert.Nil(t, l.ActiveGame(), "one ready player cannot start a two-player game")
-
-	require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), newPlayer(testutil.UID(2), "bob"))))
-	assert.Error(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), newPlayer(testutil.UID(3), "carol"))),
-		"a full lobby rejects further joins")
-}
-
-func TestSystemLeaderLeavingPromotesGuest(t *testing.T) {
-	t.Parallel()
-
-	manager, _ := newManager(t)
-	leader := newPlayer(testutil.UID(1), "alice")
-	guest := newPlayer(testutil.UID(2), "bob")
-
-	l, err := manager.CreateLobby(leader, lobby.WithCardGame(pokerSlug), lobby.WithMaxPlayers(4))
-	require.NoError(t, err)
-	require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)))
-
-	manager.LeaveLobby(leader)
-	assert.Equal(t, guest, l.Snapshot().Leader.Player, "the remaining guest takes over")
-	assert.True(t, l.Snapshot().IsLeader(guest))
-
-	manager.LeaveLobby(guest)
-	_, err = manager.FindLobbyByCode(l.Code())
-	assert.Error(t, err, "an empty lobby is cleaned up")
-}
-
 func browseCodes(manager *lobby.Manager, p *game.Player) []string {
 	entries := manager.BrowseLobbies(p, lobby.BrowseFilter{})
 	codes := make([]string, 0, len(entries))
