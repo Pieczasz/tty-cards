@@ -47,7 +47,7 @@ func (m *model) handResults() []string {
 		}
 	}
 	tersest := strings.Join(m.potClauses(wording{names: listShortNames}), potSeparator)
-	return append(results, truncate(tersest, gameview.HandOverWidth(m.Global)))
+	return append(results, truncate(tersest, gameview.HandOverWidth(m.Global.Terminal)))
 }
 
 func (m *model) potClauses(w wording) []string {

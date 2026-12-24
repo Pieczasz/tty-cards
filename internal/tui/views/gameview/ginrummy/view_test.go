@@ -611,7 +611,7 @@ func TestHandOver_KeepsTheLobbysFrameOnEveryDeal(t *testing.T) {
 	}
 	for _, size := range []tuitest.Size{{Width: 64, Height: 20}, {Width: 80, Height: 24}, {Width: 120, Height: 40}} {
 		g := router.GlobalContext{Theme: theme, Width: size.Width, Height: size.Height}
-		lobby := tuitest.OuterFrame(views.RenderCenteredLayout(g, "title", "", "hints"))
+		lobby := tuitest.OuterFrame(views.RenderCenteredLayout(g.Terminal, "title", "", "hints"))
 		for ending, table := range endings {
 			for range dealsPerEnding {
 				screen := table.render(t, theme, size.Width, size.Height)

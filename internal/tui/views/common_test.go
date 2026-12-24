@@ -195,11 +195,11 @@ func TestRenderScreen_AgreesWithScreenContentHeight(t *testing.T) {
 			g := router.GlobalContext{Theme: styles.NewTheme(true), Width: size.w, Height: size.h}
 			actions := []styles.Hint{{Key: "g", Label: "filter"}, {Key: "↑/↓", Label: "page"}}
 
-			budget := views.ScreenContentHeight(g, "Leaderboard", actions)
+			budget := views.ScreenContentHeight(g.Terminal, "Leaderboard", actions)
 			require.Positive(t, budget, "a supported size must leave room for content")
 
 			var handed int
-			out := views.RenderScreen(g, "Leaderboard", actions, func(height int) string {
+			out := views.RenderScreen(g.Terminal, "Leaderboard", actions, func(height int) string {
 				handed = height
 				return strings.TrimRight(strings.Repeat("x\n", budget), "\n")
 			})
@@ -220,8 +220,8 @@ func TestRenderScreen_LeavesTheCallersHintsAlone(t *testing.T) {
 	local := backing[:2:3]
 	local[0], local[1] = styles.Hint{Key: "g", Label: "game"}, styles.Hint{Key: "r", Label: "result"}
 
-	views.RenderScreen(g, "Profile", local, func(int) string { return "" })
-	views.ScreenContentHeight(g, "Profile", local)
+	views.RenderScreen(g.Terminal, "Profile", local, func(int) string { return "" })
+	views.ScreenContentHeight(g.Terminal, "Profile", local)
 
 	assert.Equal(t, styles.Hint{}, backing[2], "the back hint must not be written into the caller's array")
 }
@@ -230,7 +230,7 @@ func TestRenderScreen_ShowsLocalActionsAndTheWayBack(t *testing.T) {
 	t.Parallel()
 
 	g := router.GlobalContext{Theme: styles.NewTheme(true), Width: 120, Height: 50}
-	out := tuitest.StripANSI(views.RenderScreen(g, "Profile", []styles.Hint{{Key: "g", Label: "game"}},
+	out := tuitest.StripANSI(views.RenderScreen(g.Terminal, "Profile", []styles.Hint{{Key: "g", Label: "game"}},
 		func(int) string { return "body" }))
 
 	assert.Contains(t, out, "g game · esc back")
@@ -242,7 +242,7 @@ func TestRenderSeatedScreen_OffersOnlyItsOwnHints(t *testing.T) {
 	t.Parallel()
 
 	g := router.GlobalContext{Theme: styles.NewTheme(true), Width: 120, Height: 50}
-	out := tuitest.StripANSI(views.RenderSeatedScreen(g, "Lobby", []styles.Hint{{Key: "r", Label: "ready"}},
+	out := tuitest.StripANSI(views.RenderSeatedScreen(g.Terminal, "Lobby", []styles.Hint{{Key: "r", Label: "ready"}},
 		func(int) string { return "body" }))
 
 	assert.Contains(t, out, "r ready")
@@ -257,7 +257,7 @@ func TestRenderCenteredLayout(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 30}
 
-		out := views.RenderCenteredLayout(g, "header", "content", "footer")
+		out := views.RenderCenteredLayout(g.Terminal, "header", "content", "footer")
 
 		assert.Contains(t, out, "content")
 		assert.LessOrEqual(t, lg.Height(out), 30)
@@ -269,7 +269,7 @@ func TestRenderCenteredLayout(t *testing.T) {
 		g := router.GlobalContext{Theme: styles.NewTheme(true)}
 
 		assert.NotPanics(t, func() {
-			views.RenderCenteredLayout(g, "header", "content", "footer")
+			views.RenderCenteredLayout(g.Terminal, "header", "content", "footer")
 		})
 	})
 }

@@ -19,14 +19,14 @@ func (m *model) renderHandOver() string {
 	if m.Base.EndReason == game.EndReasonWin && len(m.coWinners) > 1 {
 		h.Title = m.tieTitle()
 	}
-	h.Header, h.Rows = m.resultTable().render(m.Global.Palette(), gameview.HandOverWidth(m.Global))
+	h.Header, h.Rows = m.resultTable().render(m.Global.Palette(), gameview.HandOverWidth(m.Global.Terminal))
 	h = m.withHeadline(h)
-	return gameview.RenderHandOver(m.Global, h, m.boardsLargestFirst()...)
+	return gameview.RenderHandOver(m.Global.Terminal, h, m.boardsLargestFirst()...)
 }
 
 func (m *model) tieTitle() string {
 	title := gameview.MatchOverTitle("") + " - "
-	return firstFitting(gameview.HandOverWidth(m.Global),
+	return firstFitting(gameview.HandOverWidth(m.Global.Terminal),
 		title+listNames(m.coWinners)+" tie for first",
 		title+listShortNames(m.coWinners)+" tie for first",
 		title+"tie for first")
@@ -40,7 +40,7 @@ func (m *model) withHeadline(h gameview.HandOver) gameview.HandOver {
 	var worded gameview.HandOver
 	for _, line := range m.headlines() {
 		worded = line.on(h, handLabel)
-		if gameview.HandOverFits(m.Global, worded) {
+		if gameview.HandOverFits(m.Global.Terminal, worded) {
 			break
 		}
 	}

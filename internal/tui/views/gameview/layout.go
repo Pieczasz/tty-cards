@@ -323,8 +323,8 @@ func tickInterval(remaining time.Duration, onTurn bool) time.Duration {
 	}
 }
 
-func RenderWaitingScreen(g router.GlobalContext) string {
-	return renderGameNotice(g, waitingTitle, "Waiting for the game to start...", LeaveHint)
+func RenderWaitingScreen(term router.Terminal) string {
+	return renderGameNotice(term, waitingTitle, "Waiting for the game to start...", LeaveHint)
 }
 
 const (
@@ -332,6 +332,6 @@ const (
 	playingTitle = "Active Game"
 )
 
-func renderGameNotice(g router.GlobalContext, title, content string, hints ...styles.Hint) string {
-	return views.RenderSeatedScreen(g, title, hints, func(int) string { return content })
+func renderGameNotice(term router.Terminal, title, content string, hints ...styles.Hint) string {
+	return views.RenderSeatedScreen(term, title, hints, func(int) string { return content })
 }

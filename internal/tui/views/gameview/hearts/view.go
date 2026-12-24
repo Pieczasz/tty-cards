@@ -35,13 +35,13 @@ func (m *model) View() tea.View {
 		return tea.NewView(m.renderScoreboard())
 	}
 	if m.Base.Phase != game.Playing {
-		return tea.NewView(gameview.RenderWaitingScreen(m.Global))
+		return tea.NewView(gameview.RenderWaitingScreen(m.Global.Terminal))
 	}
 
 	minimalSeats := gameview.IsCompact(m.Global.Width, m.Global.Height)
 	top := gameview.RenderOpponentTop(m.Global.Palette(), m.Base, m.Global.Width, minimalSeats)
 
-	return tea.NewView(gameview.RenderBands(m.Global, top, m.renderPlayerSection(), m.keyHints(),
+	return tea.NewView(gameview.RenderBands(m.Global.Terminal, top, m.renderPlayerSection(), m.keyHints(),
 		func(height int) string { return m.renderMiddleLayer(height, minimalSeats) }))
 }
 
@@ -166,7 +166,7 @@ func (m *model) renderScoreboard() string {
 		Hints:    m.NextHandHints(),
 	}
 	h.ApplyMatchEnd(m.Base, m.matchComplete)
-	return gameview.RenderHandOver(m.Global, h)
+	return gameview.RenderHandOver(m.Global.Terminal, h)
 }
 
 func (m *model) moonShotLine() string {

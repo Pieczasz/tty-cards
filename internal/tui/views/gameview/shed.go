@@ -138,7 +138,7 @@ func (t *ShedTable) RenderTable(center string) tea.View {
 	}
 
 	pickerNeedsTheRow := t.Picker.Open && !t.fitsBetweenTheSides(styles.Width(center))
-	return tea.NewView(RenderBands(g, top, t.renderHero(), t.keyHints(), func(height int) string {
+	return tea.NewView(RenderBands(g.Terminal, top, t.renderHero(), t.keyHints(), func(height int) string {
 		left, right := FitOpponentSides(g.Palette(), t.Base, SideRoom(g.Width, styles.Width(center)), height, minimalSeats)
 		if pickerNeedsTheRow {
 			left, right = "", ""
@@ -160,13 +160,13 @@ func (t *ShedTable) keyHints() []styles.Hint {
 func (t *ShedTable) renderOffTable() string {
 	switch {
 	case t.Base.Phase != game.Finished:
-		return RenderWaitingScreen(t.Global)
+		return RenderWaitingScreen(t.Global.Terminal)
 	case finale.Wanted(t.Base.EndReason):
-		return renderShedResult(t.Global, t.Base, t.standings, t.HeroID())
+		return renderShedResult(t.Global.Terminal, t.Base, t.standings, t.HeroID())
 	}
 	var h HandOver
 	h.ApplyMatchEnd(t.Base, true)
-	return RenderHandOver(t.Global, h)
+	return RenderHandOver(t.Global.Terminal, h)
 }
 
 func (t *ShedTable) renderHero() string {

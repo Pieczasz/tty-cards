@@ -317,7 +317,7 @@ func (m *model) View() tea.View {
 	if m.currentLobby == nil {
 		return tea.NewView("No active lobby.")
 	}
-	return tea.NewView(views.RenderSeatedScreen(m.global, "Lobby", m.actions(), m.renderContent))
+	return tea.NewView(views.RenderSeatedScreen(m.global.Terminal, "Lobby", m.actions(), m.renderContent))
 }
 
 var (

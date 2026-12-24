@@ -37,7 +37,7 @@ func (m *model) View() tea.View {
 		return tea.NewView(m.renderScoreboard())
 	}
 	if m.Base.Phase != game.Playing {
-		return tea.NewView(gameview.RenderWaitingScreen(m.Global))
+		return tea.NewView(gameview.RenderWaitingScreen(m.Global.Terminal))
 	}
 
 	minimalSeat := gameview.IsCompact(m.Global.Width, m.Global.Height)
@@ -46,7 +46,7 @@ func (m *model) View() tea.View {
 	rows, _ := m.handLayout()
 	hero := m.RenderHero(gameview.Hand{Pack: components.FrenchPack}, rows)
 
-	return tea.NewView(gameview.RenderBands(m.Global, top, hero, m.keyHints(), m.renderMiddleLayer))
+	return tea.NewView(gameview.RenderBands(m.Global.Terminal, top, hero, m.keyHints(), m.renderMiddleLayer))
 }
 
 func (m *model) showsScoreboard() bool {
@@ -115,9 +115,9 @@ func (m *model) renderScoreboard() string {
 	h.ApplyMatchEnd(m.Base, m.matchComplete)
 	if m.Base.EndReason == game.EndReasonForfeit {
 		h.Subtitle = m.Global.Palette().WarningText.Render(m.Base.LeaverNames() + " left the table")
-		return gameview.RenderHandOver(m.Global, h)
+		return gameview.RenderHandOver(m.Global.Terminal, h)
 	}
-	return gameview.RenderHandOver(m.Global, h, m.handCardsLargestFirst()...)
+	return gameview.RenderHandOver(m.Global.Terminal, h, m.handCardsLargestFirst()...)
 }
 
 func (m *model) scoreRows() []string {
@@ -296,7 +296,7 @@ func (m *model) inlineRow(label, cards string) string {
 		cards = "-"
 	}
 	labelled := m.Global.Palette().Muted.Render(label+": ") + cards
-	if styles.Width(labelled) <= gameview.HandOverWidth(m.Global) {
+	if styles.Width(labelled) <= gameview.HandOverWidth(m.Global.Terminal) {
 		return labelled
 	}
 	return m.Global.Palette().Muted.Render(label+":") + "\n" + cards

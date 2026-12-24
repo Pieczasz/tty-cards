@@ -162,7 +162,7 @@ turn-clock tick; do not write your own), the `Update` loop (`Dispatch`), the las
 (`ActionErr`), the hand cursor (`HandleCursorKey`), the forfeit prompt, leaving, idle removal (home with a notice) and the
 idle-quit exemption, and `Close`. A suit or colour choice is `gameview.ChoicePicker`
 (crazy eights and uno share it); a between-hands result screen is
-`gameview.RenderHandOver(global, gameview.HandOver{...})` (hearts, gin rummy and
+`gameview.RenderHandOver(global.Terminal, gameview.HandOver{...})` (hearts, gin rummy and
 poker share it). Draw opponents from `BaseState.Opponents`, which already runs
 clockwise from the hero's left. Wire it the way `crazyeight` does:
 - Your key handler closes any prompt of your own on esc first, then calls
