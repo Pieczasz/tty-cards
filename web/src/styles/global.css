@@ -250,19 +250,6 @@
   }
 }
 
-[data-flavour="uno"] > :nth-child(1) .suit {
-  color: var(--color-uno-red);
-}
-[data-flavour="uno"] > :nth-child(2) .suit {
-  color: var(--color-uno-yellow);
-}
-[data-flavour="uno"] > :nth-child(3) .suit {
-  color: var(--color-uno-green);
-}
-[data-flavour="uno"] > :nth-child(4) .suit {
-  color: var(--color-uno-blue);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .fan .card-face {
     transform: none !important;
