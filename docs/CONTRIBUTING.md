@@ -172,7 +172,7 @@ clockwise from the hero's left. Wire it the way `crazyeight` does:
   `m.HandleLeaveKey(key)` before its own bindings and returns if it consumed the
   key: mid-game esc must ask before it forfeits.
 - `m.Overlay()` is the finale or the leave prompt. The finale shows cards left; a game
-  that keeps score passes its own results to `m.OnMatchEnd`.
+  that keeps score passes its own scores to `m.OnMatchEnd`.
 - Submit through `m.SubmitOnTurn(action)`, which does nothing off turn, keeps the result in
   `m.ActionErr` and ignores a second press until the next `Sync`. Do not sync right after
   it: the table's own event does, and until then a key is about a table the player has not

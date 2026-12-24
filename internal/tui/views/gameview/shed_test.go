@@ -39,16 +39,16 @@ func TestShedTable_ThePickerKeepsTheCardBeingPlayedMarked(t *testing.T) {
 	tbl := shedTableAt(120, 50)
 	tbl.Selected = 3
 	tbl.Picker.Open = true
-	picking := tbl.renderHero()
+	picking := tbl.renderShedHero()
 
 	tbl.Picker.Open = false
-	assert.Equal(t, tbl.renderHero(), picking, "the fan still picks out the card the suit is chosen for")
+	assert.Equal(t, tbl.renderShedHero(), picking, "the fan still picks out the card the suit is chosen for")
 
 	for _, size := range []tuitest.Size{{Width: 64, Height: 20}, {Width: 80, Height: 24}} {
 		tbl := shedTableAt(size.Width, size.Height)
 		tbl.Selected = 3
 		tbl.Picker.Open = true
-		hero := tuitest.StripANSI(tbl.renderHero())
+		hero := tuitest.StripANSI(tbl.renderShedHero())
 		assert.Contains(t, hero, ">5♦", "%dx%d: the strip marks the card under the picker", size.Width, size.Height)
 	}
 }
