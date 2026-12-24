@@ -1,6 +1,8 @@
 package finale
 
 import (
+	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -9,75 +11,76 @@ import (
 	"github.com/common-nighthawk/go-figure"
 )
 
+const bigBannerRows = 4
+
 type banner struct {
-	lines  []string
-	figure bool
-	x, y   int
+	lines []string
+	slant int
+	x, y  int
+}
+
+func textBanner(text string, width int) banner {
+	return banner{lines: []string{styles.Truncate(text, width)}}
+}
+
+func bigBanner(text string, width, height int) (banner, bool) {
+	if height < bigBannerRows {
+		return banner{}, false
+	}
+	b := banner{lines: halfBlocks(pixelRows(text)), slant: 2}
+	if b.width() <= width {
+		return b, true
+	}
+	b.lines = strings.Split(styles.RenderFigureUncached(text, width, height), "\n")
+	for i, line := range b.lines {
+		b.lines[i] = strings.TrimRight(line, " ")
+	}
+	return b, b.height() > 1
 }
 
 func (b banner) width() int {
-	w := 0
-	for _, l := range b.lines {
-		w = max(w, utf8.RuneCountInString(l))
+	widest := 0
+	for _, line := range b.lines {
+		widest = max(widest, utf8.RuneCountInString(line))
 	}
-	return w
+	return widest
 }
 
 func (b banner) height() int {
 	return len(b.lines)
 }
 
-const (
-	displayFont  = "banner3"
-	pixel        = '#'
-	displayRows  = 4
-	fallbackRows = 3
-)
-
-func chooseBanner(tb table, width, budget int) banner {
-	if budget >= displayRows {
-		if lines, ok := pixelBanner(tb.bannerText(), width); ok {
-			return banner{lines: lines, figure: true}
-		}
-	}
-	if budget >= fallbackRows {
-		art := styles.RenderFigureUncached(tb.bannerText(), width, min(budget, maxBanner))
-		if lines := strings.Split(art, "\n"); len(lines) > 1 {
-			return banner{lines: trimRight(lines), figure: true}
-		}
-	}
-	return banner{lines: []string{strings.TrimRight(styles.PadTruncate(tb.leadLine(), width), " ")}}
+func (b banner) diagonals() int {
+	return b.width() + b.slant*(b.height()-1)
 }
 
-func pixelBanner(text string, width int) ([]string, bool) {
-	art := strings.Split(strings.TrimRight(figure.NewFigure(text, displayFont, false).String(), "\r\n"), "\n")
-	lines := halfBlocks(art)
-	b := banner{lines: lines}
-	return lines, b.width() <= width && b.height() == displayRows
+func pixelRows(text string) []string {
+	art := figure.NewFigure(text, "banner3", false).String()
+	return strings.Split(strings.TrimRight(art, "\r\n"), "\n")
 }
 
-func halfBlocks(rows []string) []string {
-	out := make([]string, 0, (len(rows)+1)/2)
-	for i := 0; i < len(rows); i += 2 {
-		lower := ""
-		if i+1 < len(rows) {
-			lower = rows[i+1]
+func halfBlocks(pixels []string) []string {
+	rows := make([]string, 0, (len(pixels)+1)/2)
+	for pair := range slices.Chunk(pixels, 2) {
+		upper, lower := pair[0], ""
+		if len(pair) == 2 {
+			lower = pair[1]
 		}
-		out = append(out, strings.TrimRight(pairRow(rows[i], lower), " "))
+		rows = append(rows, halfBlockRow(upper, lower))
 	}
-	return out
+	return rows
 }
 
-func pairRow(upper, lower string) string {
+func halfBlockRow(upper, lower string) string {
 	var sb strings.Builder
 	for x := range max(len(upper), len(lower)) {
 		sb.WriteString(halfBlock(lit(upper, x), lit(lower, x)))
 	}
-	return sb.String()
+	return strings.TrimRight(sb.String(), " ")
 }
 
-func lit(row string, x int) bool {
-	return x < len(row) && row[x] == pixel
+func lit(pixels string, x int) bool {
+	return x < len(pixels) && pixels[x] == '#'
 }
 
 func halfBlock(upper, lower bool) string {
@@ -92,92 +95,57 @@ func halfBlock(upper, lower bool) string {
 	return " "
 }
 
-func trimRight(lines []string) []string {
-	out := make([]string, len(lines))
-	for i, l := range lines {
-		out[i] = strings.TrimRight(l, " ")
-	}
-	return out
-}
+func (st *stage) drawBanner() {
+	b := st.scene.banner
+	noiseWidth := max(b.width()/5, 6)
+	sweep := easeOutCubic(bannerBeat.progress(st.now)) * float64(b.diagonals()+noiseWidth+1)
+	sheen := st.sheenAt(b.diagonals())
 
-func (b banner) slant() int {
-	if b.figure {
-		return 2
-	}
-	return 0
-}
-
-func (b banner) span() int {
-	return b.width() + b.slant()*(b.height()-1)
-}
-
-const scrambleASCII = "#%&*+=?$@"
-
-func drawBanner(st *stage) {
-	b := st.s.banner
-	p := st.tl.banner.progress(st.t)
-	band := max(b.width()/5, 6)
-	front := easeOutCubic(p) * float64(b.span()+band+1)
-	sheen := sheenAt(st, b)
-	eachGlyph(b, func(x, y int, g string) {
-		d := float64(x + b.slant()*y)
-		switch {
-		case d < front-float64(band):
-			st.c.set(b.x+x, b.y+y, g, resolvedPen(st, d, sheen))
-		case d < front-1:
-			glyph, pen := scramble(st, x, y)
-			st.c.set(b.x+x, b.y+y, glyph, pen)
-		case d < front:
-			st.c.set(b.x+x, b.y+y, g, st.pn.bold)
-		}
-	})
-}
-
-func eachGlyph(b banner, fn func(x, y int, g string)) {
-	for y, line := range b.lines {
-		for x, r := range []rune(line) {
-			if r != ' ' {
-				fn(x, y, string(r))
+	for row, line := range b.lines {
+		for col, glyph := range glyphs(line) {
+			diagonal := float64(col + b.slant*row)
+			sweptBy := sweep - diagonal
+			if glyph == " " || sweptBy <= 0 {
+				continue
 			}
+			pen := st.pens.accent
+			switch {
+			case sweptBy <= 1:
+				pen = st.pens.bold
+			case sweptBy <= float64(noiseWidth):
+				glyph, pen = st.noise(col, row)
+			case math.Abs(diagonal-sheen) < 1.5:
+				pen = st.pens.sheen
+			}
+			st.canvas.set(b.x+col, b.y+row, glyph, pen)
 		}
 	}
 }
 
-const noSheen = -1e9
-
-func sheenAt(st *stage, b banner) float64 {
-	if !st.tl.sheen.running(st.t) {
-		return noSheen
+func (st *stage) sheenAt(diagonals int) float64 {
+	if !sheenBeat.running(st.now) {
+		return math.Inf(-1)
 	}
-	return easeInOut(st.tl.sheen.progress(st.t))*float64(b.span()+6) - 3
+	return easeInOutCubic(sheenBeat.progress(st.now))*float64(diagonals+6) - 3
 }
 
-func resolvedPen(st *stage, d, sheen float64) string {
-	if d-sheen < 1.5 && sheen-d < 1.5 {
-		return st.pn.sheen
-	}
-	return st.pn.accent
-}
-
-func scramble(st *stage, x, y int) (string, string) {
-	h := cellHash(st.tb.seed, x, y, st.frame/2)
+func (st *stage) noise(col, row int) (glyph, pen string) {
+	const symbols = "#%&*+=?$@"
+	h := cellHash(st.outcome.seed, col, row, st.frame/2)
 	if h%2 == 0 {
-		return st.tb.Glyphs[pick(h>>8, len(st.tb.Glyphs))], st.pn.sparks[pick(h>>16, len(st.pn.sparks))]
+		return pick(st.outcome.Glyphs, h>>8), pick(st.pens.particles, h>>16)
 	}
-	return string(scrambleASCII[pick(h>>8, len(scrambleASCII))]), st.pn.heading
+	i := (h >> 8) % uint64(len(symbols))
+	return symbols[i : i+1], st.pens.heading
 }
 
-func cellHash(seed uint64, x, y, frame int) uint64 {
-	return mix(seed, uint64(x), uint64(y), uint64(frame)) //nolint:gosec // G115: cells and frames are never negative
+func pick(from []string, h uint64) string {
+	return from[h%uint64(len(from))]
 }
 
-func pick(h uint64, n int) int {
-	return int(h % uint64(n)) //nolint:gosec // G115: the remainder is below n
-}
-
-func mix(parts ...uint64) uint64 {
+func cellHash(seed uint64, col, row, frame int) uint64 {
 	h := uint64(0x9E3779B97F4A7C15)
-	for _, p := range parts {
+	for _, p := range [...]uint64{seed, uint64(col), uint64(row), uint64(frame)} { //nolint:gosec // G115: cells and frames are never negative
 		h ^= p + 0x9E3779B97F4A7C15 + (h << 6) + (h >> 2)
 		h *= 0xBF58476D1CE4E5B9
 		h ^= h >> 31
