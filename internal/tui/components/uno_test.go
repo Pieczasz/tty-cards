@@ -136,7 +136,7 @@ func TestRenderFan_AnUnoFanHasTheFrenchFansShapeAndShowsEveryCorner(t *testing.T
 	theme := styles.NewTheme(true)
 	hand := allUnoCards()[:12]
 
-	for tuck := minTuckWidth; tuck <= overlapWidth; tuck++ {
+	for tuck := minTuckWidth; tuck <= WidestTuck; tuck++ {
 		for _, picked := range []map[int]struct{}{nil, Selection(3)} {
 			uno := RenderFan(theme, UnoPack, hand, picked, tuck)
 			french := RenderFan(theme, FrenchPack, testHand(len(hand)), picked, tuck)
@@ -189,7 +189,7 @@ func TestUnoTextForms_FitTheStripAndTheMiniCard(t *testing.T) {
 	mini := lg.Width(RenderMiniCard(theme, deck.Card{Rank: deck.Ten, Suit: deck.Hearts}))
 
 	cards := allUnoCards()
-	strip := tuitest.StripANSI(RenderStrip(theme, UnoPack, cards, nil, 4, 0, 0))
+	strip := tuitest.StripANSI(Strip{Pack: UnoPack, Cards: cards, Cursor: 4}.Render(theme))
 	for _, card := range cards {
 		assert.LessOrEqual(t, lg.Width(UnoText(card)), stripLabelWidth, UnoText(card))
 		assert.Contains(t, strip, UnoText(card))
@@ -199,6 +199,6 @@ func TestUnoTextForms_FitTheStripAndTheMiniCard(t *testing.T) {
 	}
 	assert.Equal(t, len(cards)*stripCellWidth, lg.Width(strip), "every cell is one width")
 	assert.Contains(t, strip, ">"+UnoText(cards[4]), "the cursor is marked")
-	assert.Contains(t, RenderStrip(theme, UnoPack, cards[2:3], nil, -1, 0, 0), background(theme.UnoRed),
+	assert.Contains(t, Strip{Pack: UnoPack, Cards: cards[2:3], Cursor: -1}.Render(theme), background(theme.UnoRed),
 		"the strip keeps the card's colour")
 }

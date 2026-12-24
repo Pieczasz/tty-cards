@@ -25,7 +25,8 @@ func fanFits(maxRows int) bool {
 }
 
 func FansHand(handSize, maxWidth, maxRows int) bool {
-	return handSize > 0 && components.FanTuck(handSize, cursorOnly, maxWidth) != 0 && fanFits(maxRows)
+	_, fitsWidth := components.FanTuck(handSize, cursorOnly, maxWidth)
+	return handSize > 0 && fitsWidth && fanFits(maxRows)
 }
 
 const cursorOnly = 1
@@ -46,9 +47,11 @@ func RenderHand(t *styles.Theme, h Hand, maxWidth, maxRows int) string {
 	if len(h.Cards) == 0 {
 		return ""
 	}
-	tuck := components.FanTuck(len(h.Cards), h.raised(), maxWidth)
-	if tuck == 0 || !fanFits(maxRows) {
-		return components.RenderStrip(t, h.Pack, h.Cards, h.Staged, h.Cursor, maxWidth, maxRows)
+	tuck, fitsWidth := components.FanTuck(len(h.Cards), h.raised(), maxWidth)
+	if !fitsWidth || !fanFits(maxRows) {
+		return components.Strip{
+			Pack: h.Pack, Cards: h.Cards, Staged: h.Staged, Cursor: h.Cursor, MaxWidth: maxWidth, MaxRows: maxRows,
+		}.Render(t)
 	}
 	picked := h.picked()
 	return styles.JoinVertical(lg.Left,

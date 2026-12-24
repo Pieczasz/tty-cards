@@ -152,7 +152,7 @@ func (m *model) faceCards(cards []deck.Card, highlight bool) string {
 			picked[i] = struct{}{}
 		}
 	}
-	return components.RenderFan(m.Global.Palette(), components.FrenchPack, cards, picked, components.FanTuck(len(cards), 0, 0))
+	return components.RenderFan(m.Global.Palette(), components.FrenchPack, cards, picked, components.WidestTuck)
 }
 
 func (m *model) miniCards(cards []deck.Card, _ bool) string {
