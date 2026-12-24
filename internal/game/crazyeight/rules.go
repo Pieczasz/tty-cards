@@ -128,4 +128,4 @@ func (r *Rules) AfterPlayerRemoved(_ *game.State, _ int) (game.LeaveOutcome, err
 	return game.LeaveSettled, nil
 }
 
-func (r *Rules) Standings(state *game.State) []game.Standing { return shed.Standings(state) }
+func (r *Rules) Standings(state *game.State) []game.Placement { return shed.Standings(state) }

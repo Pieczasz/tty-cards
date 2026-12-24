@@ -46,14 +46,14 @@ func (m *MockRules) CheckWinCondition(state *State) bool {
 	return args.Bool(0)
 }
 
-func (m *MockRules) Standings(state *State) []Standing {
+func (m *MockRules) Standings(state *State) []Placement {
 	return inOrder(m.Called(state).Get(0).([]*Player))
 }
 
-func inOrder(players []*Player) []Standing {
-	out := make([]Standing, len(players))
+func inOrder(players []*Player) []Placement {
+	out := make([]Placement, len(players))
 	for i, p := range players {
-		out[i] = Standing{Player: p, Place: i + 1}
+		out[i] = Placement{Player: p, Place: i + 1}
 	}
 	return out
 }
@@ -470,8 +470,8 @@ func TestEngine_Standings_MarksThePlayersWhoLeft(t *testing.T) {
 
 type playedOutRules struct{ MockRules }
 
-func (*playedOutRules) Standings(s *State) []Standing {
-	return []Standing{{Player: s.Players[0], Place: 1}, {Player: s.LeftPlayers[0], Place: 2, PlayedOut: true}}
+func (*playedOutRules) Standings(s *State) []Placement {
+	return []Placement{{Player: s.Players[0], Place: 1}, {Player: s.LeftPlayers[0], Place: 2, PlayedOut: true}}
 }
 
 func TestEngine_Standings_APlayedOutPlayerIsNotALeaver(t *testing.T) {
@@ -649,7 +649,7 @@ func standingIDs(e *Engine) []string {
 	return ids
 }
 
-func places(standings []Standing) []int {
+func places(standings []Placement) []int {
 	out := make([]int, len(standings))
 	for i, s := range standings {
 		out[i] = s.Place

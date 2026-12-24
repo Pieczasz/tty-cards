@@ -85,7 +85,7 @@ var _ game.Rules = (*Rules)(nil)
 
 `TimeoutAction` is one of its methods, not an option: it is the move the turn clock
 plays for a player who stopped playing, and without it a player who walks away
-would freeze the table. `Standings` returns places: rank every
+would freeze the table. `Standings` returns a `game.Placement` each: rank every
 seated player, then every leaver below them, and let a draw share a place within
 either group but never across it. A game ranked on one number gets all of that
 from `game.RankByLowestScore(state, score)`; where the highest score wins, return it

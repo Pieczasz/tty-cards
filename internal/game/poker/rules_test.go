@@ -262,7 +262,7 @@ func TestRules_Standings(t *testing.T) {
 		extra.Seats["p1"].Folded = true
 		extra.Seats["p3"].Folded = true
 
-		assert.Equal(t, []int{1, 1, 1}, placesInOrder((&Rules{}).Standings(state)))
+		assert.Equal(t, []int{1, 1, 1}, gametest.Places((&Rules{}).Standings(state)))
 	})
 
 	t.Run("equal stacks are a draw listed in id order, whoever held the best hand", func(t *testing.T) {
@@ -295,16 +295,8 @@ func TestRules_Standings(t *testing.T) {
 		assert.Equal(t, "p1", standings[0].Player.ID)
 		assert.Equal(t, "p2", standings[1].Player.ID)
 		assert.Equal(t, "p3", standings[2].Player.ID)
-		assert.Equal(t, []int{1, 1, 1}, placesInOrder(standings))
+		assert.Equal(t, []int{1, 1, 1}, gametest.Places(standings))
 	})
-}
-
-func placesInOrder(standings []game.Standing) []int {
-	places := make([]int, len(standings))
-	for i, s := range standings {
-		places[i] = s.Place
-	}
-	return places
 }
 
 func BenchmarkPlayFullMatch(b *testing.B) {

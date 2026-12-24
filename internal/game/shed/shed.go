@@ -121,7 +121,7 @@ func returnHandToStock(state *game.State, playerID string) {
 	state.Deck.Shuffle()
 }
 
-func Standings(state *game.State) []game.Standing {
+func Standings(state *game.State) []game.Placement {
 	return game.RankByLowestScore(state, cardsHeld)
 }
 

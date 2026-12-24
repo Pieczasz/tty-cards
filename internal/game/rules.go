@@ -27,7 +27,7 @@ type Rules interface {
 	// An error here ends the match unrated: anything a player can get wrong belongs in ValidateAction.
 	ApplyAction(state *State, action Action) error
 	CheckWinCondition(state *State) bool
-	Standings(state *State) []Standing
+	Standings(state *State) []Placement
 
 	// The move played for an absent player: it must pass ValidateAction, and nil gives their seat up.
 	TimeoutAction(state *State) Action
@@ -51,12 +51,18 @@ const (
 	LeaveInterruptsMatch
 )
 
+// Placement is what the rules decide. The engine turns it into a Standing.
+type Placement struct {
+	Player *Player
+	Place  int
+	// PlayedOut is a leaver who was already out of the match: placed on the result, not as a leaver.
+	PlayedOut bool
+}
+
 type Standing struct {
 	Player *Player
 	Place  int
 	Left   bool
-	// PlayedOut is a leaver who was already out of the match: placed on the result, not as a leaver.
-	PlayedOut bool
 }
 
 const NextHandTurnDuration = time.Minute
@@ -81,7 +87,7 @@ func AnyScoreAtLeast(scores map[string]int, target int) bool {
 }
 
 // RankByLowestScore places every leaver below every seated player.
-func RankByLowestScore(state *State, score func(*Player) int) []Standing {
+func RankByLowestScore(state *State, score func(*Player) int) []Placement {
 	lowestFirst := func(a, b *Player) int { return cmp.Compare(score(a), score(b)) }
 	left := slices.Clone(state.LeftPlayers)
 	slices.Reverse(left)
@@ -90,11 +96,11 @@ func RankByLowestScore(state *State, score func(*Player) int) []Standing {
 }
 
 // RankFrom sorts players in place, best first; players who compare equal share a place.
-func RankFrom(first int, players []*Player, compare func(a, b *Player) int) []Standing {
+func RankFrom(first int, players []*Player, compare func(a, b *Player) int) []Placement {
 	slices.SortStableFunc(players, compare)
-	out := make([]Standing, len(players))
+	out := make([]Placement, len(players))
 	for i, p := range players {
-		out[i] = Standing{Player: p, Place: first + i}
+		out[i] = Placement{Player: p, Place: first + i}
 		if i > 0 && compare(players[i-1], p) == 0 {
 			out[i].Place = out[i-1].Place
 		}

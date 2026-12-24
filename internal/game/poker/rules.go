@@ -87,7 +87,7 @@ func (r *Rules) CheckWinCondition(state *game.State) bool {
 	return game.ExtraOf[State](state).MatchComplete
 }
 
-func (r *Rules) Standings(state *game.State) []game.Standing {
+func (r *Rules) Standings(state *game.State) []game.Placement {
 	return rankPlayers(state, game.ExtraOf[State](state))
 }
 

@@ -29,7 +29,12 @@ func rankedByCardsLeft(seats []game.PlayerSnapshot) []game.Standing {
 	for _, seat := range seats {
 		state.Players = append(state.Players, &game.Player{ID: seat.ID, Name: seat.Name, Cards: make([]deck.Card, seat.HandSize)})
 	}
-	return shed.Standings(state)
+	placed := shed.Standings(state)
+	standings := make([]game.Standing, len(placed))
+	for i, p := range placed {
+		standings[i] = game.Standing{Player: p.Player, Place: p.Place}
+	}
+	return standings
 }
 
 func seat(name string, cards int) game.PlayerSnapshot {
