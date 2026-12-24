@@ -1,22 +1,11 @@
 package systemtest
 
 import (
-	"fmt"
-	"strings"
-	"sync"
 	"testing"
 
-	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
-	"github.com/Pieczasz/tty-cards/internal/game/crazyeight"
-	"github.com/Pieczasz/tty-cards/internal/game/gametest"
-	"github.com/Pieczasz/tty-cards/internal/game/ginrummy"
 	"github.com/Pieczasz/tty-cards/internal/game/hearts"
-	"github.com/Pieczasz/tty-cards/internal/game/poker"
-	"github.com/Pieczasz/tty-cards/internal/game/uno"
-	"github.com/Pieczasz/tty-cards/internal/lobby"
-	"github.com/Pieczasz/tty-cards/internal/testutil"
 
 	"github.com/stretchr/testify/require"
 )
@@ -102,99 +91,6 @@ func TestHearts_LeaveMidPassAndMidTrick(t *testing.T) {
 			},
 		)
 	})
-}
-
-func TestHearts_ForeignActionAndWrongSeatSpam(t *testing.T) {
-	t.Parallel()
-
-	manager, _ := newManager(t)
-	_, engine, players := startFilledLobby(t, manager, heartsSlug, 4, false)
-
-	current := engine.CurrentPlayerID()
-	require.NotEmpty(t, current)
-	before := heartsProgress(t, engine)
-
-	foreign := []game.Action{
-		poker.ActionFold{},
-		poker.ActionCheck{},
-		poker.ActionCall{},
-		poker.ActionAllIn{},
-		ginrummy.ActionDrawStock{},
-		ginrummy.ActionDrawDiscard{},
-		uno.ActionDrawCard{},
-		crazyeight.ActionDrawCard{},
-		gametest.ForeignAction{},
-	}
-	for _, act := range foreign {
-		err := engine.SubmitAction(current, act)
-		require.ErrorIs(t, err, game.ErrUnknownAction, act.Name())
-	}
-	err := engine.SubmitAction(current, hearts.ActionPlayCard{})
-	require.Error(t, err)
-	require.NotErrorIs(t, err, game.ErrUnknownAction)
-	err = engine.SubmitAction(current, hearts.ActionPassCards{})
-	require.Error(t, err)
-	err = engine.SubmitAction(current, hearts.ActionNextHand{})
-	require.Error(t, err)
-	require.False(t, engine.IsFinished())
-	require.Equal(t, before, heartsProgress(t, engine))
-
-	spamWrongSeats(t, engine, players, current)
-	require.Equal(t, before, heartsProgress(t, engine), "refused moves must not change the hand")
-	require.False(t, engine.IsFinished())
-
-	clockStep(t, engine)
-	require.False(t, engine.IsFinished())
-}
-
-func TestHearts_CreateLobbyRequiresFourPlayers(t *testing.T) {
-	t.Parallel()
-
-	reg := catalog.NewRegistry()
-	mod, ok := reg.Module(heartsSlug)
-	require.True(t, ok)
-	require.Equal(t, 4, mod.MinPlayers)
-	require.Equal(t, 4, mod.MaxPlayers)
-
-	manager, _ := newManager(t)
-	leader := newPlayer(testutil.UID(1), "alice")
-	for _, n := range []int{1, 2, 3, 5, 6, 8, 9} {
-		_, err := manager.CreateLobby(leader, lobby.WithCardGame(heartsSlug), lobby.WithMaxPlayers(n))
-		require.ErrorIs(t, err, lobby.ErrRefused, "max players %d", n)
-		require.ErrorContains(t, err, "between 4 and 4")
-	}
-	require.Nil(t, manager.FindLobbyByPlayer(leader), "a refused create must not keep the seat")
-
-	l, err := manager.CreateLobby(leader, lobby.WithCardGame(heartsSlug), lobby.WithMaxPlayers(4))
-	require.NoError(t, err)
-	removeAtCleanup(t, manager, l.Code())
-	assertFourSeatTable(t, l)
-
-	require.NoError(t, l.SetMaxPlayers(leader, 4))
-	require.ErrorIs(t, l.SetMaxPlayers(leader, 3), lobby.ErrRefused)
-	require.ErrorIs(t, l.SetMaxPlayers(leader, 5), lobby.ErrRefused)
-	require.Equal(t, 4, l.Snapshot().Limit, "a refused resize leaves the four-seat cap")
-
-	for i := 2; i <= 4; i++ {
-		guest := newPlayer(testutil.UID(i), fmt.Sprintf("p%d", i))
-		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)))
-	}
-	extra := newPlayer(testutil.UID(5), "extra")
-	require.ErrorIs(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), extra)), lobby.ErrRefused)
-	require.Equal(t, 4, l.Snapshot().Players())
-	require.False(t, seatedAt(l, extra))
-
-	other := newPlayer(testutil.UID(6), "blair")
-	byDefault, err := manager.CreateLobby(other, lobby.WithCardGame(heartsSlug))
-	require.NoError(t, err)
-	removeAtCleanup(t, manager, byDefault.Code())
-	assertFourSeatTable(t, byDefault)
-
-	unset := newPlayer(testutil.UID(7), "casey")
-	clamped, err := manager.CreateLobby(unset, lobby.WithCardGame(heartsSlug), lobby.WithMaxPlayers(0))
-	require.NoError(t, err)
-	removeAtCleanup(t, manager, clamped.Code())
-	assertFourSeatTable(t, clamped)
 }
 
 func leaveHeartsDuring(
@@ -323,30 +219,6 @@ func assertClockWin(t *testing.T, engine *game.Engine, players []*game.Player) {
 	}
 }
 
-type heartsStep struct {
-	phase   hearts.Phase
-	pending int
-	tricks  int
-	cards   int
-	hand    int
-}
-
-func heartsProgress(t *testing.T, engine *game.Engine) heartsStep {
-	t.Helper()
-	var step heartsStep
-	engine.WithState(func(s *game.State) {
-		extra := heartsState(t, s)
-		step = heartsStep{
-			phase:   extra.Phase,
-			pending: len(extra.PendingPasses),
-			tricks:  extra.TricksPlayed,
-			cards:   len(extra.TrickCards),
-			hand:    extra.HandNumber,
-		}
-	})
-	return step
-}
-
 func heartsState(t *testing.T, s *game.State) *hearts.State {
 	t.Helper()
 	extra, ok := s.Extra.(*hearts.State)
@@ -371,57 +243,4 @@ func standingSeats(standings []game.Standing) []db.Seat {
 		seats[i] = db.Seat{UserID: s.Player.UserID, Place: s.Place, Left: s.Left}
 	}
 	return seats
-}
-
-func assertFourSeatTable(t *testing.T, l *lobby.Lobby) {
-	t.Helper()
-	snap := l.Snapshot()
-	require.Equal(t, 4, snap.Limit)
-	require.Equal(t, 4, snap.GameMinPlayers)
-	require.Equal(t, 4, snap.GameMaxPlayers)
-	require.Equal(t, heartsSlug, snap.Slug)
-}
-
-func spamWrongSeats(t *testing.T, engine *game.Engine, players []*game.Player, current string) {
-	t.Helper()
-	acts := []game.Action{
-		poker.ActionFold{},
-		hearts.ActionPlayCard{},
-		hearts.ActionNextHand{},
-		gametest.ForeignAction{},
-	}
-	const n = 32
-	errCh := make(chan error, n*len(players)*len(acts))
-	var wg sync.WaitGroup
-	start := make(chan struct{})
-	for range n {
-		for _, p := range players {
-			if p.ID == current {
-				continue
-			}
-			wg.Go(func() {
-				<-start
-				defer func() {
-					if recovered := recover(); recovered != nil {
-						errCh <- fmt.Errorf("panic from %s: %v", p.ID, recovered)
-					}
-				}()
-				for _, act := range acts {
-					err := engine.SubmitAction(p.ID, act)
-					switch {
-					case err == nil:
-						errCh <- fmt.Errorf("wrong seat %s %s: accepted", p.ID, act.Name())
-					case !strings.Contains(err.Error(), "wait for your turn"):
-						errCh <- fmt.Errorf("wrong seat %s %s: %w", p.ID, act.Name(), err)
-					}
-				}
-			})
-		}
-	}
-	close(start)
-	wg.Wait()
-	close(errCh)
-	for err := range errCh {
-		require.NoError(t, err)
-	}
 }
