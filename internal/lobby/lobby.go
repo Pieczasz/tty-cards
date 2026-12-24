@@ -477,7 +477,7 @@ func (l *Lobby) kickableGuestLocked(host, target *game.Player) (int, error) {
 	}
 	idx := l.guestIndexLocked(target)
 	if idx == -1 {
-		return -1, errNotInLobby
+		return -1, errGuestGone
 	}
 	return idx, nil
 }

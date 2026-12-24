@@ -19,11 +19,11 @@ import (
 // Shown to an unauthenticated client: none may say more than that client already knows.
 var (
 	errNoPublicKey          = errors.New("SSH key authentication is required")
-	errInternal             = errors.New("internal server error")
-	errRegistrationFailed   = errors.New("registration failed")
+	errInternal             = errors.New("something went wrong on our side; please try again in a moment")
+	errRegistrationFailed   = errors.New("your account could not be created; please try again in a moment")
 	errTooManyRegistrations = errors.New("too many new accounts from your network; please try again later")
-	errNameUnavailable      = errors.New("that name is taken; try another with ssh -l <name>")
-	errLoginTimedOut        = errors.New("the server is busy right now, please try again in a moment")
+	errNameUnavailable      = errors.New("that name is taken; put another one in front of the @")
+	errLoginTimedOut        = errors.New("the server is busy right now; please try again in a moment")
 )
 
 const loginTimeout = 5 * time.Second
@@ -89,7 +89,7 @@ func registerUser(
 	allowRegister func() (bool, func()),
 ) (*db.User, error) {
 	if err := db.ValidateUsername(sshUsername); err != nil {
-		return nil, fmt.Errorf("%w: %w; try another with ssh -l <name>", db.ErrInvalidUsername, err)
+		return nil, fmt.Errorf("%w: %w; put another one in front of the @", db.ErrInvalidUsername, err)
 	}
 	allowed, refund := allowRegister()
 	if !allowed {
