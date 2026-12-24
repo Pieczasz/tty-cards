@@ -39,7 +39,7 @@ func (st *sessionState) hangUpWhenDead(conn gossh.Conn, tables *lobby.Manager) {
 
 func midGame(tables *lobby.Manager, p *game.Player) bool {
 	table := tables.FindLobbyByPlayer(p)
-	return table != nil && table.ActiveGame() != nil
+	return table != nil && table.InGame()
 }
 
 func askForAReply(ctx context.Context, conn gossh.Conn) error {

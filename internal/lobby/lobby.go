@@ -346,6 +346,8 @@ func (l *Lobby) Seat(playerID string) *game.BoundEngine {
 	return game.Bind(engine, playerID)
 }
 
+func (l *Lobby) InGame() bool { return l.currentState() == inGame }
+
 func (l *Lobby) currentState() state {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
