@@ -490,6 +490,16 @@ unnoticed for so long.
 
 ### Changed: terminal UI
 
+- **Results read the same in every game.** Yellow is always the winner, your row says "(you)", and
+  Hearts and Gin Rummy list a finished match by place and say when first is shared.
+- **The clock of the player on turn shows at every terminal size.**
+- **The lobby explains itself.** It says that all ready starts the game, marks your row, highlights
+  the guest you are about to kick, and shows guests plain values instead of `< >`.
+- **One word and one sign for each thing.** "select" moves the cursor and "pick" commits it; a
+  lobby becomes a table while a match is on; `·` stands between facts and `|` only between table
+  columns; `...` marks what is loading or cut. After a hand, every game says who deals the next.
+- **Join fits a 64-column terminal**, and `enter join` shows only when there is a lobby to join.
+- **Crazy Eights colors the current suit**, and Gin Rummy shortens names only when it has to.
 - **A second enter no longer skips a scoreboard or a result.** For its first 0.4 seconds enter does
   not deal or leave, and esc does not leave a finished table. A double enter on a wild or an eight
   no longer plays it as the first color or suit.
