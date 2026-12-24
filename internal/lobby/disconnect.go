@@ -99,8 +99,8 @@ func (m *Manager) DisconnectPlayer(ctx context.Context, p *game.Player) {
 		return
 	}
 	m.ratings.forget(p.ID)
-	switch m.seatAfterDrop(p) {
-	case seatGivenUp:
+	switch m.tryHoldSeat(p) {
+	case holdRefused:
 		m.LeaveLobby(p)
 	case seatHeld:
 		slog.InfoContext(ctx, "session dropped mid-game, holding the seat",
@@ -109,20 +109,20 @@ func (m *Manager) DisconnectPlayer(ctx context.Context, p *game.Player) {
 	}
 }
 
-type dropOutcome uint8
+type holdOutcome uint8
 
 const (
-	notSeated dropOutcome = iota
-	seatGivenUp
+	notSeated holdOutcome = iota
+	holdRefused
 	seatHeld
 )
 
-func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
+func (m *Manager) tryHoldSeat(p *game.Player) holdOutcome {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// Read under m.mu: BeginShutdown sets the flag, then takes m.mu to drain the holds.
 	if m.shuttingDown.Load() {
-		return seatGivenUp
+		return holdRefused
 	}
 	l := m.playerLobby[p.ID]
 	if l == nil {
@@ -133,7 +133,7 @@ func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
 	if l.state != inGame {
 		// The leave runs after the locks drop: a standing ready flag could start the game with this seat in it.
 		delete(l.ready, p.ID)
-		return seatGivenUp
+		return holdRefused
 	}
 	l.unsubscribePlayerLocked(p.ID)
 	l.activeEngine.HoldSeat(p.ID)
