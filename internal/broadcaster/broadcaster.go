@@ -24,6 +24,7 @@ type Broadcaster[T any] struct {
 	closed         bool
 	maxSubscribers int
 	dropped        atomic.Int64
+	logger         func() *slog.Logger
 }
 
 type subscriber[T any] struct {
@@ -32,10 +33,11 @@ type subscriber[T any] struct {
 	warnedFull bool
 }
 
-func New[T any](maxSubscribers int) *Broadcaster[T] {
+func New[T any](maxSubscribers int, logger func() *slog.Logger) *Broadcaster[T] {
 	return &Broadcaster[T]{
 		subscribers:    make(map[<-chan T]*subscriber[T], maxSubscribers),
 		maxSubscribers: maxSubscribers,
+		logger:         logger,
 	}
 }
 
@@ -81,6 +83,7 @@ func (b *Broadcaster[T]) Broadcast(msg T) {
 			continue
 		}
 		b.dropped.Add(1)
+		b.warnOnceFull(sub)
 		sub.replaceOldest(msg)
 	}
 }
@@ -94,11 +97,15 @@ func (s *subscriber[T]) trySend(msg T) bool {
 	}
 }
 
-func (s *subscriber[T]) replaceOldest(msg T) {
-	if !s.warnedFull {
-		s.warnedFull = true
-		slog.Warn("broadcaster channel is full, dropping oldest messages", "subscriber_id", s.id)
+func (b *Broadcaster[T]) warnOnceFull(s *subscriber[T]) {
+	if s.warnedFull {
+		return
 	}
+	s.warnedFull = true
+	b.logger().Warn("broadcaster channel is full, dropping oldest messages", "subscriber_id", s.id)
+}
+
+func (s *subscriber[T]) replaceOldest(msg T) {
 	select {
 	case <-s.ch:
 	default:

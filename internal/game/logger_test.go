@@ -37,6 +37,25 @@ func (b *lockedBuffer) records(t *testing.T) []map[string]any {
 	return out
 }
 
+func TestEngine_AFullFeedWarnsWithTheTableItBelongsTo(t *testing.T) {
+	t.Parallel()
+	sink := &lockedBuffer{}
+	engine := NewEngine(&timeoutRules{}, []*Player{{ID: "a"}, {ID: "b"}},
+		WithLogger(slog.New(slog.NewJSONHandler(sink, nil)).With("lobby", "ABCD1234")))
+	t.Cleanup(engine.Close)
+	feed, err := engine.Subscribe()
+	require.NoError(t, err)
+
+	for range cap(feed) + 1 {
+		engine.broadcaster.Broadcast(Event{Type: EventTurnAdvanced})
+	}
+
+	recs := sink.records(t)
+	require.Len(t, recs, 1)
+	assert.Equal(t, "ABCD1234", recs[0]["lobby"])
+	assert.Equal(t, "game", recs[0]["stream"])
+}
+
 func TestEngine_LogsThroughItsTableLogger(t *testing.T) {
 	t.Parallel()
 	sink := &lockedBuffer{}
