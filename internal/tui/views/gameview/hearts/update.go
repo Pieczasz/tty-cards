@@ -8,6 +8,7 @@ import (
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/hearts"
+	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 
 	tea "charm.land/bubbletea/v2"
@@ -29,9 +30,9 @@ func (m *model) handleKey(key string) tea.Cmd {
 	}
 
 	switch key {
-	case "space":
+	case components.KeySpace:
 		m.togglePassSelection()
-	case "enter":
+	case components.KeyEnter:
 		m.handleEnter()
 	}
 	return nil

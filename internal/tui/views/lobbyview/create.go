@@ -52,7 +52,7 @@ func (m *createModel) Init() tea.Cmd {
 }
 
 func (m *createModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if handled, cmd := views.HandleCommonMsg(msg, &m.global); handled {
+	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
 		return m, cmd
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {

@@ -158,7 +158,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.goHome()
 		return m, cmd
 	}
-	if handled, cmd := views.HandleCommonMsg(msg, &m.global); handled {
+	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
 		return m, cmd
 	}
 

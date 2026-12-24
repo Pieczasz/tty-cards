@@ -4,6 +4,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/ginrummy"
+	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 
 	tea "charm.land/bubbletea/v2"
@@ -31,7 +32,7 @@ func (m *model) handleKey(key string) tea.Cmd {
 		m.submitOnTurn(logic.ActionDrawDiscard{})
 	case "k":
 		m.handleKnock()
-	case "enter":
+	case components.KeyEnter:
 		m.handleEnter()
 	}
 	return nil
