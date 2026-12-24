@@ -87,7 +87,7 @@ func (r *Rules) ValidateAction(state *game.State, action game.Action) error {
 
 	switch a := action.(type) {
 	case ActionPlayCard:
-		//nolint:wrapcheck // player-facing prose; the engine already prefixes it
+		//nolint:wrapcheck // the player reads this message as written
 		return shed.ValidatePlay(state, a.Card, func(top deck.Card) error {
 			return validatePlay(state.Players[state.CurrentTurn].Cards, extra, a, top)
 		})

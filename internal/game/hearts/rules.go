@@ -95,7 +95,7 @@ func (r *Rules) ValidateAction(state *game.State, action game.Action) error {
 
 	switch action.(type) {
 	case ActionNextHand:
-		//nolint:wrapcheck // player-facing prose; the engine already prefixes it
+		//nolint:wrapcheck // the player reads this message as written
 		return game.ValidateNextHand(extra.HandComplete(), extra.MatchComplete)
 	case ActionPassCards, ActionPlayCard:
 	default:
