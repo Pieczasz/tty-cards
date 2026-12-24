@@ -50,7 +50,7 @@ type matchRecorder struct {
 func (r matchRecorder) record(
 	ctx context.Context, over finishedGame, shuttingDown bool,
 ) (written map[uuid.UUID]db.StoredRating) {
-	// Detached so that a cancelled app context cannot lose a match. SIGTERM does not cancel it: cmd/server does, after the finalizers.
+	// Detached so that a cancelled app context cannot lose a match.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
 	defer cancel()
 	res, ok := r.resultToRecord(ctx, over)
