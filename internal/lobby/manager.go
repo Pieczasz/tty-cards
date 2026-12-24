@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"regexp"
 	"slices"
@@ -132,9 +133,11 @@ func (m *Manager) newLobby(code string, mod game.Module, options *options, leade
 		ready:        make(map[string]bool),
 		kicked:       make(map[string]bool),
 		// Sized for the game's ceiling: SetMaxPlayers comes later.
-		broadcaster: broadcaster.New[Event](game.FeedCapacity(mod.MaxPlayers)),
-		playerSubs:  make(map[string][]<-chan Event),
-		createdAt:   time.Now(),
+		broadcaster: broadcaster.New[Event](game.FeedCapacity(mod.MaxPlayers), func() *slog.Logger {
+			return slog.With("stream", "lobby", "lobby", code)
+		}),
+		playerSubs: make(map[string][]<-chan Event),
+		createdAt:  time.Now(),
 	}
 }
 

@@ -2,6 +2,7 @@ package broadcaster
 
 import (
 	"fmt"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ import (
 
 func TestBroadcaster_Subscribe(t *testing.T) {
 	t.Parallel()
-	b := New[string](10)
+	b := New[string](10, slog.Default)
 
 	ch := mustSubscribe(t, b)
 	assert.NotNil(t, ch)
@@ -27,7 +28,7 @@ func TestBroadcaster_Subscribe(t *testing.T) {
 
 func TestBroadcaster_Broadcast(t *testing.T) {
 	t.Parallel()
-	b := New[int](10)
+	b := New[int](10, slog.Default)
 
 	ch1 := mustSubscribe(t, b)
 	ch2 := mustSubscribe(t, b)
@@ -42,7 +43,7 @@ func TestBroadcaster_Broadcast(t *testing.T) {
 
 func TestBroadcaster_Unsubscribe(t *testing.T) {
 	t.Parallel()
-	b := New[string](10)
+	b := New[string](10, slog.Default)
 
 	ch1 := mustSubscribe(t, b)
 	ch2 := mustSubscribe(t, b)
@@ -68,7 +69,7 @@ func TestBroadcaster_Unsubscribe(t *testing.T) {
 
 func TestBroadcaster_UnsubscribeTwiceOrAfterCloseIsANoOp(t *testing.T) {
 	t.Parallel()
-	b := New[int](10)
+	b := New[int](10, slog.Default)
 	ch := mustSubscribe(t, b)
 	kept := mustSubscribe(t, b)
 
@@ -82,7 +83,7 @@ func TestBroadcaster_UnsubscribeTwiceOrAfterCloseIsANoOp(t *testing.T) {
 
 func TestBroadcaster_SubscribeAfterClose(t *testing.T) {
 	t.Parallel()
-	b := New[int](10)
+	b := New[int](10, slog.Default)
 	b.Close()
 
 	ch, err := b.Subscribe()
@@ -93,7 +94,7 @@ func TestBroadcaster_SubscribeAfterClose(t *testing.T) {
 
 func TestBroadcaster_Close(t *testing.T) {
 	t.Parallel()
-	b := New[int](10)
+	b := New[int](10, slog.Default)
 
 	ch1 := mustSubscribe(t, b)
 	ch2 := mustSubscribe(t, b)
@@ -113,7 +114,7 @@ func TestBroadcaster_Close(t *testing.T) {
 
 func TestBroadcaster_NonBlockingFullChannel(t *testing.T) {
 	t.Parallel()
-	b := New[int](1)
+	b := New[int](1, slog.Default)
 
 	ch := mustSubscribe(t, b)
 
@@ -143,7 +144,7 @@ func TestBroadcaster_NonBlockingFullChannel(t *testing.T) {
 
 func TestBroadcaster_LatestWins(t *testing.T) {
 	t.Parallel()
-	b := New[int](10)
+	b := New[int](10, slog.Default)
 
 	ch := mustSubscribe(t, b)
 
@@ -171,7 +172,7 @@ func TestBroadcaster_LatestWins(t *testing.T) {
 
 func TestBroadcaster_ConcurrentStress(t *testing.T) {
 	t.Parallel()
-	b := New[int](32)
+	b := New[int](32, slog.Default)
 
 	const (
 		broadcasters = 8
@@ -223,7 +224,7 @@ func TestBroadcaster_ConcurrentStress(t *testing.T) {
 
 func TestBroadcaster_CloseRacesSubscribeAndBroadcast(t *testing.T) {
 	t.Parallel()
-	b := New[int](32)
+	b := New[int](32, slog.Default)
 
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -268,7 +269,7 @@ func TestBroadcaster_CloseRacesSubscribeAndBroadcast(t *testing.T) {
 
 func TestBroadcaster_DroppedCountsDiscardedMessages(t *testing.T) {
 	t.Parallel()
-	b := New[int](4)
+	b := New[int](4, slog.Default)
 	t.Cleanup(b.Close)
 
 	ch := mustSubscribe(t, b)
@@ -288,7 +289,7 @@ func TestBroadcaster_DroppedCountsDiscardedMessages(t *testing.T) {
 
 func TestBroadcaster_ASlowSubscriberDoesNotBlockTheOthers(t *testing.T) {
 	t.Parallel()
-	b := New[int](4)
+	b := New[int](4, slog.Default)
 	t.Cleanup(b.Close)
 
 	stalled := mustSubscribe(t, b)
@@ -309,7 +310,7 @@ func TestBroadcaster_ASlowSubscriberDoesNotBlockTheOthers(t *testing.T) {
 
 func TestBroadcaster_MaxSubscribers(t *testing.T) {
 	t.Parallel()
-	b := New[int](2)
+	b := New[int](2, slog.Default)
 	ch1 := mustSubscribe(t, b)
 	ch2 := mustSubscribe(t, b)
 	ch3, err := b.Subscribe()
@@ -332,7 +333,7 @@ func TestBroadcaster_MaxSubscribers(t *testing.T) {
 func BenchmarkBroadcast(b *testing.B) {
 	for _, subs := range []int{1, 4, 9} {
 		b.Run(fmt.Sprintf("subscribers=%d", subs), func(b *testing.B) {
-			bc := New[int](subs + 8)
+			bc := New[int](subs+8, slog.Default)
 			defer bc.Close()
 
 			done := make(chan struct{})

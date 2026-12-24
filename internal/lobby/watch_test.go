@@ -207,3 +207,20 @@ func TestExpireHold_StaleGenerationDoesNotDropTheNewGrace(t *testing.T) {
 	assert.True(t, l.HasPlayer(guest), "a stale grace timer dropped the seat the later drop is holding")
 	assert.True(t, pendingGrace(m, guest.ID))
 }
+
+//nolint:paralleltest // slog.SetDefault is process-wide, so this cannot share the process
+func TestLobby_AFullFeedWarnsWithTheLobbyItBelongsTo(t *testing.T) {
+	var logged syncBuffer
+	original := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(original) })
+	_, l := newTestLobby(t, 2)
+	feed, err := l.Subscribe("p1")
+	require.NoError(t, err)
+
+	for range cap(feed) + 1 {
+		l.broadcaster.Broadcast(Event{Type: EventPlayersUpdated})
+	}
+
+	assert.Contains(t, logged.String(), `"stream":"lobby","lobby":"`+l.Code()+`"`)
+}
