@@ -42,7 +42,7 @@ func TestGallery(t *testing.T) {
 		g.Shoot(t, "profile", state, func(theme *styles.Theme, width, height int) string {
 			m := New(router.GlobalContext{
 				Player:       lobby.NewPlayer(galleryUser(false)),
-				LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry()),
+				LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games)),
 				Games:        catalog.Modules(catalog.Games),
 				Theme:        theme, Width: width, Height: height,
 			}, nil)
