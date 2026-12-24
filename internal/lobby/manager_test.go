@@ -389,14 +389,10 @@ func TestManager_BrowseLobbiesReuseTheScanUntilSomethingChanges(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1)
 
-	m.mu.RLock()
-	scannedAt := m.browse.scannedAt
-	m.mu.RUnlock()
+	before := m.browse.epoch
 
 	require.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1)
-	m.mu.RLock()
-	assert.Equal(t, scannedAt, m.browse.scannedAt, "a second browse with nothing changed reuses the scan")
-	m.mu.RUnlock()
+	assert.Equal(t, before, m.browse.epoch, "a second browse with nothing changed reuses the scan")
 }
 
 func TestManager_BrowseLobbiesKeepTheScanWhenTheOfferedSetIsUnchanged(t *testing.T) {
@@ -408,7 +404,7 @@ func TestManager_BrowseLobbiesKeepTheScanWhenTheOfferedSetIsUnchanged(t *testing
 	priv, err := m.CreateLobby(leader, WithCardGame("mockgame"))
 	require.NoError(t, err)
 	require.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1)
-	before := m.browse.epoch.Load()
+	before := m.browse.epoch
 
 	require.NoError(t, m.ToggleReady(leader))
 	require.NotNil(t, priv.ActiveGame())
@@ -419,7 +415,7 @@ func TestManager_BrowseLobbiesKeepTheScanWhenTheOfferedSetIsUnchanged(t *testing
 	require.Len(t, entries, 1)
 	assert.True(t, entries[0].Ranked, "settings are read live")
 	assert.Equal(t, 3, entries[0].MaxPlayers)
-	assert.Equal(t, before, m.browse.epoch.Load(), "an unchanged offered set rescanned")
+	assert.Equal(t, before, m.browse.epoch, "an unchanged offered set rescanned")
 }
 
 func TestManager_BrowseLobbiesSeeChangesImmediately(t *testing.T) {
