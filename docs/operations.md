@@ -103,7 +103,9 @@ itself (Alloy, Loki, Tempo, Alertmanager) so a dead component alerts instead of
 going quiet. Alerts go to Alertmanager, which sends them to Telegram once the
 secrets are on the host (first deploy, step 9).
 
-Rules: `internal/config/prometheus/alerts.yml` (the game) and
+Rules: `internal/config/prometheus/alerts.yml` (the game, including
+`DatabaseUnreachable` two to three minutes into a Postgres outage, and
+`BackendMetricsAbsent` when the backend is down or never got as far as its database) and
 `alerts-pipeline.yml` (the pipeline and the host, including `OOMKill` on any kernel
 OOM kill, `HostMemoryLow` under 10% available for 10 minutes, and `CertificateExpiring`), each with a
 `*_test.yml` that CI runs through `promtool test rules`.
@@ -231,7 +233,8 @@ an SSH key.
 12. **External uptime check.** Every alert above comes from this host, so a dead
     host is silent. Point an outside monitor at `https://<domain>/api/v1/leaderboard`
     and TCP port 22. The leaderboard answers 503 within about 5 minutes of the database
-    going away, which no alert here covers; `/api/v1/stats` answers from memory.
+    going away, so it also covers a `DatabaseUnreachable` that could not be sent;
+    `/api/v1/stats` answers from memory.
 13. **Backups.** Set up an rclone `crypt` remote and the systemd timer with its
     failure alert ([Backups](#backups)). The policy says the off-site copy is in the EU:
     choose that region, or change the policy. Then prove the whole path once, reading

@@ -129,7 +129,64 @@ tests:
         exp_alerts:
           - exp_labels: {severity: page}
             exp_annotations:
-              summary: "backend stopped reporting metrics"
+              summary: "the backend reports no metrics: it is down, or could not reach Postgres at start (docker compose ps)"
+
+  - name: a backend that never started pages
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: BackendMetricsAbsent
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: BackendMetricsAbsent
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "the backend reports no metrics: it is down, or could not reach Postgres at start (docker compose ps)"
+
+  # Postgres goes away after minute 5, and no 503 series exists before that.
+  - name: the first database outage of a process pages within 3 minutes and clears
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{http_response_status_code="200",job="tty-cards-server",http_request_method="GET",http_route="/healthz",network_protocol_name="http",network_protocol_version="1.1",otel_scope_name="go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",otel_scope_version="0.73.0",server_address="stats-api",url_scheme="http"}'
+        values: '4+4x5 24x9 28+4x10'
+      - series: 'http_server_request_duration_seconds_count{http_response_status_code="503",job="tty-cards-server",http_request_method="GET",http_route="/healthz",network_protocol_name="http",network_protocol_version="1.1",otel_scope_name="go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",otel_scope_version="0.73.0",server_address="stats-api",url_scheme="http"}'
+        values: '_x6 2+4x9 38x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: DatabaseUnreachable
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: DatabaseUnreachable
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "the backend cannot reach Postgres (docker compose logs db)"
+      - eval_time: 15m
+        alertname: DatabaseUnreachable
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "the backend cannot reach Postgres (docker compose logs db)"
+      - eval_time: 21m
+        alertname: DatabaseUnreachable
+        exp_alerts: []
+
+  - name: a database restart does not page
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{http_response_status_code="200",job="tty-cards-server",http_request_method="GET",http_route="/healthz",network_protocol_name="http",network_protocol_version="1.1",otel_scope_name="go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",otel_scope_version="0.73.0",server_address="stats-api",url_scheme="http"}'
+        values: '4+4x4 22+4x10'
+      - series: 'http_server_request_duration_seconds_count{http_response_status_code="503",job="tty-cards-server",http_request_method="GET",http_route="/healthz",network_protocol_name="http",network_protocol_version="1.1",otel_scope_name="go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",otel_scope_version="0.73.0",server_address="stats-api",url_scheme="http"}'
+        values: '1x4 3x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DatabaseUnreachable
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: DatabaseUnreachable
+        exp_alerts: []
 
   - name: goroutines that track sessions stay quiet, a leak warns after 15m
     interval: 1m
