@@ -184,7 +184,8 @@ func modeLabel(ranked bool) string {
 func (m *createModel) View() tea.View {
 	content := m.renderForm()
 	if m.err != nil {
-		content += "\n\n" + m.global.Palette().ErrorText.Render(fmt.Sprintf("Error: %v", m.err))
+		errLine := views.ErrorLine(m.global.Palette(), m.err, styles.InnerWidth(m.global.Width))
+		content = styles.JoinVertical(lg.Center, content, "", errLine)
 	}
 	return tea.NewView(views.RenderScreen(m.global.Terminal, "Create New Lobby", m.hints(),
 		func(int) string { return content }))

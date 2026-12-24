@@ -404,8 +404,7 @@ func (m *joinModel) render() string {
 func (m *joinModel) renderContent(contentHeight int) string {
 	var errLine string
 	if m.err != nil {
-		errLine = lg.Wrap(m.global.Palette().ErrorText.Render("Error: "+m.err.Error()),
-			m.textWidth(), "")
+		errLine = views.ErrorLine(m.global.Palette(), m.err, m.textWidth())
 		contentHeight -= lg.Height(errLine)
 	}
 

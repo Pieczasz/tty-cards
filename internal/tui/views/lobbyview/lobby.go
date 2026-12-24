@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -359,9 +360,9 @@ func (m *model) renderContent(height int) string {
 	if m.actionErr == nil {
 		return m.renderForm(isLeader, innerWidth, height)
 	}
-	errText := m.global.Palette().ErrorText.Width(innerWidth).Render(m.actionErr.Error())
-	form := m.renderForm(isLeader, innerWidth, height-lg.Height(errText)-1)
-	return styles.JoinVertical(lg.Center, form, "", errText)
+	errLine := views.ErrorLine(m.global.Palette(), m.actionErr, innerWidth)
+	form := m.renderForm(isLeader, innerWidth, height-lg.Height(errLine)-1)
+	return styles.JoinVertical(lg.Center, form, "", errLine)
 }
 
 const settingsRows = 6
@@ -408,14 +409,19 @@ func capRoster(rows []string, maxRows, focus int) []string {
 
 func (m *model) renderSettings(isLeader bool) string {
 	t := m.global.Palette()
-	on := func(row int) bool { return isLeader && m.cursor == row }
+	option := func(row int, label, value string, otherValues ...string) string {
+		if !isLeader {
+			return noRowCursor + label + ": " + value
+		}
+		return renderOption(t, m.cursor == row, label, value, otherValues...)
+	}
 	return styles.JoinVertical(lg.Left,
 		"  "+t.SectionHeading.Render("Settings"),
 		"  Lobby Code: "+t.LobbyCode.Render(m.snap.Code),
 		noRowCursor+"Game: "+m.snap.GameName,
-		renderOption(t, on(cursorMaxPlayers), "Max Players", strconv.Itoa(m.snap.Limit)),
-		renderOption(t, on(cursorVisibility), "Visibility", visibilityLabel(m.snap.Private), visibilityLabel(!m.snap.Private)),
-		renderOption(t, on(cursorMode), "Mode", modeLabel(m.snap.Ranked)),
+		option(cursorMaxPlayers, "Max Players", strconv.Itoa(m.snap.Limit)),
+		option(cursorVisibility, "Visibility", visibilityLabel(m.snap.Private), visibilityLabel(!m.snap.Private)),
+		option(cursorMode, "Mode", modeLabel(m.snap.Ranked)),
 	)
 }
 
@@ -425,8 +431,8 @@ func (m *model) renderPlayerList(isLeader bool) []string {
 	width := m.rosterNameWidth()
 	rows := make([]string, 0, 2+len(guests))
 	rows = append(rows,
-		noRowCursor+t.SectionHeading.Render("Players"),
-		noRowCursor+t.HostTag.Render("[Leader]")+" "+m.seatCells(m.snap.Leader, width))
+		noRowCursor+t.SectionHeading.Render("Players")+t.Dim.Render(" (all ready starts the game)"),
+		noRowCursor+t.HostTag.Render("[Leader]")+" "+m.seatCells(m.snap.Leader, width)+m.readyMark(m.snap.Leader))
 	for i, g := range guests {
 		rows = append(rows, m.renderGuest(g, width, isLeader && m.cursor == i+cursorFirstGuest))
 	}
@@ -434,24 +440,28 @@ func (m *model) renderPlayerList(isLeader bool) []string {
 }
 
 func (m *model) rosterNameWidth() int {
-	width := styles.Width(m.snap.Leader.Player.DisplayName())
+	width := styles.Width(m.seatName(m.snap.Leader, math.MaxInt))
 	for _, g := range m.snap.Guests {
-		width = max(width, styles.Width(g.Player.DisplayName()))
+		width = max(width, styles.Width(m.seatName(g, math.MaxInt)))
 	}
 	return width
 }
 
+func (m *model) seatName(seat lobby.SeatView, width int) string {
+	return views.SeatName(seat.Player.DisplayName(), seat.Player.ID == views.SessionPlayerID(m.global), width)
+}
+
 func (m *model) seatCells(seat lobby.SeatView, nameWidth int) string {
-	return styles.PadTruncate(seat.Player.DisplayName(), nameWidth) + fmt.Sprintf("  Elo %4d", seat.Elo) + m.readyMark(seat)
+	return styles.PadTruncate(m.seatName(seat, nameWidth), nameWidth) + fmt.Sprintf("  Elo %4d", seat.Elo)
 }
 
 func (m *model) renderGuest(g lobby.SeatView, nameWidth int, selected bool) string {
-	t := m.global.Palette()
-	row := t.GuestTag.Render("[Guest] ") + " " + m.seatCells(g, nameWidth)
-	if !selected {
-		return noRowCursor + row
+	const tag = "[Guest] "
+	t, cells := m.global.Palette(), " "+m.seatCells(g, nameWidth)
+	if selected {
+		return t.PlayerItemSelected.Render(rowCursor+tag+cells) + m.readyMark(g)
 	}
-	return t.PlayerItemSelected.Render(rowCursor + row)
+	return noRowCursor + t.GuestTag.Render(tag) + cells + m.readyMark(g)
 }
 
 func (m *model) readyMark(seat lobby.SeatView) string {

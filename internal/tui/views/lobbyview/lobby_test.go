@@ -923,7 +923,7 @@ func TestLobbyView_FitsTheTerminal(t *testing.T) {
 			t.Cleanup(m.Close)
 			require.NoError(t, l.SetMaxPlayers(l.Snapshot().Leader.Player, 6))
 			for i := 2; i <= 6; i++ {
-				addGuest(t, m, l, uint64(i), fmt.Sprintf("player-number-%d", i))
+				addGuest(t, m, l, uint64(i), fmt.Sprintf("player-number-%02d", i))
 			}
 			m.global.Theme = styles.NewTheme(true)
 			m.global.Width, m.global.Height = size.Width, size.Height
@@ -933,8 +933,79 @@ func TestLobbyView_FitsTheTerminal(t *testing.T) {
 
 			assert.LessOrEqual(t, lg.Width(out), size.Width, "wider than the terminal")
 			assert.LessOrEqual(t, lg.Height(out), size.Height, "taller than the terminal")
+			assert.Contains(t, tuitest.StripANSI(out), "Error: live updates unavailable, rejoin the lobby")
 		})
 	}
+}
+
+func rowWith(t *testing.T, out, text string) string {
+	t.Helper()
+	for line := range strings.Lines(out) {
+		if strings.Contains(line, text) {
+			return line
+		}
+	}
+	require.Failf(t, "not on screen", "%q is missing from:\n%s", text, out)
+	return ""
+}
+
+func TestView_YourOwnRowSaysSoWithTheLongestNameAtEverySize(t *testing.T) {
+	t.Parallel()
+	const longest = "sixteen_chars_me"
+	leaderV, l := leaderView(t)
+	t.Cleanup(leaderV.Close)
+	guest := viewAs(t, leaderV, l, addGuest(t, leaderV, l, 2, longest))
+
+	for _, size := range tuitest.FitSizes {
+		for m, you := range map[*model]string{leaderV: "[Leader] alice (you) ", guest: "[Guest]  " + longest + " (you)  Elo "} {
+			m.global.Width, m.global.Height = size.Width, size.Height
+			out := tuitest.StripANSI(m.View().Content)
+			assert.Contains(t, out, you, size.Name)
+			assert.Equal(t, 1, strings.Count(out, "(you)"), size.Name)
+			assert.Contains(t, out, "Players (all ready starts the game)", size.Name)
+			assert.LessOrEqual(t, lg.Width(out), size.Width, size.Name)
+		}
+	}
+}
+
+func TestRenderSettings_OnlyTheLeaderSeesValuesToChange(t *testing.T) {
+	t.Parallel()
+	m, _ := leaderView(t)
+	t.Cleanup(m.Close)
+
+	assert.Contains(t, tuitest.StripANSI(m.renderSettings(true)), "Max Players: < 4 >")
+	guest := tuitest.StripANSI(m.renderSettings(false))
+	for _, plain := range []string{"Max Players: 4", "Visibility: Public", "Mode: Casual"} {
+		assert.Contains(t, guest, plain)
+	}
+	assert.NotContains(t, guest, "<")
+}
+
+func TestView_TheSelectedGuestsNameIsHighlighted(t *testing.T) {
+	t.Parallel()
+	m := minimumLobby(t, "bob", "carol")
+	m.cursor = cursorFirstGuest
+	highlighted, _, _ := strings.Cut(m.global.Theme.PlayerItemSelected.Render("|"), "|")
+
+	out := m.View().Content
+
+	beforeTheName, _, _ := strings.Cut(rowWith(t, out, "bob"), "bob")
+	assert.Greater(t, strings.LastIndex(beforeTheName, highlighted), strings.LastIndex(beforeTheName, "\x1b[m"),
+		"the highlight stops before the name: %q", beforeTheName)
+	assert.NotContains(t, rowWith(t, out, "carol"), highlighted)
+}
+
+func TestView_TheErrorIsCentredUnderTheFormAndWraps(t *testing.T) {
+	t.Parallel()
+	m := minimumLobby(t, "bob")
+	m.actionErr = errors.New("short")
+	left, right := framedLine(t, tuitest.StripANSI(m.View().Content), "Error: short")
+	assert.InDelta(t, left, right, 1)
+
+	m.actionErr = errors.New(strings.Repeat("words ", 15) + "end")
+	out := tuitest.StripANSI(m.View().Content)
+	assert.LessOrEqual(t, lg.Width(out), styles.MinWidth)
+	assert.Contains(t, out, "end")
 }
 
 func TestCapRoster_TrimsToItsBudgetAndSaysHowManyItHid(t *testing.T) {
