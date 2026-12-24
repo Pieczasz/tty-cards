@@ -3,18 +3,16 @@ package crazyeight
 import (
 	"fmt"
 	"image/color"
-	"strconv"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
-	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/gameviewtest"
 
+	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,30 +27,10 @@ func handOf(n int) []deck.Card {
 	return hand
 }
 
-func seatsOf(names ...string) []game.PlayerSnapshot {
-	seats := make([]game.PlayerSnapshot, 0, len(names))
-	for i, n := range names {
-		seats = append(seats, game.PlayerSnapshot{ID: n, Name: n, HandSize: 3 + i})
-	}
-	return seats
-}
-
 func viewAt(width, height int, opponents ...string) *model {
-	opps := seatsOf(opponents...)
 	return &model{
-		Global: router.GlobalContext{Theme: styles.NewTheme(true), Width: width, Height: height},
-		Base: gameview.BaseState{
-			Phase:             game.Playing,
-			MyTurn:            true,
-			Hand:              handOf(12),
-			TopDiscard:        deck.Card{Rank: deck.Nine, Suit: deck.Hearts},
-			Seats:             append(seatsOf("hero"), opps...),
-			Opponents:         opps,
-			DeckSize:          20,
-			CurrentPlayerName: "hero",
-			CurrentPlayerID:   "hero",
-			TurnRemaining:     12 * time.Second,
-		},
+		Global:      router.GlobalContext{Theme: styles.NewTheme(true), Width: width, Height: height},
+		Base:        gameviewtest.ShedBase(handOf(12), deck.Card{Rank: deck.Nine, Suit: deck.Hearts}, opponents...),
 		currentSuit: deck.Hearts,
 		Picker:      suitPicker,
 	}
@@ -84,39 +62,12 @@ func TestView_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-func wholePile(width, height, cards int) string {
-	if _, mini := gameview.HandLayout(width, height, cards, 1); mini {
-		return "[???] stock 20   ["
-	}
-	return "╭─────────╮   ╭─────────╮"
-}
-
 func TestView_KeepsThePileAndThePickerWhole(t *testing.T) {
 	t.Parallel()
-
-	for _, width := range []int{styles.MinWidth, 72, 80, 100, 120} {
-		t.Run(strconv.Itoa(width), func(t *testing.T) {
-			t.Parallel()
-			for height := styles.MinHeight; height <= 50; height++ {
-				for _, cards := range []int{7, 10, 12, 46} {
-					at := fmt.Sprintf("%dx%d, %d cards", width, height, cards)
-					m := viewAt(width, height, "bob")
-					m.Base.Hand = handOf(cards)
-
-					for _, myTurn := range []bool{true, false} {
-						m.Base.MyTurn = myTurn
-						out := tuitest.StripANSI(m.View().Content)
-						assert.Containsf(t, out, wholePile(width, height, cards), "%s, on turn %v: the pile is cut", at, myTurn)
-					}
-
-					m.Base.MyTurn, m.Picker.Open = true, true
-					picker := tuitest.StripANSI(m.Picker.Render(m.Global.Palette()))
-					topBorder, _, _ := strings.Cut(picker, "\n")
-					assert.Containsf(t, tuitest.StripANSI(m.View().Content), topBorder, "%s: the picker is cut", at)
-				}
-			}
-		})
-	}
+	gameviewtest.KeepsThePileAndThePickerWhole(t, handOf, func(width, height int) (tea.Model, *gameview.ShedTable) {
+		m := viewAt(width, height, "bob")
+		return m, &m.ShedTable
+	})
 }
 
 func TestRenderCurrentSuitIndicator_NamesEverySuit(t *testing.T) {
