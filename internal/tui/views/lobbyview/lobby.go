@@ -305,9 +305,9 @@ func (m *model) followStartedGame(msg lobby.Event) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) applyRosterChange() (tea.Model, tea.Cmd) {
-	seated := m.snap.Players()
+	playersBefore := m.snap.Players()
 	m.refresh()
-	if m.snap.Players() != seated {
+	if m.snap.Players() != playersBefore {
 		m.actionErr = nil
 	}
 	if _, seated := m.snap.SeatOf(m.global.Player); !seated {
