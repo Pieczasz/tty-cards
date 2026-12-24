@@ -13,11 +13,8 @@ func renderBox(box lg.Style, width, height int, s string) string {
 	top, right, bottom, left := box.GetPadding()
 	inner := width - box.GetHorizontalBorderSize()
 	rows := height - box.GetVerticalBorderSize()
-	if inner-left-right <= 0 || !closedLines(s) {
-		return box.Render(s)
-	}
 	b := splitBlock(s)
-	if b.width > inner-left-right {
+	if needsLipgloss(s, b, inner-left-right) {
 		return box.Render(s)
 	}
 
@@ -63,6 +60,11 @@ func (e boxSides) writeContentRows(sb *strings.Builder, b block, leftPad int) {
 		sb.WriteString(spaces(e.inner - leftPad - b.widths[i]))
 		sb.WriteString(e.right)
 	}
+}
+
+// lipgloss wraps a line that is too wide and repeats an open colour on every row. Copied lines get neither.
+func needsLipgloss(s string, b block, width int) bool {
+	return width <= 0 || b.width > width || !closedLines(s)
 }
 
 func closedLines(s string) bool {

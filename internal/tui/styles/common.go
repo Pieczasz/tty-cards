@@ -83,7 +83,7 @@ func layoutHeights(screenWidth, screenHeight int, header, footer string) (
 
 func CentreWrapped(width int, s string) string {
 	b := splitBlock(s)
-	if width <= 0 || b.width > width || !closedLines(s) {
+	if needsLipgloss(s, b, width) {
 		return lg.NewStyle().Width(width).Align(lg.Center).Render(s)
 	}
 	var sb strings.Builder
