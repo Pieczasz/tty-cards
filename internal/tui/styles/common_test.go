@@ -214,4 +214,5 @@ func TestTruncate_LeavesAFittingNameAlone(t *testing.T) {
 	assert.Equal(t, "alice", styles.Truncate("alice", 5))
 	assert.Equal(t, "carol...", styles.Truncate("carol_the_great", 8))
 	assert.Empty(t, styles.Truncate("alice", 0))
+	assert.Equal(t, "日...", styles.Truncate("日本語テスト", 6), "a wide rune takes two cells")
 }

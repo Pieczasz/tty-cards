@@ -287,11 +287,9 @@ const (
 	colRating = 4
 )
 
-const markerColumn = " "
-
 // Everything but the row marker starts one column in, so the marker hangs outside the text.
 func besideMarker(s string) string {
-	return styles.JoinHorizontal(lg.Top, markerColumn, s)
+	return styles.JoinHorizontal(lg.Top, noRowCursor, s)
 }
 
 var browseTable = components.Table{
@@ -301,7 +299,7 @@ var browseTable = components.Table{
 		{Title: "Mode", Width: colMode},
 		{Title: "Elo", Width: colRating, Right: true},
 	},
-	Lead: markerColumn,
+	Lead: noRowCursor,
 }
 
 func (m *joinModel) renderRow(entry lobby.BrowseEntry, selected bool) string {
@@ -312,9 +310,9 @@ func (m *joinModel) renderRow(entry lobby.BrowseEntry, selected bool) string {
 		mode = theme.Accented.Render(styles.PadTruncate("ranked", colMode))
 	}
 
-	marker := markerColumn
+	marker := noRowCursor
 	if selected {
-		marker = theme.PlayerItemSelected.Render(">")
+		marker = theme.PlayerItemSelected.Render(rowCursor)
 	}
 	return marker + browseTable.Row(
 		styles.PadTruncate(entry.GameName, colGame),
@@ -343,7 +341,7 @@ func (m *joinModel) renderList(rows int) string {
 		cells = append(cells, m.renderRow(m.entries[i], !m.writingCode && m.cursor == i))
 	}
 	pager := m.global.Palette().Dim.Render(
-		fmt.Sprintf("%d-%d of %d  ↑/↓ scroll", start+1, end, len(m.entries)))
+		fmt.Sprintf("%d-%d of %d · ↑/↓ scroll", start+1, end, len(m.entries)))
 	tbl := browseTable
 	tbl.PadTo = rows
 	return tbl.Render(m.global.Palette(), cells) + "\n" + besideMarker(pager)
@@ -366,7 +364,7 @@ func (m *joinModel) noTablesNotice() string {
 	if len(keys) == 0 {
 		return noTablesMatch
 	}
-	return strings.TrimSuffix(noTablesMatch, ".") + " - press " + views.WordList(keys, "or") + " to widen the filters."
+	return noTablesMatch + " Press " + views.WordList(keys, "or") + " to widen the filters."
 }
 
 func (m *joinModel) narrowedFilterKeys() []string {
@@ -425,7 +423,7 @@ func (m *joinModel) renderContent(contentHeight int) string {
 }
 
 func (m *joinModel) textWidth() int {
-	return styles.InnerWidth(m.global.Width) - len(markerColumn)
+	return styles.InnerWidth(m.global.Width) - len(noRowCursor)
 }
 
 func (m *joinModel) codeInput() string {

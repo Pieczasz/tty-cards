@@ -710,7 +710,7 @@ func TestSyncState_ShowsTheSidePotOnceTheRoundCloses(t *testing.T) {
 	m.syncState()
 
 	assert.Equal(t, []uint{1200, 200}, m.pots)
-	assert.Contains(t, tuitest.StripANSI(m.renderCenter(true)), "main 1200 | side 200")
+	assert.Contains(t, tuitest.StripANSI(m.renderCenter(true)), "main 1200 · side 200")
 }
 
 func TestRaisePrompt_AKeyItDoesNotOfferPlaysNoMove(t *testing.T) {

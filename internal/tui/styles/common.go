@@ -8,6 +8,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/memo"
 
 	lg "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/common-nighthawk/go-figure"
 )
 
@@ -106,24 +107,20 @@ func AvailableContentHeight(screenWidth, screenHeight int, header, footer string
 }
 
 func PadTruncate(s string, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	runes := []rune(s)
-	if len(runes) <= width {
-		return s + strings.Repeat(" ", width-len(runes))
-	}
-	if width <= 3 {
-		return string(runes[:width])
-	}
-	return string(runes[:width-3]) + "..."
+	s = Truncate(s, width)
+	return s + spaces(width-Width(s))
 }
 
+const cutMark = "..."
+
 func Truncate(s string, width int) string {
-	if len([]rune(s)) <= width {
+	switch {
+	case Width(s) <= width:
 		return s
+	case width <= len(cutMark):
+		return ansi.Truncate(s, max(width, 0), "")
 	}
-	return PadTruncate(s, width)
+	return ansi.Truncate(s, width, cutMark)
 }
 
 type figureKey struct {

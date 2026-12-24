@@ -9,13 +9,11 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/views"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
-
-	"github.com/charmbracelet/x/ansi"
 )
 
 const (
 	shortNameWidth = 12
-	potSeparator   = " · "
+	factSeparator  = " · "
 )
 
 type wording struct {
@@ -42,13 +40,13 @@ func (m *model) handResults() []string {
 	var results []string
 	for _, w := range wordings {
 		clauses := m.potClauses(w)
-		results = append(results, strings.Join(clauses, potSeparator))
+		results = append(results, strings.Join(clauses, factSeparator))
 		if len(clauses) > 1 {
 			results = append(results, joinLines(clauses...))
 		}
 	}
-	tersest := strings.Join(m.potClauses(wording{names: listShortNames}), potSeparator)
-	return append(results, truncate(tersest, gameview.HandOverWidth(m.Global.Terminal)))
+	tersest := strings.Join(m.potClauses(wording{names: listShortNames}), factSeparator)
+	return append(results, styles.Truncate(tersest, gameview.HandOverWidth(m.Global.Terminal)))
 }
 
 func (m *model) potClauses(w wording) []string {
@@ -122,7 +120,7 @@ func listNames(names []string) string {
 func listShortNames(names []string) string {
 	short := make([]string, len(names))
 	for i, n := range names {
-		short[i] = truncate(n, shortNameWidth)
+		short[i] = styles.Truncate(n, shortNameWidth)
 	}
 	return listNames(short)
 }
@@ -132,10 +130,6 @@ func countNames(names []string) string {
 		return listShortNames(names)
 	}
 	return fmt.Sprintf("%d players", len(names))
-}
-
-func truncate(s string, width int) string {
-	return ansi.Truncate(s, width, "…")
 }
 
 func firstFitting(width int, lines ...string) string {
