@@ -209,9 +209,6 @@ func (s *Session) Submit(action game.Action) error {
 		s.ActionErr = errNotSeated
 		return s.ActionErr
 	}
-	if aSecondPressOfTheSameKey := s.moveNotShownYet; aSecondPressOfTheSameKey {
-		return nil
-	}
 	s.ActionErr, s.refusedOn = s.Bound.Submit(action), ""
 	s.moveNotShownYet = s.ActionErr == nil
 	if s.ActionErr != nil {
@@ -223,7 +220,7 @@ func (s *Session) Submit(action game.Action) error {
 }
 
 func (s *Session) SubmitOnTurn(action game.Action) (accepted bool) {
-	return s.Base.MyTurn && s.Submit(action) == nil
+	return s.Base.MyTurn && !s.moveNotShownYet && s.Submit(action) == nil
 }
 
 func (s *Session) MoveNotShownYet() bool {
