@@ -239,21 +239,26 @@ func (s *Session) RenderHero(hand Hand, rows int) string {
 	t := s.Global.Palette()
 	hand.Cards, hand.Cursor = s.Base.Hand, s.Selected
 	return RenderHeroBand(t, s.ActionErr,
-		RenderStatus(t, s.Base.CurrentPlayerName, s.Base.MyTurn, s.Base.TurnRemaining),
+		RenderStatus(t, s.Base.CurrentPlayerName, s.Base.MyTurn, s.statusClock()),
 		RenderHand(t, hand, HandWidth(s.Global.Width), rows))
 }
 
-func RenderStatus(t *styles.Theme, currentPlayer string, isMyTurn bool, remaining time.Duration) string {
-	statusStyle := t.Dim.MarginTop(1).MarginBottom(1)
-	statusStr := "Current turn: " + currentPlayer
-	if isMyTurn {
-		statusStyle = statusStyle.Foreground(t.Success).Bold(true)
-		statusStr = "> YOUR TURN <"
-		if clock := RenderTurnClock(t, remaining, true); clock != "" {
-			statusStr += "  " + clock
-		}
+func (s *Session) statusClock() time.Duration {
+	if !s.Base.MyTurn && seatsShowTheClock(s.Base, IsCompact(s.Global.Width, s.Global.Height)) {
+		return 0
 	}
-	return statusStyle.Render(statusStr)
+	return s.Base.TurnRemaining
+}
+
+func RenderStatus(t *styles.Theme, currentPlayer string, isMyTurn bool, remaining time.Duration) string {
+	style, status, gap := t.Dim, "Current turn: "+currentPlayer, " "
+	if isMyTurn {
+		style, status, gap = style.Foreground(t.Success).Bold(true), "> YOUR TURN <", "  "
+	}
+	if clock := RenderTurnClock(t, remaining, isMyTurn); clock != "" {
+		status += gap + clock
+	}
+	return style.MarginTop(1).MarginBottom(1).Render(status)
 }
 
 const preciseClockThreshold = 6 * time.Second

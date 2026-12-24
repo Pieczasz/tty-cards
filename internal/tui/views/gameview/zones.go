@@ -49,8 +49,12 @@ type opponentSeats struct {
 func opponentSeatsOf(t *styles.Theme, base BaseState, compact bool) opponentSeats {
 	return opponentSeats{
 		t: t, base: base, zones: SplitZones(base.Opponents),
-		minimal: compact || len(base.Opponents) > artSeatLimit,
+		minimal: !seatsShowTheClock(base, compact),
 	}
+}
+
+func seatsShowTheClock(base BaseState, compact bool) bool {
+	return !compact && len(base.Opponents) <= artSeatLimit
 }
 
 func RenderOpponentTop(t *styles.Theme, base BaseState, width int, compact bool) string {
@@ -102,14 +106,21 @@ func (s opponentSeats) labels(seats []game.PlayerSnapshot, width int) string {
 
 func (s opponentSeats) label(o game.PlayerSnapshot, width int) string {
 	name, count := seatLabel(s.t, o, s.onTurn(o), width)
-	return styles.JoinVertical(lg.Center, name, count)
+	return styles.JoinVertical(lg.Center, name, s.withClock(count, o))
 }
 
 func (s opponentSeats) seat(o game.PlayerSnapshot, orientation Orientation, budget int) string {
 	if s.minimal || budget < seatArtFloor(orientation) {
-		return renderOpponentMinimal(s.t, o, s.onTurn(o))
+		return s.withClock(renderOpponentMinimal(s.t, o, s.onTurn(o)), o)
 	}
 	return renderOpponent(s.t, o, s.onTurn(o), orientation, s.base.TurnRemaining, budget)
+}
+
+func (s opponentSeats) withClock(line string, o game.PlayerSnapshot) string {
+	if s.minimal || !s.onTurn(o) {
+		return line
+	}
+	return AttachTurnClock(line, RenderTurnClock(s.t, s.base.TurnRemaining, false), OrientationLeft)
 }
 
 func (s opponentSeats) onTurn(o game.PlayerSnapshot) bool { return s.base.CurrentPlayerID == o.ID }
