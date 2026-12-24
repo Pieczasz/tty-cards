@@ -1,9 +1,7 @@
 package systemtest
 
 import (
-	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,8 +18,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 
-	"uuid"
-
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,94 +28,11 @@ const (
 	heartsHandPoints = 26
 )
 
-type heartsRepo struct {
-	*rankedFinalizeRecorder
-
-	mu     sync.Mutex
-	writes []heartsWrite
-}
-
-type heartsWrite struct {
-	kind  string
-	game  string
-	seats []db.Seat
-}
-
-func newHeartsRepo() *heartsRepo {
-	return &heartsRepo{rankedFinalizeRecorder: newRankedFinalizeRecorder()}
-}
-
-func (r *heartsRepo) RecordCasualMatch(
-	ctx context.Context, ref db.GameRef, seats []db.Seat,
-) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	r.note("casual", ref, seats)
-	r.fire()
-	return nil
-}
-
-func (r *heartsRepo) FinalizeRankedMatch(
-	ctx context.Context, ref db.GameRef, seats []db.Seat,
-) (map[uuid.UUID]db.StoredRating, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	r.note("ranked", ref, seats)
-	return r.rankedFinalizeRecorder.FinalizeRankedMatch(ctx, ref, seats)
-}
-
-func (r *heartsRepo) FinalizeInterruptedMatch(
-	ctx context.Context, ref db.GameRef, seats []db.Seat,
-) (map[uuid.UUID]db.StoredRating, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	r.note("interrupted", ref, seats)
-	r.fire()
-	return map[uuid.UUID]db.StoredRating{}, nil
-}
-
-func (r *heartsRepo) note(kind string, ref db.GameRef, seats []db.Seat) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.writes = append(r.writes, heartsWrite{
-		kind:  kind,
-		game:  ref.Name,
-		seats: slices.Clone(seats),
-	})
-}
-
-func (r *heartsRepo) ofKind(kind string) []heartsWrite {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	out := make([]heartsWrite, 0, len(r.writes))
-	for _, w := range r.writes {
-		if w.kind != kind {
-			continue
-		}
-		out = append(out, heartsWrite{
-			kind:  w.kind,
-			game:  w.game,
-			seats: slices.Clone(w.seats),
-		})
-	}
-	return out
-}
-
-func heartsManager(t *testing.T, repo db.MatchRepository) *lobby.Manager {
-	t.Helper()
-	return lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
-}
-
 func TestHearts_CasualClockMatches(t *testing.T) {
 	t.Parallel()
 
-	repo := newHeartsRepo()
-	manager := heartsManager(t, repo)
+	manager, repo := newManager(t)
 	l, engine, players := startFilledLobby(t, manager, heartsSlug, 4, false)
-	removeAtCleanup(t, manager, l.Code())
 	events := subscribeLobby(t, l, players[0].ID)
 
 	require.False(t, l.Snapshot().Ranked)
@@ -139,39 +52,26 @@ func TestHearts_CasualClockMatches(t *testing.T) {
 		assertClockWin(t, engine, players)
 
 		repo.awaitFinalize(t)
-		casual := repo.ofKind("casual")
-		require.Len(t, casual, match, "match %d", match)
-		require.Equal(t, heartsGame, casual[match-1].game)
-		require.Equal(t, standingSeats(engine.Standings()), casual[match-1].seats)
+		written := repo.recorded()
+		require.Len(t, written, match, "match %d", match)
+		require.Equal(t, recordedMatch{casualMatch, heartsGame, standingSeats(engine.Standings())}, written[match-1])
 		require.False(t, l.Snapshot().InGame, "a finished match reopens the table")
 		require.Equal(t, 4, l.Snapshot().Players())
 	}
-	require.Empty(t, repo.ofKind("ranked"))
-	require.Empty(t, repo.ofKind("interrupted"))
-	require.Empty(t, repo.calls())
 }
 
 func TestHearts_RankedMatchFinalizesOnce(t *testing.T) {
 	t.Parallel()
 
-	repo := newHeartsRepo()
-	manager := heartsManager(t, repo)
+	manager, repo := newManager(t)
 	l, engine, players := startFilledLobby(t, manager, heartsSlug, 4, true)
-	removeAtCleanup(t, manager, l.Code())
 	require.True(t, l.Snapshot().Ranked)
 
 	playOutByClock(t, engine)
 	assertClockWin(t, engine, players)
 
-	repo.awaitFinalize(t)
-	ranked := repo.calls()
-	require.Len(t, ranked, 1, "a ranked hearts match finalizes once")
-	require.Equal(t, heartsGame, ranked[0].gameName)
-	require.Equal(t, standingSeats(engine.Standings()), ranked[0].seats)
-	require.Len(t, ranked[0].seats, 4)
-	require.Len(t, repo.ofKind("ranked"), 1)
-	require.Empty(t, repo.ofKind("casual"))
-	require.Empty(t, repo.ofKind("interrupted"))
+	match := repo.awaitOnlyMatch(t, manager, rankedMatch, heartsGame)
+	require.Equal(t, standingSeats(engine.Standings()), match.seats)
 }
 
 func TestHearts_LeaveMidPassAndMidTrick(t *testing.T) {
@@ -207,9 +107,8 @@ func TestHearts_LeaveMidPassAndMidTrick(t *testing.T) {
 func TestHearts_ForeignActionAndWrongSeatSpam(t *testing.T) {
 	t.Parallel()
 
-	manager := heartsManager(t, newHeartsRepo())
-	l, engine, players := startFilledLobby(t, manager, heartsSlug, 4, false)
-	removeAtCleanup(t, manager, l.Code())
+	manager, _ := newManager(t)
+	_, engine, players := startFilledLobby(t, manager, heartsSlug, 4, false)
 
 	current := engine.CurrentPlayerID()
 	require.NotEmpty(t, current)
@@ -257,7 +156,7 @@ func TestHearts_CreateLobbyRequiresFourPlayers(t *testing.T) {
 	require.Equal(t, 4, mod.MinPlayers)
 	require.Equal(t, 4, mod.MaxPlayers)
 
-	manager := heartsManager(t, newHeartsRepo())
+	manager, _ := newManager(t)
 	leader := newPlayer(testutil.UID(1), "alice")
 	for _, n := range []int{1, 2, 3, 5, 6, 8, 9} {
 		_, err := manager.CreateLobby(leader, lobby.WithCardGame(heartsSlug), lobby.WithMaxPlayers(n))
@@ -305,10 +204,8 @@ func leaveHeartsDuring(
 ) {
 	t.Helper()
 
-	repo := newHeartsRepo()
-	manager := heartsManager(t, repo)
+	manager, repo := newManager(t)
 	l, engine, players := startFilledLobby(t, manager, heartsSlug, 4, true)
-	removeAtCleanup(t, manager, l.Code())
 	require.True(t, l.Snapshot().Ranked)
 
 	playHeartsUntil(t, engine, ready)
@@ -362,17 +259,9 @@ func leaveHeartsDuring(
 	}
 	require.Greater(t, standings[3].Place, standings[2].Place)
 
-	repo.awaitFinalize(t)
+	match := repo.awaitOnlyMatch(t, manager, interruptedMatch, heartsGame)
+	require.Equal(t, standingSeats(standings), match.seats)
 	require.False(t, l.Snapshot().InGame)
-	interrupted := repo.ofKind("interrupted")
-	require.Len(t, interrupted, 1)
-	require.Equal(t, heartsGame, interrupted[0].game)
-	require.Equal(t, standingSeats(standings), interrupted[0].seats)
-	require.Equal(t, leaver.UserID, interrupted[0].seats[3].UserID)
-	require.True(t, interrupted[0].seats[3].Left)
-	require.Empty(t, repo.ofKind("ranked"), "an interrupted match is not a full ranked result")
-	require.Empty(t, repo.ofKind("casual"))
-	require.Empty(t, repo.calls())
 }
 
 func playHeartsUntil(t *testing.T, engine *game.Engine, ready func(*hearts.State) bool) {

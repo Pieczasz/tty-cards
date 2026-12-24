@@ -1,25 +1,17 @@
 package systemtest
 
 import (
-	"context"
 	"fmt"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/Pieczasz/tty-cards/internal/catalog"
-	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/game/gametest"
 	"github.com/Pieczasz/tty-cards/internal/game/ginrummy"
 	"github.com/Pieczasz/tty-cards/internal/game/poker"
-	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	ginrummyview "github.com/Pieczasz/tty-cards/internal/tui/views/gameview/ginrummy"
-
-	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,30 +21,6 @@ const (
 	ginSlug = "gin_rummy"
 	ginName = "Gin Rummy"
 )
-
-type ginRepo struct {
-	*rankedFinalizeRecorder
-	casual atomic.Int32
-}
-
-func newGinRepo() *ginRepo {
-	return &ginRepo{rankedFinalizeRecorder: newRankedFinalizeRecorder()}
-}
-
-func (r *ginRepo) RecordCasualMatch(ctx context.Context, _ db.GameRef, _ []db.Seat) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	r.casual.Add(1)
-	r.fire()
-	return nil
-}
-
-func (r *ginRepo) FinalizeInterruptedMatch(
-	context.Context, db.GameRef, []db.Seat,
-) (map[uuid.UUID]db.StoredRating, error) {
-	return map[uuid.UUID]db.StoredRating{}, nil
-}
 
 func assertGinStandings(t *testing.T, engine *game.Engine, players []*game.Player) {
 	t.Helper()
@@ -101,48 +69,35 @@ func TestGinRummyCasualHeadsUpPlaysOut(t *testing.T) {
 	for match := 1; match <= 3; match++ {
 		t.Run(fmt.Sprintf("match_%d", match), func(t *testing.T) {
 			t.Parallel()
-			repo := newGinRepo()
-			manager := lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
-			l, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
-			removeAtCleanup(t, manager, l.Code())
+			manager, repo := newManager(t)
+			_, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
 
 			playOutByClock(t, engine)
 
 			require.Equal(t, game.EndReasonWin, engine.EndReason())
 			assertGinStandings(t, engine, players)
-			repo.awaitFinalize(t)
-			require.Empty(t, repo.calls(), "a casual match must not move Elo")
-			assert.Equal(t, int32(1), repo.casual.Load())
+			repo.awaitOnlyMatch(t, manager, casualMatch, ginName)
 		})
 	}
 }
 
 func TestGinRummyRankedHeadsUpFinalizesOnce(t *testing.T) {
 	t.Parallel()
-	repo := newRankedFinalizeRecorder()
-	manager := lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
-	l, engine, players := startFilledLobby(t, manager, ginSlug, 2, true)
-	removeAtCleanup(t, manager, l.Code())
+	manager, repo := newManager(t)
+	_, engine, players := startFilledLobby(t, manager, ginSlug, 2, true)
 
 	playOutByClock(t, engine)
 
 	require.Equal(t, game.EndReasonWin, engine.EndReason())
 	assertGinStandings(t, engine, players)
-	repo.awaitFinalize(t)
-	require.True(t, manager.WaitForFinalizers(5*time.Second))
-
-	finalized := repo.calls()
-	require.Len(t, finalized, 1, "a ranked match finalizes once")
-	assert.Equal(t, ginName, finalized[0].gameName)
-	assert.ElementsMatch(t, []uuid.UUID{players[0].UserID, players[1].UserID}, finalized[0].userIDs())
+	match := repo.awaitOnlyMatch(t, manager, rankedMatch, ginName)
+	assert.ElementsMatch(t, userIDs(players), match.userIDs())
 }
 
 func TestGinRummyLeaveMidHandForfeit(t *testing.T) {
 	t.Parallel()
-	repo := newGinRepo()
-	manager := lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
+	manager, repo := newManager(t)
 	l, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
-	removeAtCleanup(t, manager, l.Code())
 
 	stayer, leaver := players[0], players[1]
 	require.NotPanics(t, func() { manager.LeaveLobby(leaver) })
@@ -177,16 +132,13 @@ func TestGinRummyLeaveMidHandForfeit(t *testing.T) {
 	assert.Contains(t, out, stayer.Name)
 	assert.Contains(t, out, leaver.Name, "a forfeit shows the scoreboard, leaver included")
 
-	repo.awaitFinalize(t)
-	assert.Equal(t, int32(1), repo.casual.Load(), "the forfeit is still a recorded result")
-	assert.Empty(t, repo.calls())
+	repo.awaitOnlyMatch(t, manager, casualMatch, ginName)
 }
 
 func TestGinRummyForeignActionAndWrongSeat(t *testing.T) {
 	t.Parallel()
-	manager := lobby.NewManager(t.Context(), newGinRepo(), catalog.NewRegistry())
-	l, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
-	removeAtCleanup(t, manager, l.Code())
+	manager, _ := newManager(t)
+	_, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
 
 	actor := engine.CurrentPlayerID()
 	wrong := otherSeatID(players, actor)
@@ -228,9 +180,8 @@ func TestGinRummyForeignActionAndWrongSeat(t *testing.T) {
 
 func TestGinRummyBetweenHandsRefusesOtherMoves(t *testing.T) {
 	t.Parallel()
-	manager := lobby.NewManager(t.Context(), newGinRepo(), catalog.NewRegistry())
-	l, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
-	removeAtCleanup(t, manager, l.Code())
+	manager, _ := newManager(t)
+	_, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
 
 	actor := engine.CurrentPlayerID()
 	require.ErrorContains(t, engine.SubmitAction(actor, ginrummy.ActionNextHand{}), "still being played")

@@ -4,9 +4,7 @@ package systemtest
 import (
 	"slices"
 	"testing"
-	"time"
 
-	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 
@@ -23,8 +21,7 @@ const (
 
 func TestSystemRankedGameWithMidGameLeave(t *testing.T) {
 	t.Parallel()
-	repo := newRankedFinalizeRecorder()
-	manager := lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
+	manager, repo := newManager(t)
 	leader := newPlayer(testutil.UID(1), "alice")
 	guests := []*game.Player{newPlayer(testutil.UID(2), "bob"), newPlayer(testutil.UID(3), "carol"), newPlayer(testutil.UID(4), "dave")}
 	all := slices.Concat([]*game.Player{leader}, guests)
@@ -56,9 +53,8 @@ func TestSystemRankedGameWithMidGameLeave(t *testing.T) {
 	assert.Equal(t, startingChips, chipsInPlay(t, engine), "chips survive the whole match")
 	assertLeaverStillPlaces(t, engine, leaver)
 
-	repo.awaitFinalize(t)
-	require.True(t, manager.WaitForFinalizers(5*time.Second), "ranked writes should drain")
-	assertFinalizedOnceWithEverySeat(t, repo, len(all))
+	match := repo.awaitOnlyMatch(t, manager, rankedMatch, pokerGame)
+	assert.ElementsMatch(t, userIDs(all), match.userIDs(), "every player is ranked, including the one who left mid-hand")
 }
 
 func openAsPublicRankedTableOfFour(t *testing.T, l *lobby.Lobby, leader *game.Player) {
@@ -78,18 +74,10 @@ func assertLeaverStillPlaces(t *testing.T, engine *game.Engine, leaver *game.Pla
 	assert.Contains(t, standings, leaver.ID, "a player who left still places")
 }
 
-func assertFinalizedOnceWithEverySeat(t *testing.T, repo *rankedFinalizeRecorder, seats int) {
-	t.Helper()
-	finalized := repo.calls()
-	require.Len(t, finalized, 1, "a ranked hand finalizes exactly once")
-	assert.Equal(t, pokerGame, finalized[0].gameName)
-	assert.Len(t, finalized[0].userIDs(), seats, "every player is ranked, including the one who left mid-hand")
-}
-
 func TestSystemLobbyRespectsGameBounds(t *testing.T) {
 	t.Parallel()
 
-	manager := lobby.NewManager(t.Context(), newRankedFinalizeRecorder(), catalog.NewRegistry())
+	manager, _ := newManager(t)
 
 	leader := newPlayer(testutil.UID(1), "alice")
 	l, err := manager.CreateLobby(leader,
@@ -111,7 +99,7 @@ func TestSystemLobbyRespectsGameBounds(t *testing.T) {
 func TestSystemLeaderLeavingPromotesGuest(t *testing.T) {
 	t.Parallel()
 
-	manager := lobby.NewManager(t.Context(), newRankedFinalizeRecorder(), catalog.NewRegistry())
+	manager, _ := newManager(t)
 	leader := newPlayer(testutil.UID(1), "alice")
 	guest := newPlayer(testutil.UID(2), "bob")
 

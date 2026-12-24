@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/game/poker"
@@ -16,16 +17,45 @@ import (
 
 	"uuid"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func joinErr(_ *lobby.Lobby, err error) error { return err }
 
-const eventTimeout = 10 * time.Second
+const (
+	eventTimeout = 10 * time.Second
+	drainTimeout = 15 * time.Second
+)
 
-type finalizedMatch struct {
-	gameName string
-	seats    []db.Seat
+type matchKind string
+
+const (
+	casualMatch      matchKind = "casual"
+	rankedMatch      matchKind = "ranked"
+	interruptedMatch matchKind = "interrupted"
+)
+
+type recordedMatch struct {
+	kind  matchKind
+	game  string
+	seats []db.Seat
+}
+
+func (m recordedMatch) userIDs() []uuid.UUID {
+	ids := make([]uuid.UUID, len(m.seats))
+	for i, seat := range m.seats {
+		ids[i] = seat.UserID
+	}
+	return ids
+}
+
+func userIDs(players []*game.Player) []uuid.UUID {
+	ids := make([]uuid.UUID, len(players))
+	for i, p := range players {
+		ids[i] = p.UserID
+	}
+	return ids
 }
 
 type finalizeSignal struct {
@@ -48,62 +78,69 @@ func (s finalizeSignal) awaitFinalize(t *testing.T) {
 	select {
 	case <-s.signal:
 	case <-time.After(30 * time.Second):
-		t.Fatal("ranked finalize never ran")
+		t.Fatal("the finished match was never written")
 	}
 }
 
-type rankedFinalizeRecorder struct {
-	db.MatchRepository
+type matchRecorder struct {
 	finalizeSignal
 
-	mu        sync.Mutex
-	finalized []finalizedMatch
+	mu      sync.Mutex
+	matches []recordedMatch
 }
 
-func newRankedFinalizeRecorder() *rankedFinalizeRecorder {
-	return &rankedFinalizeRecorder{finalizeSignal: newFinalizeSignal()}
+var _ db.MatchRepository = (*matchRecorder)(nil)
+
+func (r *matchRecorder) RecordCasualMatch(ctx context.Context, ref db.GameRef, seats []db.Seat) error {
+	return r.record(ctx, casualMatch, ref, seats)
 }
 
-func (r *rankedFinalizeRecorder) FinalizeRankedMatch(
-	ctx context.Context,
-	ref db.GameRef,
-	seats []db.Seat,
+func (r *matchRecorder) FinalizeRankedMatch(
+	ctx context.Context, ref db.GameRef, seats []db.Seat,
 ) (map[uuid.UUID]db.StoredRating, error) {
+	return map[uuid.UUID]db.StoredRating{}, r.record(ctx, rankedMatch, ref, seats)
+}
+
+func (r *matchRecorder) FinalizeInterruptedMatch(
+	ctx context.Context, ref db.GameRef, seats []db.Seat,
+) (map[uuid.UUID]db.StoredRating, error) {
+	return map[uuid.UUID]db.StoredRating{}, r.record(ctx, interruptedMatch, ref, seats)
+}
+
+func (r *matchRecorder) record(ctx context.Context, kind matchKind, ref db.GameRef, seats []db.Seat) error {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
-
 	r.mu.Lock()
-	r.finalized = append(r.finalized, finalizedMatch{
-		gameName: ref.Name,
-		seats:    slices.Clone(seats),
-	})
+	r.matches = append(r.matches, recordedMatch{kind: kind, game: ref.Name, seats: slices.Clone(seats)})
 	r.mu.Unlock()
-
 	r.fire()
-	return map[uuid.UUID]db.StoredRating{}, nil
+	return nil
 }
 
-func (f finalizedMatch) userIDs() []uuid.UUID {
-	ids := make([]uuid.UUID, len(f.seats))
-	for i, seat := range f.seats {
-		ids[i] = seat.UserID
-	}
-	return ids
-}
-
-func (r *rankedFinalizeRecorder) calls() []finalizedMatch {
+func (r *matchRecorder) recorded() []recordedMatch {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return slices.Clone(r.matches)
+}
 
-	calls := make([]finalizedMatch, len(r.finalized))
-	for i, call := range r.finalized {
-		calls[i] = finalizedMatch{
-			gameName: call.gameName,
-			seats:    slices.Clone(call.seats),
-		}
-	}
-	return calls
+func (r *matchRecorder) awaitOnlyMatch(t *testing.T, manager *lobby.Manager, kind matchKind, game string) recordedMatch {
+	t.Helper()
+	r.awaitFinalize(t)
+	require.True(t, manager.WaitForFinalizers(drainTimeout), "watchers did not drain")
+	matches := r.recorded()
+	require.Len(t, matches, 1, "a finished match is written exactly once")
+	assert.Equal(t, kind, matches[0].kind)
+	assert.Equal(t, game, matches[0].game)
+	return matches[0]
+}
+
+func newManager(t *testing.T) (*lobby.Manager, *matchRecorder) {
+	t.Helper()
+	recorder := &matchRecorder{finalizeSignal: newFinalizeSignal()}
+	manager := lobby.NewManager(t.Context(), recorder, catalog.NewRegistry())
+	t.Cleanup(func() { assert.True(t, manager.WaitForFinalizers(drainTimeout), "watchers did not drain") })
+	return manager, recorder
 }
 
 func seatedAt(l *lobby.Lobby, p *game.Player) bool {
@@ -252,6 +289,7 @@ func startFilledLobby(
 	require.GreaterOrEqual(t, n, 2)
 	players := nPlayers(1, n)
 	l := seatPlayers(t, manager, players, lobby.WithCardGame(slug), lobby.WithMaxPlayers(n), lobby.WithRanked(ranked))
+	removeAtCleanup(t, manager, l.Code())
 	return l, startGame(t, manager, l, players), players
 }
 
@@ -331,6 +369,5 @@ func removeAtCleanup(t *testing.T, manager *lobby.Manager, codes ...string) {
 				everyoneLeaves(manager, l)
 			}
 		}
-		require.True(t, manager.WaitForFinalizers(15*time.Second), "watchers did not drain")
 	})
 }
