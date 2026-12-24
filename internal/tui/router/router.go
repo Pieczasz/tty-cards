@@ -3,6 +3,7 @@ package router
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -179,7 +180,11 @@ func (r *Router) Close() {
 func (r *Router) Goto(name Route, p Payload) tea.Cmd {
 	name, p = r.destination(name, p)
 	factory, ok := r.views[name]
-	if !ok || r.showing(name, p) {
+	if !ok {
+		slog.ErrorContext(r.Global.RequestContext(), "no view is registered for this route", "route", name)
+		return nil
+	}
+	if r.showing(name, p) {
 		return nil
 	}
 	r.closeActive()

@@ -1,6 +1,8 @@
 package router
 
 import (
+	"log/slog"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -35,6 +37,24 @@ func TestRouter_RegistrationAndRouting(t *testing.T) {
 	assert.Nil(t, cmd)
 	assert.NotNil(t, r.active)
 	assert.Equal(t, Route("mock"), r.activeKey)
+}
+
+//nolint:paralleltest // swaps the slog default
+func TestRouter_AnUnknownRouteIsLoggedAndKeepsTheView(t *testing.T) {
+	var logs strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	r := New(GlobalContext{})
+	r.Register("mock", func(GlobalContext, Payload) tea.Model { return MockModel{} })
+	r.Goto("mock", Payload{})
+	require.Empty(t, logs.String())
+
+	assert.Nil(t, r.Goto("game_gone", Payload{}))
+
+	assert.Equal(t, Route("mock"), r.activeKey)
+	assert.Contains(t, logs.String(), "level=ERROR")
+	assert.Contains(t, logs.String(), "route=game_gone")
 }
 
 func TestRouter_UpdatePropagation(t *testing.T) {
