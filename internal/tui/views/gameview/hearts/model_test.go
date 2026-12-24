@@ -49,7 +49,7 @@ func TestSyncState_LoadsHeartsExtra(t *testing.T) {
 	_, m := startedTable(t)
 
 	assert.Equal(t, 1, m.handNumber)
-	assert.Contains(t, []logic.Phase{logic.PhasePassing, logic.PhaseTrickPlay}, m.phase)
+	assert.Contains(t, []logic.Phase{logic.PhasePassing, logic.PhaseTrickPlay}, m.handPhase)
 	assert.Len(t, m.Base.Seats, 4)
 	assert.Equal(t, "alice", m.Base.SeatNames()[testutil.SeatID(1)])
 	assert.False(t, m.heartsBroken)
@@ -67,7 +67,7 @@ func TestPassSelection_FollowsTheCardsNotThePositions(t *testing.T) {
 	m := &model{
 		Base:         gameview.BaseState{Hand: slices.Clone(hand), MyTurn: true},
 		passSelected: map[deck.Card]struct{}{},
-		phase:        logic.PhasePassing,
+		handPhase:    logic.PhasePassing,
 	}
 
 	m.Selected = 1
@@ -84,7 +84,7 @@ func TestPassSelection_FollowsTheCardsNotThePositions(t *testing.T) {
 	m.prunePassSelection()
 	assert.Equal(t, map[deck.Card]struct{}{hand[2]: {}}, m.passSelected)
 
-	m.phase = logic.PhaseTrickPlay
+	m.handPhase = logic.PhaseTrickPlay
 	m.prunePassSelection()
 	assert.Empty(t, m.passSelected)
 }
@@ -119,7 +119,7 @@ func TestSyncState_CopiesTheMapsItKeepsFromTheEngine(t *testing.T) {
 func TestTogglePassSelection_StagesAtMostThreeCards(t *testing.T) {
 	t.Parallel()
 	_, m := startedTable(t)
-	m.phase = logic.PhasePassing
+	m.handPhase = logic.PhasePassing
 	m.Base.MyTurn = true
 	require.GreaterOrEqual(t, len(m.Base.Hand), 5)
 
@@ -148,7 +148,7 @@ func TestTogglePassSelection_IsInertOutsideThePassPhase(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, m := startedTable(t)
-			m.phase, m.Base.MyTurn, m.Selected = tc.phase, tc.myTurn, 0
+			m.handPhase, m.Base.MyTurn, m.Selected = tc.phase, tc.myTurn, 0
 
 			_, _ = m.Update(tuitest.Key("space"))
 			assert.Empty(t, m.passSelected)
@@ -159,7 +159,7 @@ func TestTogglePassSelection_IsInertOutsideThePassPhase(t *testing.T) {
 func TestSubmitPass_RefusesAnythingButThreeCards(t *testing.T) {
 	t.Parallel()
 	_, m := startedTable(t)
-	m.phase = logic.PhasePassing
+	m.handPhase = logic.PhasePassing
 	m.Base.MyTurn = true
 	m.Selected = 0
 	_, _ = m.Update(tuitest.Key("space"))
@@ -184,7 +184,7 @@ func TestHandleEnter_MeansWhateverTheScreenSays(t *testing.T) {
 	t.Run("between hands only the seat on turn deals", func(t *testing.T) {
 		t.Parallel()
 		_, m := startedTable(t)
-		m.phase = logic.PhaseHandOver
+		m.handPhase = logic.PhaseHandOver
 		m.Base.MyTurn = false
 
 		_, cmd := m.Update(tuitest.Key("enter"))
@@ -195,7 +195,7 @@ func TestHandleEnter_MeansWhateverTheScreenSays(t *testing.T) {
 	t.Run("off turn nothing is played", func(t *testing.T) {
 		t.Parallel()
 		_, m := startedTable(t)
-		m.phase = logic.PhaseTrickPlay
+		m.handPhase = logic.PhaseTrickPlay
 		m.Base.MyTurn = false
 
 		_, _ = m.Update(tuitest.Key("enter"))
@@ -242,7 +242,7 @@ func tableOnTurn(t *testing.T) (*game.Engine, *model) {
 func TestSubmitPass_RefusalClearsOnceThePassIsMade(t *testing.T) {
 	t.Parallel()
 	engine, m := tableOnTurn(t)
-	require.Equal(t, logic.PhasePassing, m.phase)
+	require.Equal(t, logic.PhasePassing, m.handPhase)
 	m.Selected = 0
 	_, _ = m.Update(tuitest.Key("space"))
 	_, _ = m.Update(tuitest.Key("enter"))
@@ -259,7 +259,7 @@ func TestSubmitPass_RefusalClearsOnceThePassIsMade(t *testing.T) {
 func TestSubmitPass_SendsTheThreeStagedCards(t *testing.T) {
 	t.Parallel()
 	engine, m := tableOnTurn(t)
-	require.Equal(t, logic.PhasePassing, m.phase)
+	require.Equal(t, logic.PhasePassing, m.handPhase)
 
 	var staged []deck.Card
 	for i := range 3 {
@@ -281,7 +281,7 @@ func TestSubmitPass_SendsTheThreeStagedCards(t *testing.T) {
 func TestHandleEnter_PlaysTheCardUnderTheCursor(t *testing.T) {
 	t.Parallel()
 	_, m := tableOnTurn(t)
-	m.phase = logic.PhaseTrickPlay
+	m.handPhase = logic.PhaseTrickPlay
 	card := m.Base.Hand[0]
 	m.Selected = 0
 
@@ -295,7 +295,7 @@ func TestHandleEnter_PlaysTheCardUnderTheCursor(t *testing.T) {
 func TestHandleEnter_TheSeatOnTurnDealsTheNextHand(t *testing.T) {
 	t.Parallel()
 	_, m := tableOnTurn(t)
-	m.phase = logic.PhaseHandOver
+	m.handPhase = logic.PhaseHandOver
 
 	_, _ = m.Update(tuitest.Key("enter"))
 
@@ -379,6 +379,6 @@ func TestSyncState_NothingStaysChosenOnceTheClockPassed(t *testing.T) {
 	require.NoError(t, engine.SubmitAction(m.HeroID(), logic.ActionPassCards{Cards: m.Base.Hand[:3]}))
 	m.syncState()
 
-	require.Equal(t, logic.PhasePassing, m.phase, "the other seats are still passing")
+	require.Equal(t, logic.PhasePassing, m.handPhase, "the other seats are still passing")
 	assert.Empty(t, m.passSelected)
 }

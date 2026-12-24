@@ -653,9 +653,9 @@ func TestHasRowsForArtSeats_NeverRulesOutATableThatFits(t *testing.T) {
 		for _, width := range []int{80, 120, 160, 220} {
 			for height := 40; height <= 90; height++ {
 				m := tableOf(width, height, seats)
-				zones, table := m.seatZones(), m.renderBoardAndHero(allArt)
-				if m.fits(m.withOpponents(table, zones, allArt)) {
-					assert.True(t, m.hasRowsForArtSeats(zones, table), "%d seats at %dx%d", seats, width, height)
+				zones, boardAndHero := m.seatZones(), m.renderBoardAndHero(allArt)
+				if m.fits(m.withOpponents(boardAndHero, zones, allArt)) {
+					assert.True(t, m.hasRowsForArtSeats(zones, boardAndHero), "%d seats at %dx%d", seats, width, height)
 				}
 			}
 		}

@@ -46,14 +46,14 @@ func (m *model) View() tea.View {
 }
 
 func (m *model) showsScoreboard() bool {
-	return m.phase == logic.PhaseHandOver || m.matchComplete || m.Base.Phase == game.Finished
+	return m.handPhase == logic.PhaseHandOver || m.matchComplete || m.Base.Phase == game.Finished
 }
 
 func (m *model) keyHints() []styles.Hint {
 	if !m.Base.MyTurn {
 		return gameview.WaitingKeyHints
 	}
-	if m.phase == logic.PhasePassing {
+	if m.handPhase == logic.PhasePassing {
 		return keyHintsPass
 	}
 	return keyHintsPlay
@@ -135,7 +135,7 @@ func (m *model) renderHeartsBrokenIndicator() string {
 }
 
 func (m *model) renderPassDirection() string {
-	if m.phase != logic.PhasePassing {
+	if m.handPhase != logic.PhasePassing {
 		return ""
 	}
 	t := m.Global.Palette()
@@ -151,7 +151,7 @@ func (m *model) renderPassDirection() string {
 
 func (m *model) renderPlayerSection() string {
 	hand := gameview.Hand{Pack: components.FrenchPack}
-	if m.phase == logic.PhasePassing {
+	if m.handPhase == logic.PhasePassing {
 		hand.Staged, hand.StageLimit = m.passSelectedIndexes(), logic.CardsToPass
 	}
 	return m.RenderHero(hand, gameview.HandRows(m.Global.Width, m.Global.Height))

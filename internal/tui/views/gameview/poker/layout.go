@@ -40,12 +40,12 @@ func (m *model) renderTable() string {
 func (m *model) fittingParts() tableParts {
 	zones := m.seatZones()
 	if !gameview.IsCompact(m.Global.Width, m.Global.Height) {
-		table := m.renderBoardAndHero(artBoardAndHero)
+		boardAndHero := m.renderBoardAndHero(artBoardAndHero)
 		for _, l := range []layout{allArt, artBoardAndHero} {
-			if l.artOpponents && !m.hasRowsForArtSeats(zones, table) {
+			if l.artOpponents && !m.hasRowsForArtSeats(zones, boardAndHero) {
 				continue
 			}
-			if p := m.withOpponents(table, zones, l); m.fits(p) {
+			if p := m.withOpponents(boardAndHero, zones, l); m.fits(p) {
 				return p
 			}
 		}
@@ -71,10 +71,10 @@ func (m *model) withOpponents(p tableParts, zones gameview.TableZones[seat], l l
 }
 
 // Drawing card art only to find it does not fit is most of the cost of a frame.
-func (m *model) hasRowsForArtSeats(zones gameview.TableZones[seat], table tableParts) bool {
+func (m *model) hasRowsForArtSeats(zones gameview.TableZones[seat], boardAndHero tableParts) bool {
 	artSeatRows := lg.Height(components.FaceDownCard(m.Global.Palette())) + seatTextRows
 	sides := max(len(zones.Left), len(zones.Right)) * artSeatRows
-	rows := max(lg.Height(table.center), sides) + lg.Height(table.hero)
+	rows := max(lg.Height(boardAndHero.center), sides) + lg.Height(boardAndHero.hero)
 	if len(zones.Top) > 0 {
 		rows += artSeatRows + 1
 	}

@@ -39,7 +39,7 @@ func (m *model) handleKey(key string) tea.Cmd {
 }
 
 func (m *model) handleEnter() {
-	if m.phase == logic.PhaseHandOver && !m.matchComplete {
+	if m.handPhase == logic.PhaseHandOver && !m.matchComplete {
 		m.submitOnTurn(logic.ActionNextHand{})
 		return
 	}
@@ -55,7 +55,7 @@ func (m *model) handleKnock() {
 }
 
 func (m *model) discardCandidate() (deck.Card, bool) {
-	if !m.Base.MyTurn || m.phase != logic.PhaseAwaitingDiscard {
+	if !m.Base.MyTurn || m.handPhase != logic.PhaseAwaitingDiscard {
 		return deck.Card{}, false
 	}
 	return m.SelectedCard()

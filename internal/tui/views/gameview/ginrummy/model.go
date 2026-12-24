@@ -14,8 +14,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-type table struct {
-	phase            logic.Phase
+type tableState struct {
+	handPhase        logic.Phase
 	handNumber       int
 	cumulativeScores map[string]int
 	matchComplete    bool
@@ -25,7 +25,7 @@ type table struct {
 
 type model struct {
 	gameview.Session
-	table
+	tableState
 }
 
 var flavour = finale.Suits(finale.Points, deck.Card{Rank: deck.King, Suit: deck.Diamonds})
@@ -38,18 +38,18 @@ func New(global router.GlobalContext, table *game.BoundEngine, slug string) tea.
 }
 
 func (m *model) syncState() {
-	var t table
+	var t tableState
 	m.Sync(func(state *game.State) { t = readTable(state) })
-	m.table = t
+	m.tableState = t
 }
 
-func readTable(state *game.State) table {
+func readTable(state *game.State) tableState {
 	s, ok := state.Extra.(*logic.State)
 	if !ok {
-		return table{}
+		return tableState{}
 	}
-	return table{
-		phase:            s.Phase,
+	return tableState{
+		handPhase:        s.Phase,
 		handNumber:       s.HandNumber,
 		cumulativeScores: maps.Clone(s.CumulativeScores),
 		matchComplete:    s.MatchComplete,
