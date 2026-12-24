@@ -82,24 +82,6 @@ func (s *State) seatView(p *game.Player, viewer string) SeatView {
 	return view
 }
 
-func CoWinners(state *game.State) []string {
-	extra, ok := state.Extra.(*State)
-	if !ok {
-		return nil
-	}
-	var names []string
-	for _, s := range rankPlayers(state, extra) {
-		if s.Place != 1 {
-			break
-		}
-		names = append(names, s.Player.DisplayName())
-	}
-	if len(names) < 2 {
-		return nil
-	}
-	return names
-}
-
 func (s *State) WinnerNames() []string {
 	names := make([]string, len(s.Winners))
 	for i, w := range s.Winners {

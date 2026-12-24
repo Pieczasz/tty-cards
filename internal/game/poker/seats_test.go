@@ -204,19 +204,20 @@ func TestSeatsFor_RevealsNoOtherHandBeforeAShowdownAndNoFoldedHandEver(t *testin
 	})
 }
 
-func TestCoWinners(t *testing.T) {
+func TestMatchStandings_EqualChipsShareFirstPlace(t *testing.T) {
 	t.Parallel()
-	state, _ := seatedRound(0, seat{id: "a", chips: 1000}, seat{id: "b", chips: 1000}, seat{id: "c", chips: 400})
-	assert.Len(t, CoWinners(state), 2)
+	places := func(seats ...seat) (places []int) {
+		state, _ := seatedRound(0, seats...)
+		for _, p := range MatchStandings(state, "a") {
+			places = append(places, p.Place)
+		}
+		return places
+	}
 
-	state, _ = seatedRound(0, seat{id: "a", chips: 1000}, seat{id: "b", chips: 1000, folded: true})
-	assert.Len(t, CoWinners(state), 2, "folding the last hand does not break a tie on chips")
-
-	state, _ = seatedRound(0, seat{id: "a", chips: 1400}, seat{id: "b", chips: 1000})
-	assert.Empty(t, CoWinners(state), "an outright winner")
-
-	state.Extra = "not poker"
-	assert.Empty(t, CoWinners(state), "a state that is not poker")
+	assert.Equal(t, []int{1, 1, 3}, places(seat{id: "a", chips: 1000}, seat{id: "b", chips: 1000}, seat{id: "c", chips: 400}))
+	assert.Equal(t, []int{1, 1}, places(seat{id: "a", chips: 1000}, seat{id: "b", chips: 1000, folded: true}),
+		"folding the last hand does not break a tie on chips")
+	assert.Equal(t, []int{1, 2}, places(seat{id: "a", chips: 1400}, seat{id: "b", chips: 1000}))
 }
 
 func TestWinningHand(t *testing.T) {
