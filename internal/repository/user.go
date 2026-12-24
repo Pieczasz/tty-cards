@@ -320,6 +320,8 @@ func (q *UserRepository) DeleteAccount(ctx context.Context, userID uuid.UUID) (e
 	ctx, span := tracer.Start(ctx, "db.DeleteAccount",
 		trace.WithAttributes(attribute.String("user_id", userID.String())))
 	defer func() { recordSpanResult(span, err); span.End() }()
+	// After a failure too: a connection lost once COMMIT was sent may have erased the account.
+	defer q.invalidateBestPlayers()
 
 	if err = transactRetrying(ctx, q.db, func(tx *gorm.DB) error {
 		return eraseUser(tx, userID)
@@ -329,8 +331,6 @@ func (q *UserRepository) DeleteAccount(ctx context.Context, userID uuid.UUID) (e
 		}
 		return fmt.Errorf("delete account transaction: %w", err)
 	}
-
-	q.invalidateBestPlayers()
 	return nil
 }
 

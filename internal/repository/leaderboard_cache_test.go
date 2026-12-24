@@ -106,6 +106,24 @@ func TestUserRepository_BestPlayersDoesNotRecacheAnErasedRow(t *testing.T) {
 	}
 }
 
+func TestUserRepository_BestPlayersIsReadAgainAfterAnErasureWhoseCommitMayHaveSucceeded(t *testing.T) {
+	t.Parallel()
+	database := testutil.SetupTestDB(t)
+	repo := repository.NewUserRepository(database)
+	users := seedLeaderboard(t, database, "erased", "kept")
+	_, release, reads := holdRankingsQueries(t, database)
+	release()
+	_, err := repo.BestPlayers(t.Context(), "", 10)
+	require.NoError(t, err)
+	loseTheConnectionAtCommit(t, database, "UPDATE ON users")
+
+	require.ErrorContains(t, repo.DeleteAccount(t.Context(), users[0].ID), "57P01")
+
+	_, err = repo.BestPlayers(t.Context(), "", 10)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), reads.Load(), "a name that may be erased is still served from the cache")
+}
+
 func TestUserRepository_BestPlayersSharesOneQueryPerMiss(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
