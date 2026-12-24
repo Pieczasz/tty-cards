@@ -437,12 +437,12 @@ func TestResumePlayer_WaitsForAReleaseThatClaimedAHoldWhoseTimerHadFired(t *test
 		m, l, _, guest := startedGame(t)
 		fired := make(chan struct{})
 		m.mu.Lock()
-		m.grace.arm(guest.ID, time.Nanosecond, func(gen uint64) {
+		m.grace.armLocked(guest.ID, time.Nanosecond, func(gen uint64) {
 			close(fired)
 			m.expireHold(guest, gen)
 		})
 		<-fired
-		h := m.grace.claimExpired(guest.ID, m.grace.pending[guest.ID].gen)
+		h := m.grace.claimExpiredLocked(guest.ID, m.grace.pending[guest.ID].gen)
 		m.mu.Unlock()
 		require.NotNil(t, h)
 		require.True(t, l.HasPlayer(guest))
@@ -496,7 +496,7 @@ func TestResumePlayer_RefusedOnceTheTimerHasFired(t *testing.T) {
 	m, l, _, guest := startedGame(t)
 	fired := make(chan struct{})
 	m.mu.Lock()
-	m.grace.arm(guest.ID, time.Nanosecond, func(uint64) { close(fired) })
+	m.grace.armLocked(guest.ID, time.Nanosecond, func(uint64) { close(fired) })
 	m.mu.Unlock()
 	<-fired
 

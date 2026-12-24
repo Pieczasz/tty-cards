@@ -350,5 +350,5 @@ func (m *Manager) removeLobbyLocked(l *Lobby) closing {
 // A hold outliving its mapping would later take the player out of their next table.
 func (m *Manager) unseatLocked(playerID string) {
 	delete(m.playerLobby, playerID)
-	m.grace.clear(playerID)
+	m.grace.clearLocked(playerID)
 }
