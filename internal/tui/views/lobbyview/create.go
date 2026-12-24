@@ -37,12 +37,14 @@ type createModel struct {
 }
 
 func NewCreate(global router.GlobalContext) tea.Model {
-	return &createModel{
+	m := &createModel{
 		global:      global,
 		isPrivate:   true,
 		maxPlayers:  defaultMaxPlayers,
 		gameOptions: global.Games,
 	}
+	m.clampMaxPlayers()
+	return m
 }
 
 func (m *createModel) Init() tea.Cmd {
