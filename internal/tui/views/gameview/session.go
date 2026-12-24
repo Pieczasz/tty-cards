@@ -215,6 +215,10 @@ func (s *Session) Submit(action game.Action) error {
 	return s.ActionErr
 }
 
+func (s *Session) MoveNotShownYet() bool {
+	return s.moveNotShownYet
+}
+
 func (s *Session) SelectedCard() (deck.Card, bool) {
 	if s.Selected < 0 || s.Selected >= len(s.Base.Hand) {
 		return deck.Card{}, false

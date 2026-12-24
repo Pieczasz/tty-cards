@@ -171,7 +171,9 @@ clockwise from the hero's left. Wire it the way `crazyeight` does:
 - `m.Overlay()` is the finale or the leave prompt. The finale shows cards left; a game
   that keeps score passes its own results to `m.OnMatchEnd`.
 - Submit through `m.Submit(action)`, which keeps the result in `m.ActionErr` and ignores
-  a second press until the next `Sync`. `m.RenderHero` draws the hand with that error
+  a second press until the next `Sync`. Do not sync right after it: the table's own event
+  does, and until then a key is about a table the player has not seen. `m.RenderHero` draws
+  the hand with that error
   (`gameview.RenderHeroBand` if your hero is not a hand of cards).
 - Key hints are `[]styles.Hint` drawn by `Theme.KeyBar` (`gameview.RenderBands` does it
   for you): lowercase verbs, `esc leave` while seated, `enter back to lobby` once it is over.

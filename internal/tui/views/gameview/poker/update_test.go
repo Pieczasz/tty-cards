@@ -20,6 +20,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func playKey(m *model, key string) tea.Cmd {
+	_, cmd := m.Update(tuitest.Key(key))
+	_, _ = m.Update(m.Listen()())
+	return cmd
+}
+
 func TestStepRaise_ClampsWithinTheLegalBandAndNeverWraps(t *testing.T) {
 	t.Parallel()
 	_, m := startedTable(t)
@@ -84,8 +90,7 @@ func TestConfirm_DealsTheNextHandInsteadOfLeaving(t *testing.T) {
 	require.False(t, m.matchComplete, "one hand is not the whole match")
 
 	heroDeals := m.canDeal()
-	_, cmd := m.Update(tuitest.Key("enter"))
-	assert.Nil(t, cmd, "enter between hands never navigates away")
+	assert.Nil(t, playKey(m, "enter"), "enter between hands never navigates away")
 	if !heroDeals {
 		assert.True(t, m.handComplete, "the hero cannot deal on another player's button")
 		require.NoError(t, engine.SubmitAction(engine.CurrentPlayerID(), logic.ActionNextHand{}))
@@ -417,6 +422,10 @@ func TestSubmit(t *testing.T) {
 
 		require.Error(t, m.ActionErr, "the player has to be told why nothing happened")
 		assert.Equal(t, street, m.street, "and the table has not moved")
+
+		_ = playKey(m, "c")
+		require.NoError(t, m.ActionErr, "a refused move does not hold up the next one")
+		assert.False(t, m.Base.MyTurn && m.street == street, "the call or check went through")
 	})
 
 	t.Run("acting out of turn never reaches the engine", func(t *testing.T) {
@@ -553,7 +562,7 @@ func TestAllIn_AsksOnceBeforeTheStackGoesIn(t *testing.T) {
 	require.True(t, m.Base.MyTurn)
 
 	_, _ = m.Update(tuitest.Key("a"))
-	_, _ = m.Update(tuitest.Key("y"))
+	_ = playKey(m, "y")
 
 	assert.Zero(t, m.heroSeat().Chips)
 	assert.True(t, m.heroSeat().AllIn)
@@ -643,7 +652,7 @@ func TestAllIn_EveryWayToShoveAsksTheSameQuestionFirst(t *testing.T) {
 			assert.Contains(t, tuitest.StripANSI(m.renderActionBar()), fmt.Sprintf("All in for %d?", stack))
 			assert.Equal(t, stack, m.heroSeat().Chips, "nothing is committed until the hero answers")
 
-			_, _ = m.Update(tuitest.Key("y"))
+			_ = playKey(m, "y")
 
 			assert.Zero(t, m.heroSeat().Chips)
 			assert.True(t, m.heroSeat().AllIn)
@@ -656,7 +665,7 @@ func TestAllIn_ARaiseShortOfTheStackGoesInWithoutAsking(t *testing.T) {
 	_, m := tableOnTurn(t, 3)
 
 	_, _ = m.Update(tuitest.Key("r"))
-	_, _ = m.Update(tuitest.Key("enter"))
+	_ = playKey(m, "enter")
 
 	assert.Nil(t, m.pendingAllIn)
 	assert.Equal(t, uint(100), m.heroSeat().Bet)

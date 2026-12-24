@@ -45,6 +45,9 @@ func (m *model) closeRaisePrompt(key string) bool {
 }
 
 func (m *model) handleTableKey(key string) {
+	if m.MoveNotShownYet() {
+		return
+	}
 	switch key {
 	case "f", "c":
 		if !m.raising {
@@ -142,11 +145,9 @@ func (m *model) submit(action game.Action) {
 	if m.HeroID() == "" || !m.Base.MyTurn {
 		return
 	}
-	if err := m.Submit(action); err != nil {
-		return
+	if m.Submit(action) == nil {
+		m.raising = false
 	}
-	m.raising = false
-	m.syncState()
 }
 
 var _ router.Closer = (*model)(nil)
