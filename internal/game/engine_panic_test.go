@@ -22,13 +22,9 @@ func (*standingsPanicRules) Standings(*State) []Placement { panic("rules bug in 
 
 func endedEvent(t *testing.T, events []Event) Event {
 	t.Helper()
-	for _, ev := range events {
-		if ev.Type == EventGameEnded {
-			return ev
-		}
-	}
-	t.Fatal("the end was never announced, so the lobby cannot finalize")
-	return Event{}
+	ended := slices.DeleteFunc(events, func(ev Event) bool { return ev.Type != EventGameEnded })
+	require.Len(t, ended, 1, "the lobby finalizes on the one announcement of the end")
+	return ended[0]
 }
 
 func TestEngine_SubmitAction_RulesPanicEndsTheTable(t *testing.T) {
