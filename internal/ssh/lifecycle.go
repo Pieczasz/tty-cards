@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -189,6 +190,7 @@ func (reg *sessionRegistry) recordSessionPanic(s ssh.Session, r any) {
 	observability.SSHPanicRecovered(ctx)
 	slog.ErrorContext(ctx, "critical panic recovered during ssh session",
 		"panic", r,
+		"stack", string(debug.Stack()),
 		"remote_addr", addrString(s.RemoteAddr()),
 	)
 }
