@@ -319,6 +319,10 @@ unnoticed for so long.
 
 ### Changed: configuration and metrics (operators)
 
+- **A backup is uploaded only to an rclone `crypt` remote.** With any other `BACKUP_REMOTE`,
+  `scripts/backup.sh` keeps the local archive, uploads nothing and fails.
+  `BACKUP_ALLOW_PLAINTEXT=1` uploads anyway.
+- A crash while answering the stats API, or in an ssh session, is logged at ERROR with its stack.
 - **A whole class can play from one address.** Compose allows 40 new accounts an hour per network
   (`REGISTRATION_LIMIT` and `REGISTRATION_LIMIT_WIDE`, before 5 and 20), and nginx allows 30 ssh
   connections per network (before 8). The defaults of a bare binary have not changed.
@@ -728,6 +732,10 @@ unnoticed for so long.
 
 ### Fixed: internals
 
+- A match that ends just after a migration added a column is no longer lost.
+- A deleted account's name leaves the leaderboard at once even when the database connection dies
+  as the deletion commits.
+- When a game breaks, the player reads that it has ended, not the internal error.
 - Ratings of players who have left are no longer kept in memory until the next restart.
 - Key bars stay cached however many different labels have been shown.
 - A match that finds Postgres out of connections is retried like any lost connection.
