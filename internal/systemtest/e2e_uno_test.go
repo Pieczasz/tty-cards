@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
-	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/game/poker"
@@ -22,18 +21,6 @@ const (
 	unoSlug = "uno"
 	unoGame = "Uno"
 )
-
-// Pass an untyped nil repo: a nil *rankedFinalizeRecorder is a non-nil interface and panics on casual writes.
-func unoManager(t *testing.T, repo db.MatchRepository) *lobby.Manager {
-	t.Helper()
-	m := lobby.NewManager(t.Context(), repo, catalog.NewRegistry())
-	t.Cleanup(func() {
-		if !m.WaitForFinalizers(20 * time.Second) {
-			t.Errorf("uno watchers did not drain")
-		}
-	})
-	return m
-}
 
 func unoLimits(t *testing.T) (minPlayers, maxPlayers int) {
 	t.Helper()
@@ -50,7 +37,7 @@ func TestUno_CasualTablesFinish(t *testing.T) {
 	for n := minPlayers; n <= maxPlayers; n++ {
 		t.Run(fmt.Sprintf("%d players", n), func(t *testing.T) {
 			t.Parallel()
-			m := unoManager(t, nil)
+			m, _ := newManager(t)
 			_, engine, players := startFilledLobby(t, m, unoSlug, n, false)
 			cards := unoCards(engine)
 			require.Positive(t, cards)
@@ -62,8 +49,7 @@ func TestUno_CasualTablesFinish(t *testing.T) {
 
 func TestUno_RankedLeaveFinalizesLeaver(t *testing.T) {
 	t.Parallel()
-	repo := newRankedFinalizeRecorder()
-	m := unoManager(t, repo)
+	m, repo := newManager(t)
 	_, maxPlayers := unoLimits(t)
 	n := min(4, maxPlayers)
 
@@ -81,20 +67,13 @@ func TestUno_RankedLeaveFinalizesLeaver(t *testing.T) {
 	assertUnoMatch(t, engine, players, cards)
 	requireLeft(t, engine, leaver.ID)
 
-	repo.awaitFinalize(t)
-	finalized := repo.calls()
-	require.Len(t, finalized, 1)
-	require.Equal(t, unoGame, finalized[0].gameName)
-	require.Len(t, finalized[0].userIDs(), len(players))
-	require.Contains(t, finalized[0].userIDs(), leaver.UserID)
-	for _, p := range players {
-		require.Contains(t, finalized[0].userIDs(), p.UserID)
-	}
+	match := repo.awaitOnlyMatch(t, m, rankedMatch, unoGame)
+	require.ElementsMatch(t, userIDs(players), match.userIDs())
 }
 
 func TestUno_IllegalActionsThenClock(t *testing.T) {
 	t.Parallel()
-	m := unoManager(t, nil)
+	m, _ := newManager(t)
 	_, engine, players := startFilledLobby(t, m, unoSlug, 3, false)
 	cards := unoCards(engine)
 
@@ -152,7 +131,7 @@ func TestUno_LeaveDuringReverseOrSkip(t *testing.T) {
 
 func TestUno_ConcurrentWrongSeat(t *testing.T) {
 	t.Parallel()
-	m := unoManager(t, nil)
+	m, _ := newManager(t)
 	_, engine, players := startFilledLobby(t, m, unoSlug, 4, false)
 	cards := unoCards(engine)
 
@@ -194,7 +173,7 @@ func TestUno_ConcurrentWrongSeat(t *testing.T) {
 
 func TestUno_RepeatedMatches(t *testing.T) {
 	t.Parallel()
-	m := unoManager(t, nil)
+	m, _ := newManager(t)
 	minPlayers, maxPlayers := unoLimits(t)
 	n := max(min(4, maxPlayers), minPlayers)
 
@@ -219,7 +198,7 @@ func leaveAfter(
 	done func(played deck.Rank, dir int8, opening deck.Rank) bool,
 ) {
 	t.Helper()
-	m := unoManager(t, nil)
+	m, _ := newManager(t)
 	l, engine, players := startFilledLobby(t, m, unoSlug, n, false)
 	cards := unoCards(engine)
 	driveUno(t, engine, cards, prefer, done)
