@@ -223,8 +223,8 @@ type play struct {
 	bots sync.WaitGroup
 }
 
-func (p *play) gameOver() { p.recorder.gameOver(); p.halt() }
-func (p *play) halt()     { p.once.Do(func() { close(p.stop) }) }
+func (p *play) recordGame() { p.recorder.recordGame(); p.halt() }
+func (p *play) halt()       { p.once.Do(func() { close(p.stop) }) }
 
 func startPlaying(tbl *table, host, guest *terminal) *play {
 	p := &play{recorder: &recorder{}, stop: make(chan struct{})}
