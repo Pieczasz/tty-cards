@@ -1118,3 +1118,25 @@ func TestKick_FollowsThePickedGuestNotTheRow(t *testing.T) {
 	press(m, "enter")
 	assert.Equal(t, []string{"dave"}, guests(), "a second enter must not reach whoever moved up")
 }
+
+func TestLobby_ARefusalGoesOnceTheSeatsChange(t *testing.T) {
+	t.Parallel()
+	m, _ := leaderView(t)
+	t.Cleanup(m.Close)
+	deliverEverything := func() {
+		for len(m.lobbyChan) > 0 {
+			_, _ = m.Update(lobbyMsg{Event: <-m.lobbyChan, src: m.lobbyChan})
+		}
+	}
+	press(m, "r")
+	deliverEverything()
+	require.Contains(t, m.View().Content, "need at least 2 players", "the refused start's own event leaves it up")
+
+	guest := lobby.NewPlayer(testUser(2, "bob"))
+	_, err := m.global.LobbyManager.JoinLobbyByCode(t.Context(), m.snap.Code, guest)
+	require.NoError(t, err)
+	deliverEverything()
+
+	require.Contains(t, m.View().Content, "bob")
+	assert.NotContains(t, m.View().Content, "need at least 2 players")
+}
