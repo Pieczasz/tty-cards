@@ -49,7 +49,7 @@ func (r *Rules) TimeoutAction(state *game.State) game.Action {
 func (r *Rules) TurnDuration(state *game.State) time.Duration {
 	extra := game.ExtraOf[State](state)
 	if !extra.HandComplete() || extra.MatchComplete {
-		return 0
+		return game.UseEngineDefault
 	}
 	return game.NextHandTurnDuration
 }
