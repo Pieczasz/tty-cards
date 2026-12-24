@@ -17,7 +17,7 @@ unnoticed for so long.
   of your account id so the other players at your old tables keep a readable match
   history. Refused while you are seated at a table, and the session ends once it
   is done. Closing the terminal after confirming does not cancel it.
-- **A separate limit on new accounts** - 5 per hour per client network by
+- **A separate limit on new accounts**: 5 per hour per client network by
   default, set with `REGISTRATION_LIMIT` and `REGISTRATION_WINDOW`. Playing on an
   existing account never touches that budget, and neither does a name that fails
   validation. `make loadtest` needs the limit raised on the server under test.
@@ -63,8 +63,7 @@ unnoticed for so long.
 ### Changed: identity
 
 - **Account ids are UUIDv7.** Postgres 18 generates them with `uuidv7()`; the
-  Go side uses the stdlib `uuid` package. Recreate the Postgres volume after a
-  schema rewrite: golang-migrate will checksum-fail otherwise.
+  Go side uses the stdlib `uuid` package.
 - **Usernames are unique regardless of case.** Once `Alice` exists, `alice` is
   taken; your name keeps the case you chose (`idx_users_username_lower`).
 - **Registration tells you why a name is invalid** (too long, a character that
@@ -313,6 +312,15 @@ unnoticed for so long.
 
 ### Changed: configuration and metrics (operators)
 
+- **New alert, `DatabaseUnreachable`**, when the backend cannot reach Postgres.
+- **A match result lost to a crash raises `MatchResultLost`**, as a failed write does, and
+  the log names the table, the players and how the match ended. It used to vanish.
+- **A mistake in `.env` is reported by line number.** The error used to quote the line,
+  password and all, into the log.
+- **A failed telemetry export and a crash in the UI library reach Loki whole**, not as
+  loose lines without a level.
+- **A game that fails to deal after a player leaves** logs "rules error ended the table",
+  not "rules panicked". Check any alert of yours that matches the old text.
 - Every out-of-range setting is named at once at boot, not one per restart.
 - A telemetry outage is logged once per failure to stderr as an error, at any
   `LOG_LEVEL`, and no longer feeds itself.
@@ -472,6 +480,9 @@ unnoticed for so long.
 
 ### Changed: terminal UI
 
+- **Pressing a key twice in Poker or Gin Rummy no longer plays a second move on cards you
+  have not seen.** A doubled `c` could call a raise and then act on the flop, and draw
+  then enter could throw away a card before it was on screen.
 - **Every seat fits at a crowded table.** Uno and Crazy Eights put the card count under
   a shortened name, and poker keeps the whole board, when the terminal is narrow.
 - **Uno's large cards print their colour letter**, `R5` like the compact ones, so the
@@ -683,6 +694,8 @@ unnoticed for so long.
 
 ### Fixed: internals
 
+- Ratings of players who have left are no longer kept in memory until the next restart.
+- Key bars stay cached however many different labels have been shown.
 - A match that finds Postgres out of connections is retried like any lost connection.
 - A failed connection to Postgres is logged as readable text.
 - `deck.Pile.Shuffle()` no longer returns an error nobody could trigger. Deals
@@ -738,6 +751,8 @@ unnoticed for so long.
 
 ### Testing
 
+- `make loadtest` no longer hangs when a server stops answering: such a session counts as
+  failed, and a second Ctrl-C ends the run at once.
 - Coverage is 90% or better in every package that is not pure wiring.
 - Property tests (`rapid`) for Elo's invariants, poker's "nobody loses chips
   nobody matched", and the auto-play move in four of the five games; poker has a
