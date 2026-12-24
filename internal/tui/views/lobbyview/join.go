@@ -241,14 +241,12 @@ func (m *joinModel) modeLabel() string {
 		return "casual"
 	case lobby.BrowseAny:
 	}
-	return anyFilter
+	return "any mode"
 }
 
 func (m *joinModel) gameIndex(slug string) int {
 	return slices.IndexFunc(m.games, func(g game.Module) bool { return g.Slug == slug })
 }
-
-const anyFilter = "any"
 
 func (m *joinModel) gameLabel() string {
 	slug := m.filter.Slug
@@ -258,18 +256,18 @@ func (m *joinModel) gameLabel() string {
 	if slug != "" {
 		return slug
 	}
-	return anyFilter
+	return "any game"
 }
 
 func (m *joinModel) filterLine() string {
-	tables := "all"
+	lobbies := "all lobbies"
 	if m.filter.OnlyWithRoom {
-		tables = "with seats"
+		lobbies = "with seats"
 	}
-	return m.global.Palette().KeyBar(0,
-		m.filterHint("g", "game: "+m.gameLabel()),
-		m.filterHint("m", "mode: "+m.modeLabel()),
-		m.filterHint("o", "tables: "+tables))
+	return m.global.Palette().KeyBar(m.textWidth(),
+		m.filterHint("g", m.gameLabel()),
+		m.filterHint("m", m.modeLabel()),
+		m.filterHint("o", lobbies))
 }
 
 func (m *joinModel) filterHint(key, label string) styles.Hint {
@@ -340,11 +338,13 @@ func (m *joinModel) renderList(rows int) string {
 	for i := start; i < end; i++ {
 		cells = append(cells, m.renderRow(m.entries[i], !m.writingCode && m.cursor == i))
 	}
-	pager := m.global.Palette().Dim.Render(
-		fmt.Sprintf("%d-%d of %d · ↑/↓ scroll", start+1, end, len(m.entries)))
+	pager := fmt.Sprintf("%d-%d of %d", start+1, end, len(m.entries))
+	if !m.writingCode {
+		pager += " · ↑/↓ scroll"
+	}
 	tbl := browseTable
 	tbl.PadTo = rows
-	return tbl.Render(m.global.Palette(), cells) + "\n" + besideMarker(pager)
+	return tbl.Render(m.global.Palette(), cells) + "\n" + besideMarker(m.global.Palette().Dim.Render(pager))
 }
 
 const noLobbiesMatch = "No lobbies match right now."
@@ -391,14 +391,20 @@ func (m *joinModel) View() tea.View {
 
 var (
 	codeEntryHints = []styles.Hint{{Key: components.KeyEnter, Label: "join"}, {Key: components.KeyEsc, Label: "cancel"}}
-	browseHints    = []styles.Hint{{Key: components.KeyEnter, Label: "join"}, {Key: "c", Label: "enter code"}}
+	enterCodeHint  = styles.Hint{Key: "c", Label: "enter code"}
+	browseHints    = []styles.Hint{{Key: components.KeyEnter, Label: "join"}, enterCodeHint}
+	emptyListHints = []styles.Hint{enterCodeHint}
 )
 
 func (m *joinModel) render() string {
 	if m.writingCode {
 		return views.RenderSeatedScreen(m.global.Terminal, screenTitle, codeEntryHints, m.renderContent)
 	}
-	return views.RenderScreen(m.global.Terminal, screenTitle, browseHints, m.renderContent)
+	hints := browseHints
+	if len(m.entries) == 0 {
+		hints = emptyListHints
+	}
+	return views.RenderScreen(m.global.Terminal, screenTitle, hints, m.renderContent)
 }
 
 func (m *joinModel) renderContent(contentHeight int) string {

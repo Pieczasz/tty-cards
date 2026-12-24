@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
@@ -257,7 +258,7 @@ func TestJoin_ViewShowsTheColumns(t *testing.T) {
 	assert.Contains(t, rendered, "Poker")
 	assert.Contains(t, rendered, "1/4", "seats taken over seats available")
 	assert.Contains(t, rendered, "ranked", "ranked or casual has to be visible before joining")
-	assert.Contains(t, rendered, "g game: any", "the active filters are on screen")
+	assert.Contains(t, rendered, "g any game", "the active filters are on screen")
 	assert.Contains(t, rendered, ">", "the selection marker sits left of the table")
 }
 
@@ -278,7 +279,7 @@ func TestJoin_OnlyTheMarkerHangsLeftOfTheText(t *testing.T) {
 	}
 
 	assert.Zero(t, columnOf("> Poker"))
-	for _, text := range []string{"g game:", "Game  ", "-----", "Poker", "1-1 of 1", "Have a private", "> 8-character"} {
+	for _, text := range []string{"g any game", "Game  ", "-----", "Poker", "1-1 of 1", "Have a private", "> 8-character"} {
 		assert.Equal(t, lg.Width(rowCursor), columnOf(text), text)
 	}
 }
@@ -320,13 +321,13 @@ func TestJoin_TheCodePromptFooterOffersOnlyItsOwnKeys(t *testing.T) {
 	pressJoin(t, view, "c")
 	out := tuitest.StripANSI(view.View().Content)
 
-	for _, swallowed := range []string{"c enter code", "g game", "m mode", "o tables:", "n new game", "p profile"} {
+	for _, swallowed := range []string{"c enter code", "g any game", "m any mode", "o with seats", "n new game", "p profile"} {
 		assert.NotContains(t, out, swallowed, "the code field takes this key as text")
 	}
 	assert.Contains(t, out, "enter join · esc cancel")
 
 	pressJoin(t, view, "esc")
-	assert.Contains(t, tuitest.StripANSI(view.View().Content), "g game", "browsing offers the filters again")
+	assert.Contains(t, tuitest.StripANSI(view.View().Content), "g any game", "browsing offers the filters again")
 }
 
 func TestJoin_ViewSaysWhenNothingMatches(t *testing.T) {
@@ -450,12 +451,12 @@ func TestJoin_AnErrorKeepsTheScreenCentred(t *testing.T) {
 			view.global.Theme = styles.NewTheme(true)
 			view.global.Width, view.global.Height = size.Width, size.Height
 			view.entries = manyTables(3)
-			before, _ := framedLine(t, tuitest.StripANSI(view.View().Content), "g game: any")
+			before, _ := framedLine(t, tuitest.StripANSI(view.View().Content), "g any game")
 
 			view.err = errors.New("invalid lobby code")
 			out := tuitest.StripANSI(view.View().Content)
 
-			after, _ := framedLine(t, out, "g game: any")
+			after, _ := framedLine(t, out, "g any game")
 			assert.Equal(t, before, after, "the filter line moved:\n%s", out)
 			assert.Contains(t, out, "Error: invalid lobby code")
 		})
@@ -693,10 +694,10 @@ func TestJoin_FilterLineNamesEveryFilter(t *testing.T) {
 		filter lobby.BrowseFilter
 		want   string
 	}{
-		{name: "the defaults", filter: lobby.BrowseFilter{OnlyWithRoom: true}, want: "g game: any · m mode: any · o tables: with seats"},
-		{name: "ranked only", filter: lobby.BrowseFilter{Mode: lobby.BrowseRanked}, want: "g game: any · m mode: ranked · o tables: all"},
-		{name: "casual only", filter: lobby.BrowseFilter{Mode: lobby.BrowseCasual}, want: "g game: any · m mode: casual · o tables: all"},
-		{name: "pinned to a game", filter: lobby.BrowseFilter{Slug: "poker"}, want: "g game: Poker · m mode: any · o tables: all"},
+		{name: "the defaults", filter: lobby.BrowseFilter{OnlyWithRoom: true}, want: "g any game · m any mode · o with seats"},
+		{name: "ranked only", filter: lobby.BrowseFilter{Mode: lobby.BrowseRanked}, want: "g any game · m ranked · o all lobbies"},
+		{name: "casual only", filter: lobby.BrowseFilter{Mode: lobby.BrowseCasual}, want: "g any game · m casual · o all lobbies"},
+		{name: "pinned to a game", filter: lobby.BrowseFilter{Slug: "poker"}, want: "g Poker · m any mode · o all lobbies"},
 	}
 
 	for _, tt := range tests {
@@ -718,7 +719,43 @@ func TestJoin_FilterLineNamesAGameWithNoTablesLeft(t *testing.T) {
 	view.games = nil
 	view.filter = lobby.BrowseFilter{Slug: testGameSlug}
 
-	assert.Equal(t, "g game: "+testGameName+" · m mode: any · o tables: all", tuitest.StripANSI(view.filterLine()))
+	assert.Equal(t, "g "+testGameName+" · m any mode · o all lobbies", tuitest.StripANSI(view.filterLine()))
+}
+
+func TestJoin_TheFiltersStayWholeOnOneRowAtEverySize(t *testing.T) {
+	t.Parallel()
+	view := newJoinModel(t, newManager(t))
+	view.entries = manyTables(20)
+	for _, size := range tuitest.FitSizes {
+		view.global.Width, view.global.Height = size.Width, size.Height
+		for _, g := range catalog.Modules(catalog.Games) {
+			for mode, label := range map[lobby.BrowseMode]string{lobby.BrowseAny: "any mode", lobby.BrowseRanked: "ranked", lobby.BrowseCasual: "casual"} {
+				for withRoom, lobbies := range map[bool]string{true: "with seats", false: "all lobbies"} {
+					view.global.Games = catalog.Modules(catalog.Games)
+					view.filter = lobby.BrowseFilter{Slug: g.Slug, Mode: mode, OnlyWithRoom: withRoom}
+					assert.Contains(t, tuitest.StripANSI(view.View().Content),
+						"g "+g.Name+" · m "+label+" · o "+lobbies, size.Name)
+				}
+			}
+		}
+	}
+}
+
+func TestJoin_OffersNoKeyThatDoesNothing(t *testing.T) {
+	t.Parallel()
+	view := newJoinModel(t, newManager(t))
+	screen := func() string { return tuitest.StripANSI(view.View().Content) }
+
+	assert.NotContains(t, screen(), "enter join", "there is no lobby to join")
+	assert.Contains(t, screen(), "c enter code · esc back")
+
+	view.entries = manyTables(20)
+	assert.Contains(t, screen(), "enter join · c enter code")
+	assert.Contains(t, screen(), "of 20 · ↑/↓ scroll")
+
+	pressJoin(t, view, "c")
+	assert.Contains(t, screen(), "of 20")
+	assert.NotContains(t, screen(), "scroll", "the code field has the keys")
 }
 
 func TestJoin_TheCursorStaysOnItsTableWhenAnotherCloses(t *testing.T) {
