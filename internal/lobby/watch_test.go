@@ -183,9 +183,10 @@ func TestWatchGame_PanicDoesNotEscape(t *testing.T) {
 	engine := game.NewEngine(stubRules{}, []*game.Player{{ID: "p1"}}, game.WithTurnTimeout(0))
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
-	feed := make(chan game.Event, 1)
-	feed <- game.Event{Type: game.EventGameEnded}
-	close(feed)
+	feed, err := engine.Subscribe()
+	require.NoError(t, err)
+	endHand(engine, stubWin)
+	require.True(t, engine.IsFinished())
 
 	require.NotPanics(t, func() {
 		m.watchGame(nil, gameStart{engine: engine, feed: feed, req: finalizeRequest{game: gameRef("TestGame")}})

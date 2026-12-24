@@ -169,7 +169,7 @@ func TestLobby_ToggleReady(t *testing.T) {
 	err = m.ToggleReady(guest)
 	require.NoError(t, err)
 
-	assert.Equal(t, inGame, l.state)
+	assert.True(t, l.InGame())
 	assert.NotNil(t, l.activeEngine)
 
 	mockRules.AssertExpectations(t)
@@ -227,6 +227,7 @@ func TestLobby_BasicGetters(t *testing.T) {
 	require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), mockPlayer("guest", testutil.UID(2)))))
 	assert.Len(t, l.Snapshot().Guests, 1)
 	assert.Nil(t, l.ActiveGame(), "a waiting table has no game to land in")
+	assert.False(t, l.InGame())
 }
 
 func TestLobby_StartGameAndBroadcasterEvents(t *testing.T) {

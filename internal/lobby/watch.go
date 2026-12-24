@@ -47,14 +47,20 @@ func (m *Manager) watchGame(l *Lobby, start gameStart) {
 	defer m.recoverGoroutine("watch")
 	engine := start.engine
 	defer engine.Unsubscribe(start.feed)
-	ctx := m.appCtx
-	slug := start.req.game.Slug
 	defer func() {
 		if n := engine.Dropped(); n > 0 {
-			observability.BroadcastDropped(ctx, "game", n)
+			observability.BroadcastDropped(m.appCtx, "game", n)
 		}
 	}()
 
+	countMissedTurnsUntilTheEnd(m.appCtx, start)
+	if engine.IsFinished() {
+		m.settle(l, finishedGame{start.req, engine, engine.EndReason()})
+	}
+}
+
+func countMissedTurnsUntilTheEnd(ctx context.Context, start gameStart) {
+	slug := start.req.game.Slug
 	for event := range start.feed {
 		switch event.Type {
 		case game.EventTurnTimedOut:
@@ -62,15 +68,9 @@ func (m *Manager) watchGame(l *Lobby, start gameStart) {
 		case game.EventPlayerIdle:
 			observability.PlayerIdleRemoved(ctx, slug)
 		case game.EventGameEnded:
-			m.settle(l, finishedGame{start.req, engine, event.Reason})
 			return
 		default:
 		}
-	}
-
-	// RemoveLobby can close the feed before a leave in flight ends the game on the closed engine.
-	if engine.IsFinished() {
-		m.settle(l, finishedGame{start.req, engine, engine.EndReason()})
 	}
 }
 
