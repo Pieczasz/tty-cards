@@ -45,6 +45,10 @@ unnoticed for so long.
 
 ### Documentation
 
+- **The website says how to join for the first time.** Pick a name, make an ssh key if you have
+  none, and send friends the lobby code. The link preview image names all five games.
+- **The website matches the game and holds still.** Uno cards show a color and a number, the live
+  panel keeps its height and says what it counts, and code in blog posts scrolls on a phone.
 - **Every document except `README.md`, `LICENSE`, `CLAUDE.md` and `AGENTS.md` now
   lives in [`docs/`](README.md)**, with `docs/README.md` as the index.
   `ARCHITECTURE.md` is `docs/architecture.md`, `ONBOARDING.md` is
