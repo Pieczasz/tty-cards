@@ -3,8 +3,6 @@ package router
 
 import (
 	"context"
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -151,15 +149,6 @@ func New(global GlobalContext) *Router {
 
 func (r *Router) Register(name Route, factory ViewFactory) {
 	r.views[name] = factory
-}
-
-func (r *Router) Routes() []Route {
-	return slices.Sorted(maps.Keys(r.views))
-}
-
-func (r *Router) HasRoute(name Route) bool {
-	_, ok := r.views[name]
-	return ok
 }
 
 type Closer interface {

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -22,6 +23,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+var ownRoutes = []router.Route{
+	router.RouteHome,
+	router.RouteProfile,
+	router.RouteLeaderboard,
+	router.RouteLobby,
+	router.RouteLobbyCreate,
+	router.RouteLobbyJoin,
+}
+
+func opensAScreen(r *router.Router, route router.Route) bool {
+	r.Close()
+	defer r.Close()
+	nothing := r.View().Content
+	r.Goto(route, router.Payload{})
+	return r.View().Content != nothing
+}
+
 func TestRegisterGameViews_EveryCatalogSlugResolves(t *testing.T) {
 	t.Parallel()
 
@@ -29,7 +47,7 @@ func TestRegisterGameViews_EveryCatalogSlugResolves(t *testing.T) {
 	registerGameViews(r, catalog.Games)
 
 	for _, e := range catalog.Games {
-		assert.Truef(t, r.HasRoute(router.GameRoute(e.Slug)),
+		assert.Truef(t, opensAScreen(r, router.GameRoute(e.Slug)),
 			"%s (slug %q) has no registered route", e.Name, e.Slug)
 	}
 }
@@ -58,8 +76,8 @@ func TestNew_MenusOfferTheGamesItRoutes(t *testing.T) {
 
 	require.Len(t, r.Global.Games, 1)
 	assert.Equal(t, only[0].Slug, r.Global.Games[0].Slug)
-	assert.True(t, r.HasRoute(router.GameRoute(only[0].Slug)))
-	assert.False(t, r.HasRoute(router.GameRoute(catalog.Games[0].Slug)), "a game not handed in has no route")
+	assert.True(t, opensAScreen(r, router.GameRoute(only[0].Slug)))
+	assert.False(t, opensAScreen(r, router.GameRoute(catalog.Games[0].Slug)), "a game not handed in has no route")
 }
 
 func TestNew_KeepsTheSessionPlayerItIsGiven(t *testing.T) {
@@ -74,15 +92,8 @@ func TestModel_RegistersEveryRoute(t *testing.T) {
 	t.Parallel()
 	r, _, _ := sessionModel(t)
 
-	for _, route := range []router.Route{
-		router.RouteHome,
-		router.RouteProfile,
-		router.RouteLeaderboard,
-		router.RouteLobby,
-		router.RouteLobbyCreate,
-		router.RouteLobbyJoin,
-	} {
-		assert.Truef(t, r.HasRoute(route), "%s is not registered", route)
+	for _, route := range ownRoutes {
+		assert.Truef(t, opensAScreen(r, route), "%s is not registered", route)
 	}
 }
 
@@ -241,9 +252,10 @@ func navigationIn(t *testing.T, cmd tea.Cmd) router.ChangeViewMsg {
 func TestModel_EveryRouteRendersInsideTheTerminal(t *testing.T) {
 	t.Parallel()
 
-	probe, _, _ := sessionModel(t)
-	routes := probe.Routes()
-	require.Contains(t, routes, router.RouteHome)
+	routes := slices.Clone(ownRoutes)
+	for _, e := range catalog.Games {
+		routes = append(routes, router.GameRoute(e.Slug))
+	}
 
 	for _, size := range tuitest.FitSizes {
 		for _, route := range routes {

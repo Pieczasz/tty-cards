@@ -41,17 +41,6 @@ func TestGameRoute(t *testing.T) {
 	assert.Greater(t, len(GameRoute("uno")), len(routeGamePrefix), "a slug contributes to its route")
 }
 
-func TestHasRoute(t *testing.T) {
-	t.Parallel()
-
-	r := New(GlobalContext{})
-	assert.False(t, r.HasRoute(RouteHome), "nothing is registered yet")
-
-	r.Register(RouteHome, func(GlobalContext, Payload) tea.Model { return MockModel{} })
-	assert.True(t, r.HasRoute(RouteHome))
-	assert.False(t, r.HasRoute(GameRoute("poker")), "an unregistered game is not routable")
-}
-
 func TestGlobalContext_RequestContext(t *testing.T) {
 	t.Parallel()
 
