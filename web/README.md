@@ -44,9 +44,9 @@ scripts/           make-og.mjs regenerates public/og.png
 ```
 
 Adding a game to `internal/catalog` means adding it to the `games` list in
-`src/pages/index.astro` and to the `games` command in
-`src/components/LiveTerminal.astro` too: the site is static and cannot read the
-registry.
+`src/pages/index.astro`, to the `games` command in
+`src/components/LiveTerminal.astro` and to `scripts/og-template.html` too: the site is
+static and cannot read the registry.
 
 ## Deploy
 
