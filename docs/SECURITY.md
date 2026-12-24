@@ -166,8 +166,8 @@ assumes. Breaking one is how a safe deployment becomes an unsafe one.
   enters the image build context. An archive is the whole user base, fingerprints
   included, **and the ssh host's private key**: whoever holds it can impersonate the
   server to every player. Send the off-host copy (`BACKUP_REMOTE`) to an rclone
-  `crypt` remote, and run `scripts/restore-drill.sh` on a schedule: it proves an
-  archive restores without touching the live database. Both restore a dump logged in
+  `crypt` remote (the script refuses any other unless told), and run
+  `scripts/restore-drill.sh` on a schedule: it proves an archive restores without touching the live database. Both restore a dump logged in
   as an ordinary role: one written by a compromised backend can carry code. What a
   restore after a break-in still cannot give you back is in
   [`operations.md`](operations.md), "What a restore cannot do".
