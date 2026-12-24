@@ -35,7 +35,6 @@ func (over finishedGame) logger() *slog.Logger {
 		"reason", over.reason.String(), "player_ids", over.playerIDs)
 }
 
-// Has to be deferred directly: recover returns nil when called any deeper.
 func (over finishedGame) recoverLostMatch(ctx context.Context) {
 	r := recover()
 	if r == nil {
@@ -45,19 +44,53 @@ func (over finishedGame) recoverLostMatch(ctx context.Context) {
 	observability.MatchFinalize(ctx, "error", over.isRanked)
 }
 
-func (m *Manager) finalize(over finishedGame) (written map[uuid.UUID]db.StoredRating) {
-	if m.matchRepo == nil {
+type matchRecorder struct {
+	repo db.MatchRepository
+}
+
+func (r matchRecorder) record(
+	ctx context.Context, over finishedGame, shuttingDown bool,
+) (written map[uuid.UUID]db.StoredRating) {
+	if r.repo == nil {
 		return nil
 	}
-	if over.game.Slug == "" {
-		over.logger().ErrorContext(m.appCtx, "finished match dropped; the lobby recorded no game")
-		observability.MatchFinalize(m.appCtx, "dropped", over.isRanked)
-		return nil
-	}
-	// Detached from the app context: a match ending during the drain must still be written.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.appCtx), finalizeTimeout)
+	// Detached so that a cancelled app context cannot lose a match. SIGTERM does not cancel it: cmd/server does, after the finalizers.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
 	defer cancel()
-	return m.persist(ctx, over)
+	res, ok := r.resultToRecord(ctx, over)
+	if !ok {
+		observability.MatchFinalize(ctx, "dropped", over.isRanked)
+		return nil
+	}
+	rated := over.isRanked && over.mayRate(ctx, shuttingDown)
+	written, err := r.write(ctx, res, rated)
+	if err != nil {
+		over.logger().ErrorContext(ctx, "record finished match", "error", err, "rated", rated)
+		observability.MatchFinalize(ctx, "error", over.isRanked)
+		return nil
+	}
+	observability.MatchFinalize(ctx, "ok", over.isRanked)
+	return written
+}
+
+func (r matchRecorder) resultToRecord(ctx context.Context, over finishedGame) (matchResult, bool) {
+	if over.game.Slug == "" {
+		over.logger().ErrorContext(ctx, "finished match dropped; the lobby recorded no game")
+		return matchResult{}, false
+	}
+	return over.result(ctx)
+}
+
+//nolint:wrapcheck // wrapping it again logged "finalize ranked match: finalize ranked match"
+func (r matchRecorder) write(ctx context.Context, res matchResult, rated bool) (map[uuid.UUID]db.StoredRating, error) {
+	switch {
+	case !rated:
+		return nil, r.repo.RecordCasualMatch(ctx, res.ref, res.casualSeats())
+	case res.interrupted:
+		return r.repo.FinalizeInterruptedMatch(ctx, res.ref, res.seats)
+	default:
+		return r.repo.FinalizeRankedMatch(ctx, res.ref, res.seats)
+	}
 }
 
 func unratedReason(reason game.EndReason, shuttingDown bool) string {
@@ -85,24 +118,7 @@ func (r matchResult) casualSeats() []db.Seat {
 	return r.seats
 }
 
-func (m *Manager) persist(ctx context.Context, over finishedGame) (written map[uuid.UUID]db.StoredRating) {
-	res, ok := over.resultToRecord(ctx)
-	if !ok {
-		observability.MatchFinalize(ctx, "dropped", over.isRanked)
-		return nil
-	}
-	rated := over.isRanked && m.mayRate(ctx, over)
-	written, err := m.recordFinishedMatch(ctx, res, rated)
-	if err != nil {
-		over.logger().ErrorContext(ctx, "record finished match", "error", err, "rated", rated)
-		observability.MatchFinalize(ctx, "error", over.isRanked)
-		return nil
-	}
-	observability.MatchFinalize(ctx, "ok", over.isRanked)
-	return written
-}
-
-func (over finishedGame) resultToRecord(ctx context.Context) (matchResult, bool) {
+func (over finishedGame) result(ctx context.Context) (matchResult, bool) {
 	standings := over.engine.Standings()
 	if len(standings) == 0 {
 		over.logger().WarnContext(ctx, "finished match had no standings; nothing recorded")
@@ -119,8 +135,8 @@ func (over finishedGame) resultToRecord(ctx context.Context) (matchResult, bool)
 	return res, true
 }
 
-func (m *Manager) mayRate(ctx context.Context, over finishedGame) bool {
-	why := unratedReason(over.reason, m.shuttingDown.Load())
+func (over finishedGame) mayRate(ctx context.Context, shuttingDown bool) bool {
+	why := unratedReason(over.reason, shuttingDown)
 	if why != "" {
 		slog.WarnContext(ctx, why, "lobby", over.lobbyCode, "game", over.game.Slug)
 	}
@@ -161,40 +177,4 @@ func (m *Manager) storeFreshRatingsLocked(slug string, written map[uuid.UUID]db.
 		}
 	}
 	return tables
-}
-
-//nolint:wrapcheck // wrapping it again logged "finalize ranked match: finalize ranked match"
-func (m *Manager) recordFinishedMatch(ctx context.Context, res matchResult, rated bool) (map[uuid.UUID]db.StoredRating, error) {
-	switch {
-	case !rated:
-		return nil, m.matchRepo.RecordCasualMatch(ctx, res.ref, res.casualSeats())
-	case res.interrupted:
-		return m.matchRepo.FinalizeInterruptedMatch(ctx, res.ref, res.seats)
-	default:
-		return m.matchRepo.FinalizeRankedMatch(ctx, res.ref, res.seats)
-	}
-}
-
-func (m *Manager) StopNewGames() {
-	m.watchers.Close()
-}
-
-func (m *Manager) BeginShutdown() {
-	m.stopRating()
-	for id := range m.heldSeats(nil) {
-		m.LeaveLobby(&game.Player{ID: id})
-	}
-}
-
-// The gate closes first: a game admitted after the flag could only end unrated.
-func (m *Manager) stopRating() {
-	m.watchers.Close()
-	m.shuttingDown.Store(true)
-}
-
-func (m *Manager) WaitForFinalizers(timeout time.Duration) bool {
-	m.stopRating()
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	return m.watchers.Wait(ctx)
 }

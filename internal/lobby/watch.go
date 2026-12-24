@@ -83,7 +83,7 @@ func (m *Manager) settle(l *Lobby, over finishedGame) {
 func (m *Manager) reopenAndRecord(l *Lobby, over finishedGame) (written map[uuid.UUID]db.StoredRating) {
 	defer over.recoverLostMatch(m.appCtx)
 	m.releaseFinishedGame(l)
-	return m.finalize(over)
+	return m.matches.record(m.appCtx, over, m.shuttingDown.Load())
 }
 
 func (m *Manager) releaseFinishedGame(l *Lobby) {
