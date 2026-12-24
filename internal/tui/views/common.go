@@ -30,6 +30,10 @@ func PlayerError(ctx context.Context, err error) error {
 	return errSomethingWentWrong
 }
 
+func ErrorLine(t *styles.Theme, err error, width int) string {
+	return lg.Wrap(t.ErrorText.Render("Error: "+err.Error()), width, "")
+}
+
 func SessionPlayerID(g router.GlobalContext) string {
 	if g.Player == nil {
 		return ""
