@@ -12,12 +12,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func red(t *styles.Theme) color.Color  { return t.SuitRed }
+func gold(t *styles.Theme) color.Color { return t.Selection }
+
 func testPicker() ChoicePicker {
 	return ChoicePicker{Title: "Pick a suit:", Choices: []Choice{
-		{Label: "Spades", Suit: deck.Spades},
-		{Label: "Hearts", Suit: deck.Hearts},
-		{Label: "Diamonds", Suit: deck.Diamonds},
-		{Label: "Clubs", Suit: deck.Clubs},
+		{Label: "Spades", Suit: deck.Spades, Tone: gold},
+		{Label: "Hearts", Suit: deck.Hearts, Tone: red},
+		{Label: "Diamonds", Suit: deck.Diamonds, Tone: red},
+		{Label: "Clubs", Suit: deck.Clubs, Tone: gold},
 	}}
 }
 
@@ -51,15 +54,13 @@ func TestChoicePicker_PickCommitsTheCellUnderTheCursor(t *testing.T) {
 func TestChoicePicker_RenderKeepsEachToneOnItsOwnCell(t *testing.T) {
 	t.Parallel()
 	th := styles.NewTheme(true)
-	red := func(t *styles.Theme) color.Color { return t.SuitRed }
-	gold := func(t *styles.Theme) color.Color { return t.Selection }
-
-	p := ChoicePicker{Choices: []Choice{{Label: "A"}, {Label: "B", Tone: red}, {Label: "C"}, {Label: "D", Tone: gold}}}
+	p := testPicker()
 	p.Show()
 
 	want := components.GridPicker{
-		Labels: []string{"A", "B", "C", "D"},
-		Colors: []color.Color{th.TextMuted, th.SuitRed, th.TextMuted, th.Selection},
+		Title:  "Pick a suit:",
+		Labels: []string{"Spades", "Hearts", "Diamonds", "Clubs"},
+		Colors: []color.Color{th.Selection, th.SuitRed, th.SuitRed, th.Selection},
 	}.Render(th)
 	assert.Equal(t, want, p.Render(th))
 }

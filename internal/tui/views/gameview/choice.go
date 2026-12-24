@@ -54,23 +54,9 @@ func (p *ChoicePicker) Render(t *styles.Theme) string {
 	if !p.Open {
 		return ""
 	}
-	labels := make([]string, len(p.Choices))
+	labels, tones := make([]string, len(p.Choices)), make([]color.Color, len(p.Choices))
 	for i, c := range p.Choices {
-		labels[i] = c.Label
+		labels[i], tones[i] = c.Label, c.Tone(t)
 	}
-	return components.GridPicker{Title: p.Title, Labels: labels, Colors: p.cellTones(t), Cursor: p.Cursor}.Render(t)
-}
-
-func (p *ChoicePicker) cellTones(t *styles.Theme) []color.Color {
-	var tones []color.Color
-	for i, c := range p.Choices {
-		if c.Tone == nil {
-			continue
-		}
-		for untoned := len(tones); untoned < i; untoned++ {
-			tones = append(tones, t.TextMuted)
-		}
-		tones = append(tones, c.Tone(t))
-	}
-	return tones
+	return components.GridPicker{Title: p.Title, Labels: labels, Colors: tones, Cursor: p.Cursor}.Render(t)
 }

@@ -26,10 +26,7 @@ func shedTableAt(width, height int) *ShedTable {
 	return &ShedTable{
 		Global: router.GlobalContext{Theme: styles.NewTheme(true), Width: width, Height: height},
 		Base:   BaseState{Phase: game.Playing, MyTurn: true, Hand: hand},
-		Picker: ChoicePicker{Title: "Pick:", Choices: []Choice{
-			{Label: "Spades", Suit: deck.Spades}, {Label: "Hearts", Suit: deck.Hearts},
-			{Label: "Diamonds", Suit: deck.Diamonds}, {Label: "Clubs", Suit: deck.Clubs},
-		}},
+		Picker: ChoicePicker{Title: "Pick:", Choices: testPicker().Choices},
 	}
 }
 
@@ -333,7 +330,7 @@ func TestShedTable_ThePickerIsNeverCutOffBetweenTheSideSeats(t *testing.T) {
 					tbl := shedTableAt(width, height)
 					tbl.Picker = ChoicePicker{Title: "Pick one:", Open: true}
 					for _, label := range labels {
-						tbl.Picker.Choices = append(tbl.Picker.Choices, Choice{Label: label})
+						tbl.Picker.Choices = append(tbl.Picker.Choices, Choice{Label: label, Tone: red})
 					}
 					for i := range opponents {
 						tbl.Base.Opponents = append(tbl.Base.Opponents,
