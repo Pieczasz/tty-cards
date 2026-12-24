@@ -283,6 +283,7 @@ func (m *model) handleLobbyEvent(msg lobby.Event) (tea.Model, tea.Cmd) {
 		return m.followStartedGame(msg)
 	case lobby.EventSettingsUpdated, lobby.EventPlayersUpdated:
 		return m.applyRosterChange()
+	case lobby.EventUnknown:
 	}
 	return m, listenToLobbyBroadcaster(m.lobbyChan)
 }
