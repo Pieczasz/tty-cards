@@ -2,6 +2,7 @@ package poker
 
 import (
 	"testing"
+	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -10,8 +11,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views"
-
-	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 	"github.com/stretchr/testify/assert"
