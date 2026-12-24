@@ -93,8 +93,7 @@ func TestFinalizeRankedMatchCountsADampedMatch(t *testing.T) {
 	require.NoError(t, gormDB.Create(&game).Error)
 	userIDs := make([]uuid.UUID, 0, 2)
 	for i := range 2 {
-		u := db.User{Username: fmt.Sprintf("metered%d", i)}
-		require.NoError(t, gormDB.Create(&u).Error)
+		u := createUser(t, gormDB, fmt.Sprintf("metered%d", i))
 		require.NoError(t, gormDB.Create(&db.Ranking{UserID: u.ID, GameID: game.ID, Elo: 1500, MatchesPlayed: 10}).Error)
 		userIDs = append(userIDs, u.ID)
 	}
