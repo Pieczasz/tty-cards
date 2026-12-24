@@ -46,13 +46,8 @@ type standing struct {
 	viewer bool
 }
 
-const youTag = " (you)"
-
 func (s standing) label(width int) string {
-	if !s.viewer {
-		return styles.Truncate(s.Name, width)
-	}
-	return styles.Truncate(s.Name, width-len(youTag)) + youTag
+	return views.SeatName(s.Name, s.viewer, width)
 }
 
 type outcome struct {

@@ -12,8 +12,7 @@ import (
 )
 
 const (
-	shortNameWidth = 12
-	factSeparator  = " · "
+	factSeparator = " · "
 )
 
 type wording struct {
@@ -118,11 +117,7 @@ func listNames(names []string) string {
 }
 
 func listShortNames(names []string) string {
-	short := make([]string, len(names))
-	for i, n := range names {
-		short[i] = styles.Truncate(n, shortNameWidth)
-	}
-	return listNames(short)
+	return listNames(gameview.ShortNames(names))
 }
 
 func countNames(names []string) string {
@@ -130,13 +125,4 @@ func countNames(names []string) string {
 		return listShortNames(names)
 	}
 	return fmt.Sprintf("%d players", len(names))
-}
-
-func firstFitting(width int, lines ...string) string {
-	for _, line := range lines {
-		if styles.Width(line) <= width {
-			return line
-		}
-	}
-	return lines[len(lines)-1]
 }

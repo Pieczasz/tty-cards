@@ -12,9 +12,8 @@ import (
 
 type ShedTable struct {
 	Session
-	Picker    ChoicePicker
-	Pack      components.Pack
-	standings []game.Standing
+	Picker ChoicePicker
+	Pack   components.Pack
 }
 
 type ShedMoves struct {
@@ -27,9 +26,6 @@ func (t *ShedTable) Sync(fn func(*game.State)) {
 	t.Session.Sync(fn)
 	if !t.Base.MyTurn {
 		t.Picker.Open = false
-	}
-	if t.Base.Phase == game.Finished {
-		t.standings = t.Bound.Standings()
 	}
 }
 
@@ -168,7 +164,7 @@ func (t *ShedTable) renderOffTable() string {
 	case t.Base.Phase != game.Finished:
 		return RenderWaitingScreen(t.Global.Terminal)
 	case finale.Wanted(t.Base.EndReason):
-		return renderShedResult(t.Global.Terminal, t.Base, t.standings, t.HeroID())
+		return t.renderResult()
 	}
 	var h HandOver
 	h.ApplyMatchEnd(t.Base, true)

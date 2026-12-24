@@ -98,7 +98,7 @@ func theLastPokerHandIsCalledDown(t *testing.T, tb table) {
 func everyoneElseLeaves(t *testing.T, tb table) {
 	t.Helper()
 	for _, p := range tb.engine.Snapshot().Players {
-		if p.Name != names[0] {
+		if p.ID != testutil.SeatID(1) {
 			tb.engine.RemovePlayer(p.ID)
 		}
 	}

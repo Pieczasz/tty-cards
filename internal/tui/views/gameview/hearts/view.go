@@ -21,7 +21,6 @@ var (
 )
 
 const (
-	nameColumnWidth  = 16
 	miniCardWidth    = 5
 	trickTakerMark   = " took it"
 	trickColumnWidth = miniCardWidth + len(trickTakerMark)
@@ -161,11 +160,10 @@ func (m *model) renderScoreboard() string {
 	h := gameview.HandOver{
 		Title:    fmt.Sprintf("HAND %d COMPLETE", m.handNumber),
 		Subtitle: m.moonShotLine(),
-		Header:   scoreboardHeader(),
-		Rows:     m.scoreboardRows(),
 		Hints:    m.DealHints(m.handNumber+1, gameview.LeaveHint),
 	}
-	h.ApplyMatchEnd(m.Base, m.matchComplete)
+	h.Header, h.Rows = m.scoreboard()
+	m.ApplyMatchEnd(&h, m.matchComplete)
 	return gameview.RenderHandOver(m.Global.Terminal, h)
 }
 
@@ -177,23 +175,21 @@ func (m *model) moonShotLine() string {
 	return fmt.Sprintf("%s shot the moon: +%d to everyone else", shooter, logic.PointsPerHand)
 }
 
-func scoreboardHeader() string {
-	return fmt.Sprintf("%-*s  %-*s  %4s  %5s", nameColumnWidth, "player", trickColumnWidth, "last trick", "hand", "total")
-}
-
-func (m *model) scoreboardRows() []string {
-	rows := make([]string, 0, len(m.Base.Seats))
-	for _, seat := range m.Base.Seats {
-		rows = append(rows, m.scoreboardRow(seat))
+func (m *model) scoreboard() (header string, rows []string) {
+	results := m.Results()
+	nameWidth := gameview.NameColumn(results)
+	for _, r := range results {
+		rows = append(rows, m.scoreboardRow(r, nameWidth))
 	}
-	return rows
+	header = fmt.Sprintf("%-*s  %-*s  %4s  %5s", nameWidth, gameview.NameHeading, trickColumnWidth, "last trick", "hand", "total")
+	return header, rows
 }
 
-func (m *model) scoreboardRow(seat game.PlayerSnapshot) string {
-	muted := m.Global.Palette().Muted
-	name := muted.Render(styles.PadTruncate(seat.Name, nameColumnWidth))
-	points := muted.Render(fmt.Sprintf("%4d  %5d", m.chargedPoints[seat.ID], m.cumulativeScores[seat.ID]))
-	return name + "  " + m.lastTrickCell(seat.ID) + "  " + points
+func (m *model) scoreboardRow(r gameview.Result, nameWidth int) string {
+	style := r.Style(m.Global.Palette())
+	name := style.Render(styles.PadTruncate(r.Label(nameWidth), nameWidth))
+	points := style.Render(fmt.Sprintf("%4d  %5d", m.chargedPoints[r.ID], m.cumulativeScores[r.ID]))
+	return name + "  " + m.lastTrickCell(r.ID) + "  " + points
 }
 
 func (m *model) lastTrickCell(playerID string) string {

@@ -86,7 +86,7 @@ func (m *model) renderPotDetail(width int) string {
 		named = append(named, fmt.Sprintf("side %d", pot))
 	}
 	sides := len(m.pots) - 1
-	return t.Muted.Render(firstFitting(width, strings.Join(named, factSeparator),
+	return t.Muted.Render(gameview.FirstFitting(width, strings.Join(named, factSeparator),
 		fmt.Sprintf("main %d + %d side", m.pots[0], sides), fmt.Sprintf("%d pots", len(m.pots))))
 }
 
@@ -183,7 +183,7 @@ func (m *model) renderSeatStack(s seat, width int) string {
 	if s.AllIn {
 		short = t.Muted.Render(strconv.FormatUint(uint64(s.Bet), 10)) + allIn
 	}
-	return firstFitting(width, t.Muted.Render(fmt.Sprintf("%s · bet %d", chips, s.Bet))+allIn, short)
+	return gameview.FirstFitting(width, t.Muted.Render(fmt.Sprintf("%s · bet %d", chips, s.Bet))+allIn, short)
 }
 
 func seatBadges(s seat) string {

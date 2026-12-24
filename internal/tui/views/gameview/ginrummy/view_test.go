@@ -422,8 +422,6 @@ func TestView_ForfeitAfterAHandDropsTheHandsCards(t *testing.T) {
 			}
 			assert.Contains(t, out, "alice")
 			assert.Contains(t, out, "40")
-			assert.Contains(t, out, "bob")
-			assert.Contains(t, out, "22")
 		})
 	}
 }

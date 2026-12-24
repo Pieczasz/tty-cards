@@ -37,6 +37,8 @@ type Session struct {
 
 	moveNotShownYet bool
 
+	standings []game.Standing
+
 	PlayedOut    bool
 	confirmLeave bool
 
@@ -108,6 +110,7 @@ func (s *Session) Sync(fn func(*game.State)) {
 	s.noteFirstSync()
 	if s.Base.Phase == game.Finished {
 		s.NoteResult(matchResult)
+		s.standings = s.Bound.Standings()
 	}
 	if s.refusedOn != "" && s.Base.CurrentPlayerID != s.refusedOn {
 		s.ActionErr, s.refusedOn = nil, ""
