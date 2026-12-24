@@ -578,6 +578,21 @@ func TestSession_ARefusalClearsWhenTheTurnMovesOn(t *testing.T) {
 	assert.NoError(t, s.ActionErr, "the refusal outlived the turn it was about")
 }
 
+func TestSession_ASecondMoveBeforeTheFirstIsShownIsNotAccepted(t *testing.T) {
+	t.Parallel()
+	engine, s := startedSession(t)
+	engine.WithState(func(state *game.State) { state.CurrentTurn = 0 })
+	s.Sync(nil)
+	cards := len(s.Base.Hand)
+
+	assert.True(t, s.SubmitOnTurn(crazyeight.ActionDrawCard{}))
+	assert.False(t, s.SubmitOnTurn(crazyeight.ActionDrawCard{}), "the table never got this one")
+	require.NoError(t, s.ActionErr, "and it is dropped without a complaint")
+
+	s.Sync(nil)
+	assert.Len(t, s.Base.Hand, cards+1)
+}
+
 func seatIDs(b BaseState) []string {
 	ids := make([]string, len(b.Seats))
 	for i, seat := range b.Seats {
