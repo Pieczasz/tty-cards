@@ -37,9 +37,9 @@ func RenderBands(term router.Terminal, top, player string, hints []styles.Hint, 
 
 func renderTopBand(term router.Terminal, top string) string {
 	if isSuperCompact(term.Width, term.Height) {
-		return styles.Clamp(term.Width, 0, top)
+		return styles.Clamp(term.Width, styles.Unlimited, top)
 	}
-	return styles.Clamp(term.Width, 0, styles.MarginTop(1, top))
+	return styles.Clamp(term.Width, styles.Unlimited, styles.MarginTop(1, top))
 }
 
 func renderBottomBand(term router.Terminal, player string, hints []styles.Hint) string {
@@ -51,7 +51,7 @@ func renderBottomBand(term router.Terminal, player string, hints []styles.Hint) 
 	} else {
 		band = styles.MarginBottom(1, styles.JoinVertical(lg.Center, player, styles.MarginTop(1, hintLine)))
 	}
-	return styles.Clamp(term.Width, 0, band)
+	return styles.Clamp(term.Width, styles.Unlimited, band)
 }
 
 func RenderTableRow(width, height int, left, center, right string) string {
