@@ -166,3 +166,21 @@ func randomName(rng *rand.Rand) string {
 	names := []string{"x", "alice", "longname_sixteen", "deleted_0123456789abcdef0123456789abcdef", "Zoë", "名前"}
 	return names[rng.IntN(len(names))]
 }
+
+func TestEveryFrame_ASuitKeepsItsColour(t *testing.T) {
+	t.Parallel()
+	for _, dark := range []bool{true, false} {
+		theme := styles.NewTheme(dark)
+		wrong := map[string]string{
+			"♠": boldFg(theme.SuitRed), "♣": boldFg(theme.SuitRed),
+			"♥": boldFg(theme.SuitDark), "♦": boldFg(theme.SuitDark),
+		}
+		for i, frame := range framesOf(New(heartsFour(), theme, 120, 40)) {
+			for _, row := range parseStyled(frame) {
+				for _, c := range row {
+					require.False(t, c.pen != "" && c.pen == wrong[c.glyph], "frame %d draws %s in the other colour", i, c.glyph)
+				}
+			}
+		}
+	}
+}

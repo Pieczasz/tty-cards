@@ -133,14 +133,11 @@ func (st *stage) noise(col, row int) (glyph, pen string) {
 	const symbols = "#%&*+=?$@"
 	h := cellHash(st.outcome.seed, col, row, st.frame/2)
 	if h%2 == 0 {
-		return pick(st.outcome.Glyphs, h>>8), pick(st.pens.particles, h>>16)
+		ink := int((h >> 8) % uint64(len(st.pens.particles))) //nolint:gosec // G115: smaller than the number of inks
+		return inItsInk(st.outcome.Glyphs, ink), st.pens.particles[ink]
 	}
 	i := (h >> 8) % uint64(len(symbols))
 	return symbols[i : i+1], st.pens.heading
-}
-
-func pick(from []string, h uint64) string {
-	return from[h%uint64(len(from))]
 }
 
 func cellHash(seed uint64, col, row, frame int) uint64 {
