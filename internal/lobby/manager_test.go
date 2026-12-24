@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime"
 	"testing"
+	"testing/cryptotest"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
@@ -120,6 +121,20 @@ func TestManager_GenerateLobbyCode(t *testing.T) {
 	m.mu.Unlock()
 	require.NoError(t, err)
 	assert.True(t, validCode(code), "a generated code must pass the join check: %q", code)
+}
+
+//nolint:paralleltest // seeds the process-wide crypto/rand
+func TestManager_CreateLobbyRefusesATableWithoutACode(t *testing.T) {
+	m := newTestManager(t, nil)
+	cryptotest.SetGlobalRandom(t, 1)
+	for _, p := range testutil.Players(lobbyCodeAttempts) {
+		_, err := m.CreateLobby(p, WithCardGame("testgame"))
+		require.NoError(t, err)
+	}
+
+	cryptotest.SetGlobalRandom(t, 1)
+	_, err := m.CreateLobby(mockPlayer("late", testutil.UID(99)), WithCardGame("testgame"))
+	require.ErrorContains(t, err, "generate lobby code")
 }
 
 func TestManager_BrowseLobbiesCacheAndSorting(t *testing.T) {
