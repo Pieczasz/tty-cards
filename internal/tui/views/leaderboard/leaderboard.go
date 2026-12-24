@@ -44,6 +44,7 @@ type boardFilter struct {
 
 type model struct {
 	global      router.GlobalContext
+	board       db.Leaderboard
 	rankings    []db.Ranking
 	err         error
 	filters     []boardFilter
@@ -54,13 +55,13 @@ type model struct {
 	exhausted   bool
 }
 
-func New(global router.GlobalContext) tea.Model {
+func New(global router.GlobalContext, board db.Leaderboard) tea.Model {
 	filters := make([]boardFilter, 1, 1+len(global.Games))
 	filters[0] = boardFilter{label: filterAll}
 	for _, mod := range global.Games {
 		filters = append(filters, boardFilter{label: mod.Name, slug: mod.Slug})
 	}
-	return &model{global: global, filters: filters, loading: true}
+	return &model{global: global, board: board, filters: filters, loading: true}
 }
 
 type loadedMsg struct {
@@ -120,11 +121,11 @@ func (m *model) load(limit, wantPage int) tea.Cmd {
 	}
 	m.querying = true
 	gameSlug := m.gameFilter()
-	reqCtx, leaderboard := m.global.RequestContext(), m.global.Leaderboard
+	reqCtx, board := m.global.RequestContext(), m.board
 	return m.global.Load(func() tea.Msg {
 		ctx, cancel := context.WithTimeout(reqCtx, views.RequestTimeout)
 		defer cancel()
-		rankings, err := leaderboard.BestPlayers(ctx, gameSlug, limit)
+		rankings, err := board.BestPlayers(ctx, gameSlug, limit)
 		return loadedMsg{rankings: rankings, err: err, gameSlug: gameSlug, wantPage: wantPage, limit: limit}
 	})
 }

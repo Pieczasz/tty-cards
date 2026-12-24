@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
@@ -72,8 +71,6 @@ type GlobalContext struct {
 	Terminal
 
 	Player       *game.Player
-	Profiles     db.Profiles
-	Leaderboard  db.Leaderboard
 	LobbyManager *lobby.Manager
 	Games        []game.Module
 	// SessionCtx outlives the session: it ends with the SSH connection, which sibling channels share.

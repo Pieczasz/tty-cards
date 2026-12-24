@@ -45,7 +45,7 @@ func TestGallery(t *testing.T) {
 				LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry()),
 				Games:        catalog.Modules(catalog.Games),
 				Theme:        theme, Width: width, Height: height,
-			})
+			}, nil)
 			if loaded != nil {
 				m, _ = m.Update(*loaded)
 			}

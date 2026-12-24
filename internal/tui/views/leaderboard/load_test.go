@@ -27,9 +27,8 @@ func TestUpdate_FilterKeysHeldWhileAQueryIsInFlightStartNoSecondQuery(t *testing
 	var queried []string
 	m := New(router.GlobalContext{
 		Width: 100, Height: 40,
-		Games:       []game.Module{{Name: "Poker", Slug: "poker"}, {Name: "Uno", Slug: "uno"}},
-		Leaderboard: queriedSlugs(&queried),
-	})
+		Games: []game.Module{{Name: "Poker", Slug: "poker"}, {Name: "Uno", Slug: "uno"}},
+	}, queriedSlugs(&queried))
 	first := m.Init()
 	require.NotNil(t, first)
 
@@ -53,7 +52,7 @@ func TestGoPage_PageKeysHeldWhileAFetchIsInFlightStartNoSecondFetch(t *testing.T
 	t.Parallel()
 	var queried []string
 	m := board(t, boardRows(t))
-	m.global.Leaderboard = queriedSlugs(&queried)
+	m.board = queriedSlugs(&queried)
 
 	_, fetch := m.Update(tuitest.Key("down"))
 	require.NotNil(t, fetch)
@@ -70,7 +69,7 @@ func TestGoPage_PageKeysHeldWhileAFetchIsInFlightStartNoSecondFetch(t *testing.T
 func failedBoard(t *testing.T, repo fakeUsers) *model {
 	t.Helper()
 	m := board(t, 0)
-	m.global.Leaderboard = repo
+	m.board = repo
 	m.Update(loadedMsg{err: errors.New("connection refused"), limit: maxRowsPerPage})
 	require.Error(t, m.err)
 	return m

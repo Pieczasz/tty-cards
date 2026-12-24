@@ -32,7 +32,7 @@ func loaded(t *testing.T, msg profileLoadedMsg) *model {
 	t.Helper()
 	global := router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 40,
 		Games: catalog.Modules(catalog.Games)}
-	updated, _ := New(global).Update(msg)
+	updated, _ := New(global, nil).Update(msg)
 	m, ok := updated.(*model)
 	require.True(t, ok)
 	return m
@@ -185,7 +185,7 @@ func TestView_FitsTheTerminal(t *testing.T) {
 				Theme: styles.NewTheme(true), Width: size.Width, Height: size.Height,
 				Player: lobby.NewPlayer(&db.User{ID: testutil.UID(99), Username: "alice"}),
 			}
-			updated, _ := New(global).Update(profileLoadedMsg{user: user, history: history})
+			updated, _ := New(global, nil).Update(profileLoadedMsg{user: user, history: history})
 			m, ok := updated.(*model)
 			require.True(t, ok)
 
@@ -302,7 +302,7 @@ func TestInit(t *testing.T) {
 
 	t.Run("no user yet means no query", func(t *testing.T) {
 		t.Parallel()
-		assert.Nil(t, New(router.GlobalContext{}).Init())
+		assert.Nil(t, New(router.GlobalContext{}, nil).Init())
 	})
 
 	t.Run("a signed-in user loads their own profile", func(t *testing.T) {
@@ -317,7 +317,7 @@ func TestInit(t *testing.T) {
 		}
 		user := alice()
 
-		cmd := New(router.GlobalContext{Player: lobby.NewPlayer(user), Profiles: repo}).Init()
+		cmd := New(router.GlobalContext{Player: lobby.NewPlayer(user)}, repo).Init()
 		require.NotNil(t, cmd)
 		_, ok := cmd().(profileLoadedMsg)
 
@@ -534,9 +534,9 @@ func deletingModel(t *testing.T, err error) (*model, *int) {
 	}}
 	global := router.GlobalContext{
 		Theme: styles.NewTheme(true), Width: 100, Height: 40,
-		Player: lobby.NewPlayer(alice()), Profiles: repo,
+		Player: lobby.NewPlayer(alice()),
 	}
-	updated, _ := New(global).Update(profileLoadedMsg{user: alice()})
+	updated, _ := New(global, repo).Update(profileLoadedMsg{user: alice()})
 	m, ok := updated.(*model)
 	require.True(t, ok)
 	return m, &calls
@@ -768,7 +768,7 @@ func TestRenderConfirm_KeepsThePromptAtTheMinimumSize(t *testing.T) {
 		Theme: styles.NewTheme(true), Width: styles.MinWidth, Height: styles.MinHeight,
 		Player: lobby.NewPlayer(&db.User{ID: testutil.UID(99)}),
 	}
-	m, ok := New(global).(*model)
+	m, ok := New(global, nil).(*model)
 	require.True(t, ok)
 	m.phase = deleteConfirming
 
@@ -796,7 +796,7 @@ func TestRenderContent_StacksBothTablesOnANarrowTallTerminal(t *testing.T) {
 
 func TestView_SaysItIsLoadingUntilTheProfileArrives(t *testing.T) {
 	t.Parallel()
-	m := New(router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 40})
+	m := New(router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 40}, nil)
 
 	assert.Contains(t, m.View().Content, "Loading profile...")
 }
