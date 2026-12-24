@@ -11,10 +11,11 @@
       :root {
         --bg: #0b0b0b;
         --fg: #fafafa;
-        --dim: #949494;
+        --dim: #b4b4b4;
         --accent: #ffd700;
         --face: #eeeeee;
-        --suit-red: #ff6b6b;
+        --suit-red: #ff9494;
+        --suit-dark: #dddddd;
         --frame: #2e2e2e;
       }
       body {
@@ -115,8 +116,9 @@
       .card .s {
         font-size: 30px;
         font-weight: 400;
+        color: var(--suit-dark);
       }
-      .red {
+      .card .red {
         color: var(--suit-red);
       }
       .foot {
@@ -124,6 +126,7 @@
         left: 84px;
         bottom: 66px;
         font-size: 24px;
+        line-height: 1.6;
         color: var(--dim);
       }
     </style>
@@ -135,9 +138,9 @@
     <div class="cmd">
       <span class="p">$</span><span>ssh tty.cards</span><span class="cur">▊</span>
     </div>
-    <p class="sub">poker and crazy eights, in your terminal</p>
+    <p class="sub">five card games in your terminal</p>
 
-    <div class="foot">no download | no account | free</div>
+    <div class="foot">crazy eights, poker, uno, hearts, gin rummy<br />nothing to install or sign up for | free</div>
 
     <div class="cards">
       <div class="card"><span>A</span><span class="s">♠</span></div>
