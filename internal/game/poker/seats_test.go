@@ -175,8 +175,7 @@ func TestSeatsFor_RevealsNoOtherHandBeforeAShowdownAndNoFoldedHandEver(t *testin
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		n := rapid.IntRange(MinPlayers, MaxPlayers).Draw(t, "players")
-		stock := deck.New(deck.Standard())
-		stock.Shuffle()
+		stock := deck.New(rapid.Permutation(deck.Standard()).Draw(t, "stock"))
 		state := &game.State{Phase: game.Playing}
 		extra := &State{Seats: map[string]*Seat{}, ReachedShowdown: rapid.Bool().Draw(t, "showdown")}
 		for i := range n {

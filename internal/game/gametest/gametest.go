@@ -5,15 +5,24 @@ import (
 	"encoding/json"
 	"log/slog"
 	"sync"
+	"testing"
+	"testing/cryptotest"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 
 	"github.com/stretchr/testify/require"
+	"pgregory.net/rapid"
 )
 
 type ForeignAction struct{}
 
 func (ForeignAction) Name() string { return "gametest.ForeignAction" }
+
+// SeedDeals lets rapid replay every deal and first seat. It seeds the whole process, so its test cannot be parallel.
+func SeedDeals(t *testing.T, rt *rapid.T) {
+	t.Helper()
+	cryptotest.SetGlobalRandom(t, rapid.Uint64().Draw(rt, "deal seed"))
+}
 
 type TB interface {
 	require.TestingT

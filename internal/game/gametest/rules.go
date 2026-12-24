@@ -30,23 +30,13 @@ const (
 
 func RunRules(t *testing.T, g Game) {
 	t.Helper()
-	cases := []struct {
-		name string
-		run  func(t *testing.T, g Game)
-	}{
-		{"a match played by the clock alone ends", clockOnlyMatchEnds},
-		{"another game's move is refused", foreignMoveIsRefused},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			c.run(t, g)
-		})
-	}
+	t.Run("a match played by the clock alone ends", func(t *testing.T) { clockOnlyMatchEnds(t, g) })
+	t.Run("another game's move is refused", func(t *testing.T) { foreignMoveIsRefused(t, g) })
 }
 
 func clockOnlyMatchEnds(t *testing.T, g Game) {
 	rapid.Check(t, func(rt *rapid.T) {
+		SeedDeals(t, rt)
 		engine := g.table(rt, g.drawSeats(rt))
 		defer engine.Close()
 
@@ -77,6 +67,7 @@ func foreignMoveIsRefused(t *testing.T, g Game) {
 func SoakAmongRandomMoves(t *testing.T, g Game) {
 	t.Helper()
 	rapid.Check(t, func(rt *rapid.T) {
+		SeedDeals(t, rt)
 		engine := g.table(rt, g.drawSeats(rt))
 		defer engine.Close()
 		// rapid's own ranges favour small numbers, and would end most tables within a few moves.
