@@ -226,15 +226,6 @@ func playerByID(t *testing.T, players []*game.Player, id string) *game.Player {
 	return nil
 }
 
-func otherSeatID(players []*game.Player, id string) string {
-	for _, p := range players {
-		if p.ID != id {
-			return p.ID
-		}
-	}
-	return ""
-}
-
 func requireLeft(t *testing.T, engine *game.Engine, id string) {
 	t.Helper()
 	for _, s := range engine.Standings() {

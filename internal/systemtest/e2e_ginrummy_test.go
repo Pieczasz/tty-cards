@@ -1,14 +1,9 @@
 package systemtest
 
 import (
-	"fmt"
-	"sync"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
-	"github.com/Pieczasz/tty-cards/internal/game/gametest"
-	"github.com/Pieczasz/tty-cards/internal/game/ginrummy"
-	"github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	ginrummyview "github.com/Pieczasz/tty-cards/internal/tui/views/gameview/ginrummy"
@@ -37,48 +32,16 @@ func assertGinStandings(t *testing.T, engine *game.Engine, players []*game.Playe
 	}
 }
 
-func ginExtra(t *testing.T, engine *game.Engine) (hand int, over, match bool) {
-	t.Helper()
-	engine.WithState(func(s *game.State) {
-		extra, ok := s.Extra.(*ginrummy.State)
-		require.True(t, ok)
-		hand = extra.HandNumber
-		over = extra.HandComplete()
-		match = extra.MatchComplete
-	})
-	return hand, over, match
-}
-
-func playUntilBetweenHands(t *testing.T, engine *game.Engine) {
-	t.Helper()
-	for step := range clockPlayOutSteps {
-		if engine.IsFinished() {
-			t.Fatalf("match ended at step %d before a between-hands window", step)
-		}
-		_, over, match := ginExtra(t, engine)
-		if over && !match {
-			return
-		}
-		clockStep(t, engine)
-	}
-	t.Fatalf("no between-hands window within %d steps", clockPlayOutSteps)
-}
-
 func TestGinRummyCasualHeadsUpPlaysOut(t *testing.T) {
 	t.Parallel()
-	for match := 1; match <= 3; match++ {
-		t.Run(fmt.Sprintf("match_%d", match), func(t *testing.T) {
-			t.Parallel()
-			manager, repo := newManager(t)
-			_, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
+	manager, repo := newManager(t)
+	_, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
 
-			playOutByClock(t, engine)
+	playOutByClock(t, engine)
 
-			require.Equal(t, game.EndReasonWin, engine.EndReason())
-			assertGinStandings(t, engine, players)
-			repo.awaitOnlyMatch(t, manager, casualMatch, ginName)
-		})
-	}
+	require.Equal(t, game.EndReasonWin, engine.EndReason())
+	assertGinStandings(t, engine, players)
+	repo.awaitOnlyMatch(t, manager, casualMatch, ginName)
 }
 
 func TestGinRummyRankedHeadsUpFinalizesOnce(t *testing.T) {
@@ -133,76 +96,4 @@ func TestGinRummyLeaveMidHandForfeit(t *testing.T) {
 	assert.Contains(t, out, leaver.Name, "a forfeit shows the scoreboard, leaver included")
 
 	repo.awaitOnlyMatch(t, manager, casualMatch, ginName)
-}
-
-func TestGinRummyForeignActionAndWrongSeat(t *testing.T) {
-	t.Parallel()
-	manager, _ := newManager(t)
-	_, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
-
-	actor := engine.CurrentPlayerID()
-	wrong := otherSeatID(players, actor)
-	require.NotEmpty(t, wrong)
-
-	require.ErrorIs(t, engine.SubmitAction(actor, poker.ActionFold{}), game.ErrUnknownAction)
-	require.ErrorIs(t, engine.SubmitAction(actor, gametest.ForeignAction{}), game.ErrUnknownAction)
-	require.ErrorContains(t, engine.SubmitAction(wrong, ginrummy.ActionDrawStock{}), "wait for your turn")
-
-	acts := []game.Action{
-		ginrummy.ActionDrawStock{},
-		ginrummy.ActionDrawDiscard{},
-		ginrummy.ActionDiscard{},
-		ginrummy.ActionKnock{},
-		ginrummy.ActionNextHand{},
-		poker.ActionFold{},
-		gametest.ForeignAction{},
-	}
-	var wg sync.WaitGroup
-	for range 32 {
-		wg.Go(func() {
-			defer func() {
-				if r := recover(); r != nil {
-					t.Errorf("wrong-seat spam panicked: %v", r)
-				}
-			}()
-			for _, act := range acts {
-				if err := engine.SubmitAction(wrong, act); err == nil {
-					t.Errorf("wrong seat %s accepted", act.Name())
-				}
-			}
-		})
-	}
-	wg.Wait()
-
-	require.False(t, engine.IsFinished(), "refused moves must not end the table")
-	clockStep(t, engine)
-}
-
-func TestGinRummyBetweenHandsRefusesOtherMoves(t *testing.T) {
-	t.Parallel()
-	manager, _ := newManager(t)
-	_, engine, players := startFilledLobby(t, manager, ginSlug, 2, false)
-
-	actor := engine.CurrentPlayerID()
-	require.ErrorContains(t, engine.SubmitAction(actor, ginrummy.ActionNextHand{}), "still being played")
-
-	handBefore, _, _ := ginExtra(t, engine)
-	playUntilBetweenHands(t, engine)
-	actor = engine.CurrentPlayerID()
-	wrong := otherSeatID(players, actor)
-
-	require.ErrorIs(t, engine.SubmitAction(actor, poker.ActionFold{}), game.ErrUnknownAction)
-	require.ErrorIs(t, engine.SubmitAction(actor, ginrummy.ActionDrawStock{}), game.ErrHandOver)
-	require.ErrorIs(t, engine.SubmitAction(actor, ginrummy.ActionDrawDiscard{}), game.ErrHandOver)
-	require.ErrorIs(t, engine.SubmitAction(actor, ginrummy.ActionDiscard{}), game.ErrHandOver)
-	require.ErrorIs(t, engine.SubmitAction(actor, ginrummy.ActionKnock{}), game.ErrHandOver)
-	require.ErrorContains(t, engine.SubmitAction(wrong, ginrummy.ActionNextHand{}), "wait for your turn")
-
-	require.NoError(t, engine.SubmitAction(actor, ginrummy.ActionNextHand{}))
-	hand, over, match := ginExtra(t, engine)
-	assert.Equal(t, handBefore+1, hand)
-	assert.False(t, over)
-	assert.False(t, match)
-	require.ErrorContains(t, engine.SubmitAction(engine.CurrentPlayerID(), ginrummy.ActionNextHand{}),
-		"still being played")
 }

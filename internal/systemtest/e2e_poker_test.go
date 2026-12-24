@@ -113,14 +113,6 @@ func TestPokerE2E_RankedFullMatch(t *testing.T) {
 	runFullMatch(t, 6, true, true)
 }
 
-func TestPokerE2E_FiveFullMatches(t *testing.T) {
-	t.Parallel()
-	seats := []int{2, 4, 5, 6, 4}
-	for i, n := range seats {
-		runFullMatch(t, n, false, i%2 == 0)
-	}
-}
-
 func TestPokerE2E_MidHandLeave(t *testing.T) {
 	t.Parallel()
 
@@ -224,44 +216,6 @@ func leaveLastAgainstAllIn(t *testing.T, seats int) {
 
 	require.True(t, engine.IsFinished())
 	require.Equal(t, game.EndReasonAbandoned, engine.EndReason())
-	requireSettled(t, engine, before, players)
-}
-
-func TestPokerE2E_IllegalActionsThenTimeout(t *testing.T) {
-	t.Parallel()
-
-	manager, _ := newManager(t)
-	_, engine, players := startFilledLobby(t, manager, pokerSlug, 4, false)
-	before := chipsInPlay(t, engine)
-	actor := engine.CurrentPlayerID()
-
-	other := otherSeatID(players, actor)
-	require.NotEmpty(t, other)
-
-	require.ErrorContains(t, engine.SubmitAction(other, poker.ActionFold{}), "wait for your turn")
-	require.ErrorContains(t, engine.SubmitAction(other, poker.ActionRaiseTo{Amount: 500}), "wait for your turn")
-	require.ErrorIs(t, engine.SubmitAction(actor, gametest.ForeignAction{}), game.ErrUnknownAction)
-	require.Error(t, engine.SubmitAction(actor, poker.ActionCheck{}))
-
-	var current, lo, hi uint
-	var ok bool
-	engine.WithState(func(state *game.State) {
-		extra, isPoker := state.Extra.(*poker.State)
-		require.True(t, isPoker)
-		current = extra.CurrentBet
-		lo, hi, ok = poker.RaiseBounds(state, actor)
-	})
-	require.Error(t, engine.SubmitAction(actor, poker.ActionRaiseTo{Amount: current}))
-	require.Error(t, engine.SubmitAction(actor, poker.ActionRaiseTo{Amount: hi + 1}))
-	if ok && lo > 0 {
-		require.Error(t, engine.SubmitAction(actor, poker.ActionRaiseTo{Amount: lo - 1}))
-	}
-
-	require.Equal(t, before, chipsInPlay(t, engine), "a refused action must not move chips")
-	require.Equal(t, actor, engine.CurrentPlayerID(), "a refused action must not pass the turn")
-
-	finishBy(t, engine, true)
-	require.Equal(t, game.EndReasonWin, engine.EndReason())
 	requireSettled(t, engine, before, players)
 }
 

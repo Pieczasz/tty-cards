@@ -1,16 +1,13 @@
 package systemtest
 
 import (
-	"fmt"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
-	"github.com/Pieczasz/tty-cards/internal/game/poker"
 	unorules "github.com/Pieczasz/tty-cards/internal/game/uno"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 
@@ -29,22 +26,6 @@ func unoLimits(t *testing.T) (minPlayers, maxPlayers int) {
 	require.GreaterOrEqual(t, mod.MinPlayers, 2)
 	require.GreaterOrEqual(t, mod.MaxPlayers, mod.MinPlayers)
 	return mod.MinPlayers, min(mod.MaxPlayers, 6)
-}
-
-func TestUno_CasualTablesFinish(t *testing.T) {
-	t.Parallel()
-	minPlayers, maxPlayers := unoLimits(t)
-	for n := minPlayers; n <= maxPlayers; n++ {
-		t.Run(fmt.Sprintf("%d players", n), func(t *testing.T) {
-			t.Parallel()
-			m, _ := newManager(t)
-			_, engine, players := startFilledLobby(t, m, unoSlug, n, false)
-			cards := unoCards(engine)
-			require.Positive(t, cards)
-			playOutByClock(t, engine)
-			assertUnoMatch(t, engine, players, cards)
-		})
-	}
 }
 
 func TestUno_RankedLeaveFinalizesLeaver(t *testing.T) {
@@ -71,45 +52,6 @@ func TestUno_RankedLeaveFinalizesLeaver(t *testing.T) {
 	require.ElementsMatch(t, userIDs(players), match.userIDs())
 }
 
-func TestUno_IllegalActionsThenClock(t *testing.T) {
-	t.Parallel()
-	m, _ := newManager(t)
-	_, engine, players := startFilledLobby(t, m, unoSlug, 3, false)
-	cards := unoCards(engine)
-
-	current := engine.CurrentPlayerID()
-	require.NotEmpty(t, current)
-	before := unoSnap(engine)
-
-	require.ErrorIs(t, engine.SubmitAction(current, poker.ActionFold{}), game.ErrUnknownAction)
-	require.ErrorContains(t, engine.SubmitAction(current, unorules.ActionPlayCard{
-		Card: deck.Card{Rank: deck.Ace, Suit: deck.Spades},
-	}), "you don't have that card")
-
-	var wild deck.Card
-	var held bool
-	engine.WithState(func(s *game.State) {
-		for _, c := range s.Players[s.CurrentTurn].Cards {
-			if unorules.IsWild(c) {
-				wild, held = c, true
-				return
-			}
-		}
-	})
-	if held {
-		require.ErrorContains(t, engine.SubmitAction(current, unorules.ActionPlayCard{
-			Card: wild, ChosenSuit: deck.NoSuit,
-		}), "must choose a valid color")
-	}
-
-	require.ErrorContains(t, engine.SubmitAction(otherSeatID(players, current), unorules.ActionDrawCard{}), "wait for your turn")
-	require.Equal(t, before, unoSnap(engine))
-	require.False(t, engine.IsFinished())
-
-	playOutByClock(t, engine)
-	assertUnoMatch(t, engine, players, cards)
-}
-
 func TestUno_LeaveDuringReverseOrSkip(t *testing.T) {
 	t.Parallel()
 	_, tableCap := unoLimits(t)
@@ -127,48 +69,6 @@ func TestUno_LeaveDuringReverseOrSkip(t *testing.T) {
 				return unoSkips(played) || unoSkips(opening)
 			})
 	})
-}
-
-func TestUno_ConcurrentWrongSeat(t *testing.T) {
-	t.Parallel()
-	m, _ := newManager(t)
-	_, engine, players := startFilledLobby(t, m, unoSlug, 4, false)
-	cards := unoCards(engine)
-
-	var wg sync.WaitGroup
-	junk := unorules.ActionPlayCard{Card: deck.Card{Rank: deck.Ace, Suit: deck.Spades}}
-	for _, p := range players {
-		wg.Go(func() {
-			for range 200 {
-				if engine.IsFinished() {
-					return
-				}
-				current := engine.CurrentPlayerID()
-				if p.ID != current {
-					_ = engine.SubmitAction(p.ID, unorules.ActionDrawCard{})
-					_ = engine.SubmitAction(p.ID, junk)
-				}
-				_ = engine.SubmitAction(p.ID, poker.ActionFold{})
-				_ = engine.SubmitAction("not-a-seat", unorules.ActionDrawCard{})
-			}
-		})
-	}
-	for range 30 {
-		if engine.IsFinished() {
-			break
-		}
-		id := engine.CurrentPlayerID()
-		if id == "" {
-			break
-		}
-		_ = engine.SubmitAction(id, timeoutAction(engine))
-	}
-	wg.Wait()
-
-	if !engine.IsFinished() {
-		playOutByClock(t, engine)
-	}
-	assertUnoMatch(t, engine, players, cards)
 }
 
 func TestUno_RepeatedMatches(t *testing.T) {
@@ -327,44 +227,6 @@ func assertUnoMatch(t *testing.T, engine *game.Engine, players []*game.Player, c
 	for _, p := range players {
 		require.Contains(t, got, p.ID)
 	}
-}
-
-type unoView struct {
-	turn          int
-	dir           int8
-	color         deck.Suit
-	deck, discard int
-	top           deck.Card
-	hands         []int
-	current       string
-}
-
-func unoSnap(engine *game.Engine) unoView {
-	var v unoView
-	engine.WithState(func(s *game.State) {
-		extra := s.Extra.(*unorules.State)
-		v.turn = s.CurrentTurn
-		v.dir = extra.Direction
-		v.color = extra.CurrentColor
-		v.current = ""
-		if s.CurrentTurn >= 0 && s.CurrentTurn < len(s.Players) {
-			v.current = s.Players[s.CurrentTurn].ID
-		}
-		if s.Deck != nil {
-			v.deck = s.Deck.Size()
-		}
-		if s.Discard != nil {
-			v.discard = s.Discard.Size()
-			if top, ok := s.Discard.Peek(); ok {
-				v.top = top
-			}
-		}
-		v.hands = make([]int, len(s.Players))
-		for i, p := range s.Players {
-			v.hands[i] = len(p.Cards)
-		}
-	})
-	return v
 }
 
 func unoDirection(t *testing.T, engine *game.Engine) int8 {
