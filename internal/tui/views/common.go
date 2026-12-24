@@ -98,14 +98,14 @@ func keyBar(term router.Terminal, hints []styles.Hint) string {
 	return term.Palette().KeyBar(styles.InnerWidth(term.Width), hints...)
 }
 
-func HandleCommonMsg(msg tea.Msg, global *router.GlobalContext) (bool, tea.Cmd) {
+func HandleCommonMsg(msg tea.Msg, global *router.GlobalContext) (tea.Cmd, bool) {
 	if global.Apply(msg) {
-		return true, nil
+		return nil, true
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == components.KeyQuit {
-		return true, tea.Quit
+		return tea.Quit, true
 	}
-	return false, nil
+	return nil, false
 }
 
 func RenderScreen(term router.Terminal, title string, localActions []styles.Hint, content func(height int) string) string {

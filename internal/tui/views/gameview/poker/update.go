@@ -3,6 +3,7 @@ package poker
 import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
+	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 
 	tea "charm.land/bubbletea/v2"
@@ -37,7 +38,7 @@ func (m *model) answerAllInPrompt(key string) bool {
 }
 
 func (m *model) closeRaisePrompt(key string) bool {
-	if key != "esc" || !m.raising {
+	if key != components.KeyEsc || !m.raising {
 		return false
 	}
 	m.raising = false
@@ -59,11 +60,11 @@ func (m *model) handleTableKey(key string) {
 		m.beginRaise()
 	case "1", "2", "3", "4":
 		m.addChip(key)
-	case "[", "h", "left":
+	case "[", "h", components.KeyLeft:
 		m.stepRaise(-1)
-	case "]", "l", "right":
+	case "]", "l", components.KeyRight:
 		m.stepRaise(+1)
-	case "enter":
+	case components.KeyEnter:
 		m.confirm()
 	}
 }

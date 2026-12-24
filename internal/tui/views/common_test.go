@@ -105,7 +105,7 @@ func TestHandleCommonMsg(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{Width: 10, Height: 5}
 
-		handled, cmd := views.HandleCommonMsg(tea.WindowSizeMsg{Width: 120, Height: 50}, &g)
+		cmd, handled := views.HandleCommonMsg(tea.WindowSizeMsg{Width: 120, Height: 50}, &g)
 
 		assert.True(t, handled)
 		assert.Nil(t, cmd)
@@ -118,13 +118,13 @@ func TestHandleCommonMsg(t *testing.T) {
 		g := router.GlobalContext{Theme: styles.NewTheme(true)}
 		require.True(t, g.Palette().Dark)
 
-		handled, cmd := views.HandleCommonMsg(tea.BackgroundColorMsg{Color: color.White}, &g)
+		cmd, handled := views.HandleCommonMsg(tea.BackgroundColorMsg{Color: color.White}, &g)
 
 		assert.True(t, handled)
 		assert.Nil(t, cmd)
 		assert.False(t, g.Palette().Dark, "a light terminal must not keep the dark palette")
 
-		handled, _ = views.HandleCommonMsg(tea.BackgroundColorMsg{Color: color.Black}, &g)
+		_, handled = views.HandleCommonMsg(tea.BackgroundColorMsg{Color: color.Black}, &g)
 		assert.True(t, handled)
 		assert.True(t, g.Palette().Dark)
 	})
@@ -134,7 +134,7 @@ func TestHandleCommonMsg(t *testing.T) {
 		g := router.GlobalContext{Player: lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"})}
 		p := &game.Player{ID: testutil.UID(1).String(), UserID: testutil.UID(1), Name: "alice"}
 
-		handled, cmd := views.HandleCommonMsg(router.UpdatePlayer(p)(), &g)
+		cmd, handled := views.HandleCommonMsg(router.UpdatePlayer(p)(), &g)
 
 		assert.True(t, handled)
 		assert.Nil(t, cmd)
@@ -145,7 +145,7 @@ func TestHandleCommonMsg(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{}
 
-		handled, cmd := views.HandleCommonMsg(tuitest.Key("ctrl+c"), &g)
+		cmd, handled := views.HandleCommonMsg(tuitest.Key("ctrl+c"), &g)
 
 		assert.True(t, handled)
 		require.NotNil(t, cmd)
@@ -161,7 +161,7 @@ func TestHandleCommonMsg(t *testing.T) {
 			tuitest.Key("enter"),
 			{Code: 'c'},
 		} {
-			handled, cmd := views.HandleCommonMsg(key, &g)
+			cmd, handled := views.HandleCommonMsg(key, &g)
 			assert.False(t, handled, "%s must reach the view", key.String())
 			assert.Nil(t, cmd)
 		}
@@ -171,7 +171,7 @@ func TestHandleCommonMsg(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{}
 
-		handled, cmd := views.HandleCommonMsg("something else", &g)
+		cmd, handled := views.HandleCommonMsg("something else", &g)
 
 		assert.False(t, handled)
 		assert.Nil(t, cmd)

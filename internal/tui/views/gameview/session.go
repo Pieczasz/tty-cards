@@ -127,7 +127,7 @@ func (s *Session) Dispatch(msg tea.Msg, sync func(), handleKey func(key string) 
 }
 
 func (s *Session) handleFrame(msg tea.Msg, sync func()) (tea.Cmd, bool) {
-	if handled, cmd := views.HandleCommonMsg(msg, &s.Global); handled {
+	if cmd, handled := views.HandleCommonMsg(msg, &s.Global); handled {
 		return cmd, true
 	}
 
