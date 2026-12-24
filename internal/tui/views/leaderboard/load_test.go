@@ -70,7 +70,7 @@ func failedBoard(t *testing.T, repo fakeUsers) *model {
 	t.Helper()
 	m := board(t, 0)
 	m.board = repo
-	m.Update(loadedMsg{err: errors.New("connection refused"), limit: maxRowsPerPage})
+	m.Update(loadedMsg{err: errors.New("connection refused")})
 	require.Error(t, m.err)
 	return m
 }
