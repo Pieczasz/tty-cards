@@ -13,11 +13,11 @@ type account struct {
 	mu   sync.Mutex
 	gen  uint64
 	conn any
-	sess Displaceable
+	sess displaceable
 	refs int
 }
 
-type Displaceable interface {
+type displaceable interface {
 	Displace(withConnection bool)
 }
 
@@ -59,7 +59,7 @@ func (t *SessionTracker) unref(userID uuid.UUID, a *account) {
 	}
 }
 
-func (t *SessionTracker) Connect(userID uuid.UUID, conn any, sess Displaceable) (uint64, error) {
+func (t *SessionTracker) Connect(userID uuid.UUID, conn any, sess displaceable) (uint64, error) {
 	a := t.acquire(userID)
 	defer t.unref(userID, a)
 	a.mu.Lock()
