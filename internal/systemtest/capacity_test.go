@@ -62,8 +62,8 @@ func openTable(t *testing.T, manager *lobby.Manager, idx, n int) *lobby.Lobby {
 	}
 	l := seatPlayers(t, manager, players,
 		lobby.WithCardGame(pokerSlug), lobby.WithMaxPlayers(9), lobby.WithPrivate(false))
-	t.Cleanup(func() { manager.RemoveLobby(l.Code()) })
 	readyAll(t, manager, players)
+	t.Cleanup(l.ActiveGame().Close)
 	return l
 }
 

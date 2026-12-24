@@ -305,16 +305,6 @@ func (m *Manager) vacateGuest(host, target *game.Player) (departure, error) {
 	return departure{bc: l.broadcaster, event: EventPlayersUpdated}, nil
 }
 
-func (m *Manager) RemoveLobby(code string) {
-	m.mu.Lock()
-	var gone closing
-	if l, exists := m.lobbies[code]; exists {
-		gone = m.removeLobbyLocked(l)
-	}
-	m.mu.Unlock()
-	gone.close(m.appCtx)
-}
-
 type closing struct {
 	engine *game.Engine
 	bc     *broadcaster.Broadcaster[Event]

@@ -128,7 +128,7 @@ func newTestManager(tb testing.TB, repo db.MatchRepository) *Manager {
 	return newManagerFor(tb, repo, testGames)
 }
 
-// Only RemoveLobby ends a started game's watcher; without this teardown goleak trips.
+// A game nobody finishes keeps its watcher; without this teardown goleak trips.
 func newManagerFor(tb testing.TB, repo db.MatchRepository, games *game.Registry) *Manager {
 	tb.Helper()
 	m := NewManager(tb.Context(), repo, games)

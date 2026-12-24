@@ -111,7 +111,7 @@ func TestReleaseSession_GivesUpTheSeatBeforeTheSlot(t *testing.T) {
 	_, _ = testsession.New(t, srv, nil).Output("")
 
 	<-reconnected
-	assert.True(t, table.HasPlayer(guestPlayer), "the reconnected session lost the seat it just took")
+	assert.True(t, seatedAt(table, guestPlayer), "the reconnected session lost the seat it just took")
 	assert.Equal(t, table, manager.FindLobbyByPlayer(guestPlayer), "and the index disagrees with the roster")
 }
 

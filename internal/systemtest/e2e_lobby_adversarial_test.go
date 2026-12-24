@@ -57,7 +57,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		lower := strings.ToLower(l.Code())
 		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), lower, guest)), "invalid lobby code")
 		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)))
-		require.True(t, l.HasPlayer(guest))
+		require.True(t, seatedAt(l, guest))
 	})
 
 	t.Run("full_and_double_join", func(t *testing.T) {
@@ -94,7 +94,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		require.Nil(t, manager.FindLobbyByPlayer(guest))
 
 		require.NoError(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)))
-		require.True(t, l.HasPlayer(guest))
+		require.True(t, seatedAt(l, guest))
 		require.NotContains(t, browseCodes(manager, guest), l.Code(), "the code path must not publish the table")
 	})
 
@@ -129,7 +129,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		require.Error(t, manager.Kick(ps[0], ps[2]))
 		require.NoError(t, manager.Kick(ps[0], ps[1]))
 		require.Nil(t, manager.FindLobbyByPlayer(ps[1]))
-		require.False(t, l.HasPlayer(ps[1]))
+		require.False(t, seatedAt(l, ps[1]))
 		require.ErrorContains(t, manager.ToggleReady(ps[1]), "not in lobby")
 
 		next, err := manager.CreateLobby(ps[1], lobby.WithCardGame("uno"), lobby.WithMaxPlayers(2))
@@ -160,7 +160,7 @@ func TestE2E_LobbyJoinRefusals(t *testing.T) {
 		host := nPlayers(2, 1)[0]
 		l := mustCreate(t, manager, host, "poker", 2, false)
 		require.ErrorContains(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), prober)), "too many")
-		require.False(t, l.HasPlayer(prober))
+		require.False(t, seatedAt(l, prober))
 		require.Nil(t, manager.FindLobbyByPlayer(prober))
 	})
 
@@ -251,11 +251,11 @@ func TestE2E_JoinRaces(t *testing.T) {
 			if got[0] == a {
 				other = b
 			}
-			require.False(t, other.HasPlayer(p))
+			require.False(t, seatedAt(other, p))
 			manager.LeaveLobby(p)
 			require.Nil(t, manager.FindLobbyByPlayer(p))
-			require.False(t, a.HasPlayer(p))
-			require.False(t, b.HasPlayer(p))
+			require.False(t, seatedAt(a, p))
+			require.False(t, seatedAt(b, p))
 		}
 		assertSettled(t, manager, []string{a.Code(), b.Code()}, hosts)
 	})
@@ -600,7 +600,7 @@ func TestE2E_ReconnectOverlap(t *testing.T) {
 		wg.Go(func() { manager.ResumePlayer(t.Context(), guest) })
 		waitOrFail(t, &wg, 5*time.Second)
 		require.Same(t, l, manager.FindLobbyByPlayer(guest))
-		require.True(t, l.HasPlayer(guest))
+		require.True(t, seatedAt(l, guest))
 		require.Equal(t, 2, l.Snapshot().Players())
 	}
 
@@ -611,7 +611,7 @@ func TestE2E_ReconnectOverlap(t *testing.T) {
 		waitOrFail(t, &wg, 5*time.Second)
 		require.Same(t, l, manager.FindLobbyByPlayer(guest))
 		require.Equal(t, 2, l.Snapshot().Players())
-		require.False(t, l.HasPlayer(other))
+		require.False(t, seatedAt(l, other))
 	}
 
 	require.Error(t, joinErr(manager.JoinLobbyByCode(t.Context(), l.Code(), guest)))
@@ -656,7 +656,7 @@ func TestE2E_CrackPlayingAndSpamCreate(t *testing.T) {
 		manager.LeaveLobby(leaver)
 		manager.DisconnectPlayer(t.Context(), leaver)
 		manager.ResumePlayer(t.Context(), leaver)
-		require.False(t, l.HasPlayer(leaver))
+		require.False(t, seatedAt(l, leaver))
 		require.Nil(t, manager.FindLobbyByPlayer(leaver))
 		require.Nil(t, l.Seat(leaver.ID))
 		require.Equal(t, 2, l.Snapshot().Players())
@@ -691,7 +691,7 @@ func TestE2E_CrackPlayingAndSpamCreate(t *testing.T) {
 		require.Equal(t, 2, l.Snapshot().Players())
 
 		require.ErrorContains(t, manager.Kick(players[0], players[1]), "cannot kick during a game")
-		require.True(t, l.HasPlayer(players[1]))
+		require.True(t, seatedAt(l, players[1]))
 		_, err := manager.CreateLobby(players[0], lobby.WithCardGame("poker"))
 		require.ErrorContains(t, err, "already in a lobby")
 
@@ -784,7 +784,7 @@ func TestE2E_CrackPlayingAndSpamCreate(t *testing.T) {
 		fresh := mustCreate(t, manager, players[0], "poker", 2, false)
 		require.Equal(t, 1, fresh.Snapshot().Players())
 		if fresh.Code() == codes[0] {
-			require.False(t, fresh.HasPlayer(players[1]))
+			require.False(t, seatedAt(fresh, players[1]))
 			return
 		}
 		_, err := manager.FindLobbyByCode(codes[0])
@@ -861,7 +861,7 @@ func assertSettled(t *testing.T, m *lobby.Manager, codes []string, players []*ga
 			require.Falsef(t, ok, "%s sits at %s and %s", p.ID, prev, code)
 			seated[p.ID] = code
 			require.Same(t, l, m.FindLobbyByPlayer(p))
-			require.True(t, l.HasPlayer(p))
+			require.True(t, seatedAt(l, p))
 		}
 	}
 	playing, open := m.Stats()
@@ -873,6 +873,6 @@ func assertSettled(t *testing.T, m *lobby.Manager, codes []string, players []*ga
 			continue
 		}
 		require.Equal(t, l.Code(), seated[p.ID])
-		require.True(t, l.HasPlayer(p))
+		require.True(t, seatedAt(l, p))
 	}
 }
