@@ -295,10 +295,10 @@ func (s *Session) LeaveConfirmScreen() (string, bool) {
 		return "", false
 	}
 	if s.PlayedOut {
-		return renderGameNotice(s.Global, playingTitle, "Leave the table? You keep your place.", playedOutHints...), true
+		return renderGameNotice(s.Global.Terminal, playingTitle, "Leave the table? You keep your place.", playedOutHints...), true
 	}
 	question := s.Global.Palette().WarningText.Render("Leave and forfeit this game?")
-	return renderGameNotice(s.Global, playingTitle, question, forfeitHints...), true
+	return renderGameNotice(s.Global.Terminal, playingTitle, question, forfeitHints...), true
 }
 
 var forfeitHints = []styles.Hint{{Key: "y", Label: "leave and forfeit"}, {Label: "any other key keeps playing"}}

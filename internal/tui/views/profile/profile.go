@@ -174,12 +174,12 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *model) View() tea.View {
 	switch m.phase {
 	case deleteConfirming:
-		return tea.NewView(views.RenderSeatedScreen(m.global, screenTitle, deleteHints, m.renderContent))
+		return tea.NewView(views.RenderSeatedScreen(m.global.Terminal, screenTitle, deleteHints, m.renderContent))
 	case deleteRunning, deleteDone:
-		return tea.NewView(views.RenderSeatedScreen(m.global, screenTitle, quitOnlyHints, m.renderContent))
+		return tea.NewView(views.RenderSeatedScreen(m.global.Terminal, screenTitle, quitOnlyHints, m.renderContent))
 	case deleteIdle:
 	}
-	return tea.NewView(views.RenderScreen(m.global, screenTitle, m.actions(), m.renderContent))
+	return tea.NewView(views.RenderScreen(m.global.Terminal, screenTitle, m.actions(), m.renderContent))
 }
 
 func (m *model) actions() []styles.Hint {

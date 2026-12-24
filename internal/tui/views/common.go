@@ -85,17 +85,17 @@ func NavigateOn(key string) (tea.Cmd, bool) {
 	return nil, false
 }
 
-func HomeFooter(g router.GlobalContext) string {
-	return keyBar(g, homeHints)
+func HomeFooter(term router.Terminal) string {
+	return keyBar(term, homeHints)
 }
 
 // Concat, never append: callers pass package-level slices every session shares.
-func Footer(g router.GlobalContext, localActions []styles.Hint) string {
-	return keyBar(g, slices.Concat(localActions, []styles.Hint{BackHint}))
+func Footer(term router.Terminal, localActions []styles.Hint) string {
+	return keyBar(term, slices.Concat(localActions, []styles.Hint{BackHint}))
 }
 
-func keyBar(g router.GlobalContext, hints []styles.Hint) string {
-	return g.Palette().KeyBar(styles.InnerWidth(g.Width), hints...)
+func keyBar(term router.Terminal, hints []styles.Hint) string {
+	return term.Palette().KeyBar(styles.InnerWidth(term.Width), hints...)
 }
 
 func HandleCommonMsg(msg tea.Msg, global *router.GlobalContext) (bool, tea.Cmd) {
@@ -108,31 +108,31 @@ func HandleCommonMsg(msg tea.Msg, global *router.GlobalContext) (bool, tea.Cmd) 
 	return false, nil
 }
 
-func RenderScreen(g router.GlobalContext, title string, localActions []styles.Hint, content func(height int) string) string {
-	return renderFramed(g, screenHeader(g, title), Footer(g, localActions), content)
+func RenderScreen(term router.Terminal, title string, localActions []styles.Hint, content func(height int) string) string {
+	return renderFramed(term, screenHeader(term, title), Footer(term, localActions), content)
 }
 
-func RenderSeatedScreen(g router.GlobalContext, title string, hints []styles.Hint, content func(height int) string) string {
-	return renderFramed(g, screenHeader(g, title), keyBar(g, hints), content)
+func RenderSeatedScreen(term router.Terminal, title string, hints []styles.Hint, content func(height int) string) string {
+	return renderFramed(term, screenHeader(term, title), keyBar(term, hints), content)
 }
 
-func renderFramed(g router.GlobalContext, header, footer string, content func(height int) string) string {
-	return RenderCenteredLayout(g, header, content(styles.AvailableContentHeight(g.Width, g.Height, header, footer)), footer)
+func renderFramed(term router.Terminal, header, footer string, content func(height int) string) string {
+	return RenderCenteredLayout(term, header, content(styles.AvailableContentHeight(term.Width, term.Height, header, footer)), footer)
 }
 
-func ScreenContentHeight(g router.GlobalContext, title string, localActions []styles.Hint) int {
-	return styles.AvailableContentHeight(g.Width, g.Height, screenHeader(g, title), Footer(g, localActions))
+func ScreenContentHeight(term router.Terminal, title string, localActions []styles.Hint) int {
+	return styles.AvailableContentHeight(term.Width, term.Height, screenHeader(term, title), Footer(term, localActions))
 }
 
-func screenHeader(g router.GlobalContext, title string) string {
-	return g.Palette().Title.Render(styles.RenderFigureASCII(
-		title, styles.InnerWidth(g.Width), styles.TitleHeightBudget(g.Height)))
+func screenHeader(term router.Terminal, title string) string {
+	return term.Palette().Title.Render(styles.RenderFigureASCII(
+		title, styles.InnerWidth(term.Width), styles.TitleHeightBudget(term.Height)))
 }
 
-func RenderCenteredLayout(g router.GlobalContext, header, content, footer string) string {
+func RenderCenteredLayout(term router.Terminal, header, content, footer string) string {
 	return styles.Place(
-		g.Width, g.Height,
+		term.Width, term.Height,
 		lg.Center, lg.Center,
-		g.Palette().RenderMainLayout(g.Width, g.Height, header, content, footer),
+		term.Palette().RenderMainLayout(term.Width, term.Height, header, content, footer),
 	)
 }

@@ -85,7 +85,7 @@ func (m *model) rowsPerPage() int {
 }
 
 func (m *model) pageLayout() (rows int, compact bool) {
-	budget := views.ScreenContentHeight(m.global, screenTitle, m.actions())
+	budget := views.ScreenContentHeight(m.global.Terminal, screenTitle, m.actions())
 	chrome := fullChrome
 	if budget-fullChrome < minRowsPerPage {
 		chrome, compact = compactChrome, true
@@ -240,7 +240,7 @@ func (m *model) actions() []styles.Hint {
 }
 
 func (m *model) View() tea.View {
-	return tea.NewView(views.RenderScreen(m.global, screenTitle, m.actions(), func(int) string {
+	return tea.NewView(views.RenderScreen(m.global.Terminal, screenTitle, m.actions(), func(int) string {
 		switch {
 		case m.err != nil:
 			return m.renderError()

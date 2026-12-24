@@ -123,11 +123,11 @@ func renderStandings(t *styles.Theme, standings []shedStanding, heroID string, i
 	return styles.JoinHorizontal(lg.Top, blocks...)
 }
 
-func renderShedResult(g router.GlobalContext, base BaseState, ranked []game.Standing, heroID string) string {
-	t := g.Palette()
+func renderShedResult(term router.Terminal, base BaseState, ranked []game.Standing, heroID string) string {
+	t := term.Palette()
 	standings := shedStandings(ranked, base.Seats)
-	h := HandOver{Title: MatchOverTitle(base.WinnerName), Subtitle: shedEndReason(base, standings, HandOverWidth(g)), Hints: LobbyHints}
-	table := renderStandings(t, standings, heroID, HandOverWidth(g), layHandOver(g, h).room())
+	h := HandOver{Title: MatchOverTitle(base.WinnerName), Subtitle: shedEndReason(base, standings, HandOverWidth(term)), Hints: LobbyHints}
+	table := renderStandings(t, standings, heroID, HandOverWidth(term), layHandOver(term, h).room())
 	h.Rows = strings.Split(table, "\n")
-	return RenderHandOver(g, h)
+	return RenderHandOver(term, h)
 }

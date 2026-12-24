@@ -149,7 +149,7 @@ func TestRenderWaitingScreen_FitsTheTerminal(t *testing.T) {
 		} {
 			t.Run(fmt.Sprintf("%dx%d_%s", size.Width, size.Height, tc.name), func(t *testing.T) {
 				t.Parallel()
-				out := RenderWaitingScreen(testContext(size.Width, size.Height))
+				out := RenderWaitingScreen(terminal(size.Width, size.Height))
 
 				assert.Contains(t, out, tc.want)
 				assert.LessOrEqual(t, lg.Width(out), size.Width)
@@ -163,7 +163,7 @@ func TestRenderWaitingScreen_OffersOnlyTheWayOut(t *testing.T) {
 	t.Parallel()
 
 	for phase, way := range map[game.Phase]string{game.Waiting: "esc leave"} {
-		out := tuitest.StripANSI(RenderWaitingScreen(testContext(120, 40)))
+		out := tuitest.StripANSI(RenderWaitingScreen(terminal(120, 40)))
 
 		assert.Contains(t, out, way)
 		for _, global := range []string{"new game", "join game", "profile", "leaderboard"} {
@@ -231,8 +231,8 @@ func TestRenderBands_KeepsTheKeyLineAtEverySize(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size.w, size.h), func(t *testing.T) {
 			t.Parallel()
 
-			g := testContext(size.w, size.h)
-			out := RenderBands(g, "TOP", "MYHAND", handKeyHints, func(int) string { return "MID" })
+			term := terminal(size.w, size.h)
+			out := RenderBands(term, "TOP", "MYHAND", handKeyHints, func(int) string { return "MID" })
 
 			assert.Contains(t, out, "MYHAND")
 			assert.Contains(t, out, "esc", "the last key of the line is not cut off")
@@ -243,15 +243,15 @@ func TestRenderBands_KeepsTheKeyLineAtEverySize(t *testing.T) {
 }
 
 func BenchmarkRenderBands(b *testing.B) {
-	g := testContext(120, 50)
-	theme := g.Palette()
+	term := terminal(120, 50)
+	theme := term.Palette()
 	hand := RenderHand(theme, Hand{Cards: testHand(13), Cursor: 4}, HandWidth(120), 0)
 	top := strings.Repeat("seat  ", 4)
 	mid := strings.Repeat("table\n", 10)
 
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = RenderBands(g, top, hand, handKeyHints, func(int) string { return mid })
+		_ = RenderBands(term, top, hand, handKeyHints, func(int) string { return mid })
 	}
 }
 
@@ -313,11 +313,11 @@ func TestGameNotices_AreTitledForWhatTheyShow(t *testing.T) {
 
 	finished := finishedShedTable(100, 40, game.EndReasonWin, "bob", seat("alice", 3), seat("bob", 0))
 	for _, size := range tuitest.FitSizes {
-		g := testContext(size.Width, size.Height)
+		term := terminal(size.Width, size.Height)
 		for _, tc := range []struct {
 			name, out, want string
 		}{
-			{"waiting", tuitest.StripANSI(RenderWaitingScreen(g)), titleBanner(waitingTitle, size.Width, size.Height)},
+			{"waiting", tuitest.StripANSI(RenderWaitingScreen(term)), titleBanner(waitingTitle, size.Width, size.Height)},
 		} {
 			assert.Contains(t, tc.out, tc.want, "%s at %dx%d", tc.name, size.Width, size.Height)
 			assert.NotContains(t, tc.out, titleBanner(playingTitle, size.Width, size.Height),

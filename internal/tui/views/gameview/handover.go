@@ -50,38 +50,38 @@ func (h *HandOver) ApplyMatchEnd(base BaseState, matchOver bool) {
 
 type HandOverBody func() string
 
-func RenderHandOver(g router.GlobalContext, h HandOver, largestFirst ...HandOverBody) string {
-	bare := layHandOver(g, h)
+func RenderHandOver(term router.Terminal, h HandOver, largestFirst ...HandOverBody) string {
+	bare := layHandOver(term, h)
 	for _, body := range largestFirst {
 		if s := bare.under(body()); s.contentFits() {
-			return styles.Clamp(g.Width, g.Height, s.render())
+			return styles.Clamp(term.Width, term.Height, s.render())
 		}
 	}
-	return styles.Clamp(g.Width, g.Height, bare.render())
+	return styles.Clamp(term.Width, term.Height, bare.render())
 }
 
-func HandOverFits(g router.GlobalContext, h HandOver) bool {
-	s := layHandOver(g, h)
-	headline := styles.Width(styles.JoinVertical(lg.Left, h.headerLines(g.Palette())...))
-	return headline <= HandOverWidth(g) && s.contentFits()
+func HandOverFits(term router.Terminal, h HandOver) bool {
+	s := layHandOver(term, h)
+	headline := styles.Width(styles.JoinVertical(lg.Left, h.headerLines(term.Palette())...))
+	return headline <= HandOverWidth(term) && s.contentFits()
 }
 
-func HandOverWidth(g router.GlobalContext) int {
-	return styles.InnerWidth(g.Width)
+func HandOverWidth(term router.Terminal) int {
+	return styles.InnerWidth(term.Width)
 }
 
 type handOverScreen struct {
-	global                  router.GlobalContext
+	term                    router.Terminal
 	header, content, footer string
 }
 
-func layHandOver(g router.GlobalContext, h HandOver) handOverScreen {
-	t := g.Palette()
+func layHandOver(term router.Terminal, h HandOver) handOverScreen {
+	t := term.Palette()
 	return handOverScreen{
-		global:  g,
-		header:  handOverHeader(t, h, HandOverWidth(g)),
+		term:    term,
+		header:  handOverHeader(t, h, HandOverWidth(term)),
 		content: handOverContent(t, h),
-		footer:  t.KeyBar(HandOverWidth(g), h.Hints...),
+		footer:  t.KeyBar(HandOverWidth(term), h.Hints...),
 	}
 }
 
@@ -93,39 +93,38 @@ func (s handOverScreen) under(body string) handOverScreen {
 }
 
 func (s handOverScreen) contentFits() bool {
-	return styles.Width(s.content) <= HandOverWidth(s.global) && lg.Height(s.content) <= s.room()
+	return styles.Width(s.content) <= HandOverWidth(s.term) && lg.Height(s.content) <= s.room()
 }
 
 func (s handOverScreen) render() string {
-	g := s.global
-	if lg.Height(s.content) <= styles.AvailableContentHeight(g.Width, g.Height, s.header, s.footer) {
-		return views.RenderCenteredLayout(g, s.header, s.content, s.footer)
+	if lg.Height(s.content) <= styles.AvailableContentHeight(s.term.Width, s.term.Height, s.header, s.footer) {
+		return views.RenderCenteredLayout(s.term, s.header, s.content, s.footer)
 	}
 	return s.renderWithoutSpacing()
 }
 
 func (s handOverScreen) renderWithoutSpacing() string {
-	g, width := s.global, HandOverWidth(s.global)
-	boxWidth, boxHeight := styles.BoxSize(g.Width, g.Height)
+	term, width := s.term, HandOverWidth(s.term)
+	boxWidth, boxHeight := styles.BoxSize(term.Width, term.Height)
 	stack := styles.JoinVertical(lg.Center,
 		styles.Place(width, lg.Height(s.header), lg.Center, lg.Top, s.header),
 		styles.Place(width, s.room(), lg.Center, lg.Center, s.contentInRoom()),
 		styles.Place(width, lg.Height(s.footer), lg.Center, lg.Bottom, s.footer),
 	)
-	box := g.Palette().Box.Width(boxWidth).Height(boxHeight).Render(stack)
-	return styles.Place(g.Width, g.Height, lg.Center, lg.Center, box)
+	box := term.Palette().Box.Width(boxWidth).Height(boxHeight).Render(stack)
+	return styles.Place(term.Width, term.Height, lg.Center, lg.Center, box)
 }
 
 func (s handOverScreen) contentInRoom() string {
 	if s.contentFits() {
 		return s.content
 	}
-	return lg.NewStyle().MaxWidth(HandOverWidth(s.global)).MaxHeight(max(s.room(), 1)).Render(s.content)
+	return lg.NewStyle().MaxWidth(HandOverWidth(s.term)).MaxHeight(max(s.room(), 1)).Render(s.content)
 }
 
 func (s handOverScreen) room() int {
-	_, height := styles.BoxSize(s.global.Width, s.global.Height)
-	inner := height - s.global.Palette().Box.GetVerticalFrameSize()
+	_, height := styles.BoxSize(s.term.Width, s.term.Height)
+	inner := height - s.term.Palette().Box.GetVerticalFrameSize()
 	return max(inner-lg.Height(s.header)-lg.Height(s.footer), 0)
 }
 

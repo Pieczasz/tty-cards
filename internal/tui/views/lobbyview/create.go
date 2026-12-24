@@ -189,7 +189,7 @@ func (m *createModel) View() tea.View {
 	if m.err != nil {
 		content += "\n\n" + m.global.Palette().ErrorText.Render(fmt.Sprintf("Error: %v", m.err))
 	}
-	return tea.NewView(views.RenderScreen(m.global, "Create New Lobby", m.hints(),
+	return tea.NewView(views.RenderScreen(m.global.Terminal, "Create New Lobby", m.hints(),
 		func(int) string { return content }))
 }
 

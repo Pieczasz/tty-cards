@@ -69,6 +69,8 @@ func UpdatePlayer(p *game.Player) tea.Cmd {
 }
 
 type GlobalContext struct {
+	Terminal
+
 	Player       *game.Player
 	Profiles     db.Profiles
 	Leaderboard  db.Leaderboard
@@ -76,14 +78,7 @@ type GlobalContext struct {
 	Games        []game.Module
 	// SessionCtx outlives the session: it ends with the SSH connection, which sibling channels share.
 	SessionCtx context.Context
-	Width      int
-	Height     int
 	Loads      *LoadQueue
-	Theme      *styles.Theme
-}
-
-func (g *GlobalContext) Palette() *styles.Theme {
-	return styles.Or(g.Theme)
 }
 
 func (g *GlobalContext) Apply(msg tea.Msg) bool {

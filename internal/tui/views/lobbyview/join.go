@@ -404,9 +404,9 @@ var (
 
 func (m *joinModel) render() string {
 	if m.writingCode {
-		return views.RenderSeatedScreen(m.global, screenTitle, codeEntryHints, m.renderContent)
+		return views.RenderSeatedScreen(m.global.Terminal, screenTitle, codeEntryHints, m.renderContent)
 	}
-	return views.RenderScreen(m.global, screenTitle, browseHints, m.renderContent)
+	return views.RenderScreen(m.global.Terminal, screenTitle, browseHints, m.renderContent)
 }
 
 func (m *joinModel) renderContent(contentHeight int) string {

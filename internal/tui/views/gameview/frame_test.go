@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func testContext(width, height int) router.GlobalContext {
-	return router.GlobalContext{Theme: styles.NewTheme(true), Width: width, Height: height}
+func terminal(width, height int) router.Terminal {
+	return router.Terminal{Theme: styles.NewTheme(true), Width: width, Height: height}
 }
 
 func TestRenderBands_StaysInsideTheTerminal(t *testing.T) {
@@ -36,8 +36,8 @@ func TestRenderBands_StaysInsideTheTerminal(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			g := testContext(80, 24)
-			out := RenderBands(g, tc.top, tc.player, WaitingKeyHints, func(int) string { return tc.mid })
+			term := terminal(80, 24)
+			out := RenderBands(term, tc.top, tc.player, WaitingKeyHints, func(int) string { return tc.mid })
 
 			assert.LessOrEqual(t, lg.Width(out), 80)
 			assert.LessOrEqual(t, lg.Height(out), 24)
@@ -48,8 +48,8 @@ func TestRenderBands_StaysInsideTheTerminal(t *testing.T) {
 func TestRenderBands_KeepsTheHeroBand(t *testing.T) {
 	t.Parallel()
 
-	g := testContext(80, 24)
-	out := RenderBands(g, strings.Repeat("top\n", 40), "MY HAND", WaitingKeyHints, func(int) string { return "" })
+	term := terminal(80, 24)
+	out := RenderBands(term, strings.Repeat("top\n", 40), "MY HAND", WaitingKeyHints, func(int) string { return "" })
 
 	assert.Contains(t, out, "MY HAND")
 }
@@ -187,7 +187,7 @@ func TestRenderBands_TheKeyLineIsOneRowAtEverySupportedWidth(t *testing.T) {
 		for _, width := range []int{styles.MinWidth, 70, 80} {
 			t.Run(fmt.Sprintf("%d_%s", width, hints[len(hints)-2].Label), func(t *testing.T) {
 				t.Parallel()
-				out := ansi.Strip(RenderBands(testContext(width, 24), "", "", hints, func(int) string { return "" }))
+				out := ansi.Strip(RenderBands(terminal(width, 24), "", "", hints, func(int) string { return "" }))
 
 				var shown []string
 				for line := range strings.Lines(out) {

@@ -162,7 +162,7 @@ func TestHandOver_SitsInTheSameBoxAsTheLobby(t *testing.T) {
 	for _, size := range tuitest.GallerySizes {
 		for themeName, theme := range tuitest.GalleryThemes {
 			g := router.GlobalContext{Theme: theme, Width: size.Width, Height: size.Height}
-			lobby := tuitest.OuterFrame(views.RenderCenteredLayout(g, "title", "", "hints"))
+			lobby := tuitest.OuterFrame(views.RenderCenteredLayout(g.Terminal, "title", "", "hints"))
 			for seats := logic.MinPlayers; seats <= logic.MaxPlayers; seats++ {
 				for name, setup := range screens {
 					m := tableOf(size.Width, size.Height, seats)
