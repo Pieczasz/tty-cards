@@ -50,14 +50,14 @@ func (m *model) View() tea.View {
 }
 
 func (m *model) showsScoreboard() bool {
-	return m.phase == logic.PhaseHandOver || m.matchComplete || m.Base.Phase == game.Finished
+	return m.handPhase == logic.PhaseHandOver || m.matchComplete || m.Base.Phase == game.Finished
 }
 
 func (m *model) keyHints() []styles.Hint {
 	if !m.Base.MyTurn {
 		return gameview.WaitingKeyHints
 	}
-	switch m.phase {
+	switch m.handPhase {
 	case logic.PhaseAwaitingDraw:
 		return keyHintsDraw
 	case logic.PhaseAwaitingDiscard:

@@ -44,7 +44,7 @@ func TestSyncState_LoadsGinExtra(t *testing.T) {
 	_, m := startedTable(t)
 
 	assert.Equal(t, 1, m.handNumber)
-	assert.Equal(t, logic.PhaseAwaitingDraw, m.phase)
+	assert.Equal(t, logic.PhaseAwaitingDraw, m.handPhase)
 	assert.Len(t, m.Base.Hand, 10)
 	assert.Len(t, m.Base.Seats, 2)
 	assert.Equal(t, "alice", m.Base.SeatNames()[testutil.SeatID(1)])
@@ -105,7 +105,7 @@ func TestHandleKnock_OnlyFiresWhenAKnockIsLegal(t *testing.T) {
 			t.Parallel()
 			_, m := startedTable(t)
 			m.Base.MyTurn = tc.myTurn
-			m.phase = tc.phase
+			m.handPhase = tc.phase
 			m.Selected = 0
 
 			_, _ = m.Update(tuitest.Key("k"))
@@ -132,10 +132,10 @@ func TestDrawKeys_OnlyActOnYourOwnTurn(t *testing.T) {
 			require.NoError(t, m.ActionErr, "an off-turn draw never reaches the engine")
 
 			m.Base.MyTurn = true
-			m.phase = logic.PhaseAwaitingDraw
+			m.handPhase = logic.PhaseAwaitingDraw
 			_, _ = m.Update(tuitest.Key(key))
 			m.syncState()
-			assert.True(t, m.phase == logic.PhaseAwaitingDiscard || m.ActionErr != nil,
+			assert.True(t, m.handPhase == logic.PhaseAwaitingDiscard || m.ActionErr != nil,
 				"on turn the draw either lands or is rejected, but it is not swallowed")
 		})
 	}
@@ -156,7 +156,7 @@ func TestHandleEnter_MeansWhateverTheScreenSays(t *testing.T) {
 	t.Run("between hands only the dealer deals", func(t *testing.T) {
 		t.Parallel()
 		_, m := startedTable(t)
-		m.phase = logic.PhaseHandOver
+		m.handPhase = logic.PhaseHandOver
 		m.Base.MyTurn = false
 
 		_, cmd := m.Update(tuitest.Key("enter"))
@@ -168,7 +168,7 @@ func TestHandleEnter_MeansWhateverTheScreenSays(t *testing.T) {
 		t.Parallel()
 		_, m := startedTable(t)
 		m.Base.MyTurn = true
-		m.phase = logic.PhaseAwaitingDraw
+		m.handPhase = logic.PhaseAwaitingDraw
 
 		_, _ = m.Update(tuitest.Key("enter"))
 		assert.NoError(t, m.ActionErr, "the discard never reaches the engine")
@@ -211,7 +211,7 @@ func TestHandleEnter_DiscardsTheCardUnderTheCursor(t *testing.T) {
 	_, _ = m.Update(tuitest.Key("s"))
 	m.syncState()
 	require.NoError(t, m.ActionErr)
-	require.Equal(t, logic.PhaseAwaitingDiscard, m.phase)
+	require.Equal(t, logic.PhaseAwaitingDiscard, m.handPhase)
 	require.Len(t, m.Base.Hand, 11)
 
 	m.Selected = 0
@@ -229,7 +229,7 @@ func TestHandleEnter_DiscardsTheCardUnderTheCursor(t *testing.T) {
 func TestHandleEnter_TheSeatOnTurnDealsTheNextHand(t *testing.T) {
 	t.Parallel()
 	_, m := tableOnTurn(t)
-	m.phase = logic.PhaseHandOver
+	m.handPhase = logic.PhaseHandOver
 
 	_, _ = m.Update(tuitest.Key("enter"))
 
@@ -246,7 +246,7 @@ func TestHandleEnter_ASecondEnterDoesNotDealAgain(t *testing.T) {
 		s.FirstActor = state.CurrentTurn
 	})
 	m.syncState()
-	require.Equal(t, logic.PhaseHandOver, m.phase)
+	require.Equal(t, logic.PhaseHandOver, m.handPhase)
 
 	_, _ = m.Update(tuitest.Key("enter"))
 	require.NoError(t, m.ActionErr, "the first enter deals")
@@ -254,7 +254,7 @@ func TestHandleEnter_ASecondEnterDoesNotDealAgain(t *testing.T) {
 	_, _ = m.Update(m.Listen()())
 
 	require.NoError(t, m.ActionErr, "the second enter arrived before the new hand was on screen")
-	assert.Equal(t, logic.PhaseAwaitingDraw, m.phase)
+	assert.Equal(t, logic.PhaseAwaitingDraw, m.handPhase)
 	assert.Equal(t, 2, m.handNumber)
 }
 

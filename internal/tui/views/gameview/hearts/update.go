@@ -39,7 +39,7 @@ func (m *model) handleKey(key string) tea.Cmd {
 }
 
 func (m *model) togglePassSelection() {
-	if m.phase != logic.PhasePassing || !m.Base.MyTurn {
+	if m.handPhase != logic.PhasePassing || !m.Base.MyTurn {
 		return
 	}
 	card, ok := m.SelectedCard()
@@ -59,7 +59,7 @@ func (m *model) togglePassSelection() {
 }
 
 func (m *model) handleEnter() {
-	if m.phase == logic.PhaseHandOver && !m.matchComplete {
+	if m.handPhase == logic.PhaseHandOver && !m.matchComplete {
 		if m.Base.MyTurn {
 			m.submit(logic.ActionNextHand{})
 		}
@@ -68,7 +68,7 @@ func (m *model) handleEnter() {
 	if !m.Base.MyTurn {
 		return
 	}
-	if m.phase == logic.PhasePassing {
+	if m.handPhase == logic.PhasePassing {
 		m.submitPass()
 		return
 	}
