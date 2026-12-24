@@ -284,17 +284,13 @@ func TestJoin_OnlyTheMarkerHangsLeftOfTheText(t *testing.T) {
 	}
 }
 
-func TestJoin_GlobalKeysSurviveTheCodePrompt(t *testing.T) {
+func TestJoin_AResizeReachesTheLayoutFromTheCodePrompt(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
 	view := newJoinModel(t, m)
 
 	pressJoin(t, view, "c")
 	require.True(t, view.writingCode, "the code prompt has to be open for this to mean anything")
-
-	_, cmd := view.Update(tuitest.Key("ctrl+c"))
-	require.NotNil(t, cmd, "ctrl+c has to quit from a focused field too")
-	assert.IsType(t, tea.QuitMsg{}, cmd())
 
 	view.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	assert.Equal(t, 100, view.global.Width, "a resize still has to reach the layout")

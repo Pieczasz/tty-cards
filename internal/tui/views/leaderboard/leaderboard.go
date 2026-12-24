@@ -178,9 +178,9 @@ func (m *model) goPage(delta int) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
+	if m.global.Apply(msg) {
 		m.page = min(m.page, m.pageCount()-1)
-		return m, cmd
+		return m, nil
 	}
 	switch msg := msg.(type) {
 	case loadedMsg:

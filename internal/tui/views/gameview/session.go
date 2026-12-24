@@ -12,7 +12,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
-	"github.com/Pieczasz/tty-cards/internal/tui/views"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/finale"
 
 	tea "charm.land/bubbletea/v2"
@@ -134,8 +133,8 @@ func (s *Session) Dispatch(msg tea.Msg, sync func(), handleKey func(key string) 
 }
 
 func (s *Session) handleFrame(msg tea.Msg, sync func()) (tea.Cmd, bool) {
-	if cmd, handled := views.HandleCommonMsg(msg, &s.Global); handled {
-		return cmd, true
+	if s.Global.Apply(msg) {
+		return nil, true
 	}
 
 	switch msg := msg.(type) {

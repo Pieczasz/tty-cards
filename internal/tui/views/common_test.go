@@ -1,19 +1,16 @@
 package views_test
 
 import (
-	"image/color"
 	"strings"
 	"testing"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
-	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views"
 
-	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 	"github.com/stretchr/testify/assert"
@@ -95,86 +92,6 @@ func TestSessionPlayerID(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{Player: lobby.NewPlayer(&db.User{ID: testutil.UID(7), Username: "alice"})}
 		assert.Equal(t, testutil.UID(7).String(), views.SessionPlayerID(g))
-	})
-}
-
-func TestHandleCommonMsg(t *testing.T) {
-	t.Parallel()
-
-	t.Run("a resize updates the view's context", func(t *testing.T) {
-		t.Parallel()
-		g := router.GlobalContext{Width: 10, Height: 5}
-
-		cmd, handled := views.HandleCommonMsg(tea.WindowSizeMsg{Width: 120, Height: 50}, &g)
-
-		assert.True(t, handled)
-		assert.Nil(t, cmd)
-		assert.Equal(t, 120, g.Width)
-		assert.Equal(t, 50, g.Height)
-	})
-
-	t.Run("a background change swaps the theme in place", func(t *testing.T) {
-		t.Parallel()
-		g := router.GlobalContext{Theme: styles.NewTheme(true)}
-		require.True(t, g.Palette().Dark)
-
-		cmd, handled := views.HandleCommonMsg(tea.BackgroundColorMsg{Color: color.White}, &g)
-
-		assert.True(t, handled)
-		assert.Nil(t, cmd)
-		assert.False(t, g.Palette().Dark, "a light terminal must not keep the dark palette")
-
-		_, handled = views.HandleCommonMsg(tea.BackgroundColorMsg{Color: color.Black}, &g)
-		assert.True(t, handled)
-		assert.True(t, g.Palette().Dark)
-	})
-
-	t.Run("a reseated player replaces the session's", func(t *testing.T) {
-		t.Parallel()
-		g := router.GlobalContext{Player: lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"})}
-		p := &game.Player{ID: testutil.UID(1).String(), UserID: testutil.UID(1), Name: "alice"}
-
-		cmd, handled := views.HandleCommonMsg(router.UpdatePlayer(p)(), &g)
-
-		assert.True(t, handled)
-		assert.Nil(t, cmd)
-		assert.Same(t, p, g.Player)
-	})
-
-	t.Run("ctrl+c quits", func(t *testing.T) {
-		t.Parallel()
-		g := router.GlobalContext{}
-
-		cmd, handled := views.HandleCommonMsg(tuitest.Key("ctrl+c"), &g)
-
-		assert.True(t, handled)
-		require.NotNil(t, cmd)
-		assert.IsType(t, tea.QuitMsg{}, cmd())
-	})
-
-	t.Run("any other key is left to the view", func(t *testing.T) {
-		t.Parallel()
-		g := router.GlobalContext{}
-
-		for _, key := range []tea.KeyPressMsg{
-			tuitest.Key("g"),
-			tuitest.Key("enter"),
-			{Code: 'c'},
-		} {
-			cmd, handled := views.HandleCommonMsg(key, &g)
-			assert.False(t, handled, "%s must reach the view", key.String())
-			assert.Nil(t, cmd)
-		}
-	})
-
-	t.Run("an unrelated message is not ours", func(t *testing.T) {
-		t.Parallel()
-		g := router.GlobalContext{}
-
-		cmd, handled := views.HandleCommonMsg("something else", &g)
-
-		assert.False(t, handled)
-		assert.Nil(t, cmd)
 	})
 }
 

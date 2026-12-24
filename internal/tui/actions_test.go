@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -20,6 +21,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"pgregory.net/rapid"
 )
 
@@ -257,4 +259,53 @@ func TestSession_NoKeySequenceBreaksTheFrame(t *testing.T) {
 			rt.Fatal(problem)
 		}
 	})
+}
+
+func TestSession_CtrlCQuitsWhateverIsOpen(t *testing.T) {
+	t.Parallel()
+	const twoGuests, threeGuests = 1, 2
+	start := func(slug string, guest int) sessionOp {
+		game := slices.IndexFunc(catalog.Games, func(e catalog.Entry) bool { return e.Slug == slug })
+		return sessionOp{kind: opStartGame, game: game, guest: guest}
+	}
+	press := func(key string) sessionOp { return sessionOp{kind: opKey, key: key} }
+	leaves := func(guest int) sessionOp { return sessionOp{kind: opGuestLeaves, guest: guest} }
+	wonByForfeit := func(slug string, finaleFrames int) []sessionOp {
+		frame := sessionOp{kind: opTimePasses, wait: time.Second}
+		return slices.Concat([]sessionOp{start(slug, twoGuests), leaves(0), leaves(1)}, slices.Repeat([]sessionOp{frame}, finaleFrames))
+	}
+
+	for shown, ops := range map[string][]sessionOp{
+		"n new game":                   nil,
+		"x delete account":             {press("p"), {kind: opTimePasses, wait: time.Second}},
+		"enter delete":                 {press("p"), {kind: opTimePasses, wait: time.Second}, press("x")},
+		"No players have ranked yet":   {press("t"), {kind: opTimePasses, wait: time.Second}},
+		"[ Create Lobby ]":             {press("n")},
+		"with seats":                   {press("f")},
+		"casual":                       {press("f"), press("m"), press("m")},
+		"Entering private lobby code":  {press("f"), press("c")},
+		"r ready":                      {{kind: opOpenTable}},
+		"Leave the lobby?":             {{kind: opOpenTable}, press("esc")},
+		"Leave and forfeit this game?": {start("hearts", threeGuests), press("esc")},
+		"any key skip":                 wonByForfeit("poker", 20),
+		"enter continue":               wonByForfeit("uno", 100),
+		"MATCH ENDED EARLY":            {start("hearts", threeGuests), leaves(0)},
+		"Terminal too small":           {{kind: opResize, width: styles.MinWidth - 1, height: styles.MinHeight}},
+	} {
+		t.Run(shown, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				tb := newTable(t)
+				defer tb.closeAndDrain()
+				for _, op := range ops {
+					tb.apply(t, op)
+				}
+				require.Contains(t, tuitest.StripANSI(tb.root.View().Content), shown)
+
+				_, cmd := tb.root.Update(tuitest.Key("ctrl+c"))
+				require.NotNil(t, cmd)
+				assert.IsType(t, tea.QuitMsg{}, cmd())
+			})
+		})
+	}
 }
