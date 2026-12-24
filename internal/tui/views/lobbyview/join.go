@@ -167,11 +167,12 @@ func (m *joinModel) handleBrowsing(key string) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
+	if _, dy, ok := components.ArrowStep(key); ok {
+		m.cursor = components.StepCursor(m.cursor, dy, len(m.entries)-1)
+		return m, nil
+	}
+
 	switch key {
-	case components.KeyUp, "k":
-		m.cursor = components.StepCursor(m.cursor, -1, len(m.entries)-1)
-	case components.KeyDown, "j":
-		m.cursor = components.StepCursor(m.cursor, +1, len(m.entries)-1)
 	case "g":
 		m.cycleGame()
 	case "m":
