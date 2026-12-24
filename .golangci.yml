@@ -106,6 +106,13 @@ linters:
           - gosec
 
   settings:
+    govet:
+      enable: [nilness, unusedwrite]
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    sloglint:
+      context: scope
     usetesting:
       context-background: true
       context-todo: true

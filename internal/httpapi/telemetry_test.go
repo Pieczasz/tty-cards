@@ -32,7 +32,7 @@ func TestNewServer_ProducesNoSpans(t *testing.T) {
 
 type ctxUsers struct {
 	stubUsers
-	ctx context.Context //nolint:containedctx // the context under test
+	ctx context.Context
 }
 
 func (c *ctxUsers) BestPlayers(ctx context.Context, game string, limit int) ([]db.Ranking, error) {
