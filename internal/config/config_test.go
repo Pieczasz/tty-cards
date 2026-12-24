@@ -67,6 +67,7 @@ func TestLoad_ProductionRequiresPassword(t *testing.T) {
 	assert.Contains(t, err.Error(), "DB_PASSWORD")
 }
 
+//nolint:paralleltest // sets the process environment
 func TestLoad_SSLModeDefaultsToTLSOutsideDevelopment(t *testing.T) {
 	for env, want := range map[string]string{"development": "disable", "staging": "require", "production": "require"} {
 		t.Run(env, func(t *testing.T) {
@@ -793,6 +794,7 @@ func TestConfig_EnvPredicates(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // sets the process environment
 func TestLogEnvironment_WarnsUnlessProduction(t *testing.T) {
 	for env, wantLevel := range map[string]string{
 		"":            "WARN",
