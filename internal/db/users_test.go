@@ -3,7 +3,6 @@ package db
 import (
 	"strings"
 	"testing"
-
 	"uuid"
 
 	"github.com/stretchr/testify/assert"

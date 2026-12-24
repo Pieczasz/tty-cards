@@ -2,7 +2,6 @@ package db
 
 import (
 	"slices"
-
 	"uuid"
 
 	"gorm.io/gorm"

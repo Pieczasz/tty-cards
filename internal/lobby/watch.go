@@ -6,12 +6,11 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"time"
+	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/observability"
-
-	"uuid"
 )
 
 type gameStart struct {

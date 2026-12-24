@@ -3,7 +3,6 @@ package testutil
 
 import (
 	"encoding/binary"
-
 	"uuid"
 )
 

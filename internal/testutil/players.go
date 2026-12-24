@@ -2,11 +2,10 @@ package testutil
 
 import (
 	"fmt"
+	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/game"
-
-	"uuid"
 )
 
 func Players(n int) []*game.Player {
