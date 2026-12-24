@@ -760,8 +760,18 @@ func TestFinalize_SilentDropsAreCountedAndLogged(t *testing.T) {
 		reason  game.EndReason
 		rules   game.Rules
 		seats   []*game.Player
+		noRepo  bool
 		wantLog string
 	}{
+		{
+			name:    "no repository to write to",
+			req:     finalizeRequest{lobbyCode: "EEEEEEEE", game: gameRef("Mock"), isRanked: true, startedAt: time.Now()},
+			reason:  game.EndReasonWin,
+			rules:   stubRules{},
+			seats:   []*game.Player{mockPlayer("a", testutil.UID(1)), mockPlayer("b", testutil.UID(2))},
+			noRepo:  true,
+			wantLog: "there is no match repository",
+		},
 		{
 			name:    "no game on the snapshot",
 			req:     finalizeRequest{lobbyCode: "AAAAAAAA", isRanked: true, startedAt: time.Now()},
@@ -805,8 +815,14 @@ func TestFinalize_SilentDropsAreCountedAndLogged(t *testing.T) {
 			t.Cleanup(engine.Close)
 
 			tt.req.playerIDs = []string{"p1", "p2"}
-			matchRecorder{repo}.record(t.Context(), finishedGame{tt.req, engine, tt.reason}, false)
+			recorder := matchRecorder{repo}
+			if tt.noRepo {
+				recorder.repo = nil
+			}
+			before := counted(t, "ttycards.match.finalize", "outcome", "dropped")
+			recorder.record(t.Context(), finishedGame{tt.req, engine, tt.reason}, false)
 
+			assert.Equal(t, before+1, counted(t, "ttycards.match.finalize", "outcome", "dropped"))
 			assert.True(t, logged.contains(tt.wantLog), "the drop was silent: %s", logged.String())
 			assert.True(t, logged.contains(`player_ids="[p1 p2]"`), "nobody can tell whose match it was: %s", logged.String())
 			assert.True(t, logged.contains("reason="+tt.reason.String()), "nor how it ended: %s", logged.String())

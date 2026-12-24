@@ -51,9 +51,6 @@ type matchRecorder struct {
 func (r matchRecorder) record(
 	ctx context.Context, over finishedGame, shuttingDown bool,
 ) (written map[uuid.UUID]db.StoredRating) {
-	if r.repo == nil {
-		return nil
-	}
 	// Detached so that a cancelled app context cannot lose a match. SIGTERM does not cancel it: cmd/server does, after the finalizers.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
 	defer cancel()
@@ -74,7 +71,11 @@ func (r matchRecorder) record(
 }
 
 func (r matchRecorder) resultToRecord(ctx context.Context, over finishedGame) (matchResult, bool) {
-	if over.game.Slug == "" {
+	switch {
+	case r.repo == nil:
+		over.logger().ErrorContext(ctx, "finished match dropped; there is no match repository")
+		return matchResult{}, false
+	case over.game.Slug == "":
 		over.logger().ErrorContext(ctx, "finished match dropped; the lobby recorded no game")
 		return matchResult{}, false
 	}
