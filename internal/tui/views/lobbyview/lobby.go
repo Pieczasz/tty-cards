@@ -259,8 +259,8 @@ func (m *model) adjustSetting(self *game.Player, delta int) {
 	var err error
 	switch s := m.snap; m.cursor {
 	case cursorMaxPlayers:
-		next := s.Limit + delta
-		if next < max(s.GameMinPlayers, s.Players()) || next > s.GameMaxPlayers {
+		next := cycleSeats(s.Limit, delta, max(s.GameMinPlayers, s.Players()), s.GameMaxPlayers)
+		if onlyChoice := next == s.Limit; onlyChoice {
 			return
 		}
 		err = m.currentLobby.SetMaxPlayers(self, next)

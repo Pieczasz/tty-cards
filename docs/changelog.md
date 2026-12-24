@@ -480,6 +480,9 @@ unnoticed for so long.
 
 ### Changed: terminal UI
 
+- **The game and max players settings go round**, as visibility and mode do: right from the
+  last value is the first, and left from the first is the last. An open table goes round
+  from the players seated to the game's maximum.
 - **Pressing a key twice in Poker or Gin Rummy no longer plays a second move on cards you
   have not seen.** A doubled `c` could call a raise and then act on the flop, and draw
   then enter could throw away a card before it was on screen.
