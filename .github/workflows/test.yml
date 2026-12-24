@@ -182,6 +182,9 @@ jobs:
     - name: The proxy holds its limits against idle and half-sent connections
       run: ./scripts/check-proxy.sh
 
+    - name: A backup leaves the host only encrypted
+      run: ./scripts/check-backup.sh
+
     - name: Grafana stays on loopback
       env:
         DB_PASSWORD: ci
