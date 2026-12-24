@@ -160,20 +160,25 @@ func (r resultRow) style(t *styles.Theme) lg.Style {
 
 func (tb resultTable) fit(width int) (cols resultColumns, gap int) {
 	cols = tb.columns()
-	for gap = styles.ColumnGap; gap >= narrowestGap; gap-- {
-		if cols.width(gap) <= width {
-			return cols, gap
-		}
+	if gap, ok := cols.widestGap(width); ok {
+		return cols, gap
 	}
 	cols[handColumn].Width = 0
-	for gap = styles.ColumnGap; gap > narrowestGap; gap-- {
-		if cols.width(gap) <= width {
-			return cols, gap
-		}
+	if gap, ok := cols.widestGap(width); ok {
+		return cols, gap
 	}
-	excess := max(cols.width(narrowestGap)-width, 0)
+	excess := cols.width(narrowestGap) - width
 	cols[playerColumn].Width = max(cols[playerColumn].Width-excess, narrowestName)
 	return cols, narrowestGap
+}
+
+func (cols resultColumns) widestGap(width int) (gap int, ok bool) {
+	for gap = styles.ColumnGap; gap >= narrowestGap; gap-- {
+		if cols.width(gap) <= width {
+			return gap, true
+		}
+	}
+	return 0, false
 }
 
 func (tb resultTable) columns() resultColumns {

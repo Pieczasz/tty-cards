@@ -119,14 +119,13 @@ const (
 )
 
 func HandLayout(width, height, handSize, opponents int) (rows int, miniPiles bool) {
-	rows = HandRows(width, height)
-	if FansHand(handSize, HandWidth(width), rows) {
-		return rows, false
+	fans := func(rows int) bool { return FansHand(handSize, HandWidth(width), rows) }
+	underPiles := HandRows(width, height)
+	underMiniPiles := handRowsBeside(width, height, max(miniTableRows, crowdRows(opponents)))
+	if !fans(underPiles) && fans(underMiniPiles) {
+		return underMiniPiles, true
 	}
-	if mini := handRowsBeside(width, height, max(miniTableRows, crowdRows(opponents))); FansHand(handSize, HandWidth(width), mini) {
-		return mini, true
-	}
-	return rows, false
+	return underPiles, false
 }
 
 func crowdRows(opponents int) int {

@@ -37,14 +37,13 @@ func (m *model) withHeadline(h gameview.HandOver) gameview.HandOver {
 		return h
 	}
 	handLabel := fmt.Sprintf("HAND %d/%d COMPLETE", m.handNumber, m.handsTotal)
-	var worded gameview.HandOver
-	for _, line := range m.headlines() {
-		worded = line.on(h, handLabel)
-		if gameview.HandOverFits(m.Global.Terminal, worded) {
-			break
+	mostDetailedFirst := m.headlines()
+	for _, line := range mostDetailedFirst {
+		if titled := line.on(h, handLabel); gameview.HandOverFits(m.Global.Terminal, titled) {
+			return titled
 		}
 	}
-	return worded
+	return mostDetailedFirst[len(mostDetailedFirst)-1].on(h, handLabel)
 }
 
 type headline struct {

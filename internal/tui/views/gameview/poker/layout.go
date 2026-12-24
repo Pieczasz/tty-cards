@@ -39,18 +39,24 @@ func (m *model) renderTable() string {
 
 func (m *model) fittingParts() tableParts {
 	zones := m.seatZones()
-	if !gameview.IsCompact(m.Global.Width, m.Global.Height) {
-		boardAndHero := m.renderBoardAndHero(artBoardAndHero)
-		for _, l := range []layout{allArt, artBoardAndHero} {
-			if l.artOpponents && !m.hasRowsForArtSeats(zones, boardAndHero) {
-				continue
-			}
-			if p := m.withOpponents(boardAndHero, zones, l); m.fits(p) {
-				return p
-			}
-		}
+	if parts, ok := m.partsWithArt(zones); ok {
+		return parts
 	}
 	return m.withOpponents(m.renderBoardAndHero(allCompact), zones, allCompact)
+}
+
+func (m *model) partsWithArt(zones gameview.TableZones[seat]) (tableParts, bool) {
+	if gameview.IsCompact(m.Global.Width, m.Global.Height) {
+		return tableParts{}, false
+	}
+	boardAndHero := m.renderBoardAndHero(artBoardAndHero)
+	if m.hasRowsForArtSeats(zones, boardAndHero) {
+		if parts := m.withOpponents(boardAndHero, zones, allArt); m.fits(parts) {
+			return parts, true
+		}
+	}
+	parts := m.withOpponents(boardAndHero, zones, artBoardAndHero)
+	return parts, m.fits(parts)
 }
 
 func (m *model) renderBoardAndHero(l layout) tableParts {
