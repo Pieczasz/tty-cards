@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -53,7 +55,7 @@ func startServer(t *testing.T) *journeyServer {
 	t.Helper()
 	gormDB := testutil.SetupTestDB(t)
 	bin := filepath.Join(t.TempDir(), "server")
-	out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, "../server").CombinedOutput()
+	out, err := exec.CommandContext(t.Context(), "go", "build", "-race", "-o", bin, "../server").CombinedOutput()
 	require.NoError(t, err, string(out))
 
 	sshPort, apiPort := testutil.FreePort(t), testutil.FreePort(t)
@@ -62,15 +64,24 @@ func startServer(t *testing.T) *journeyServer {
 		process: exec.Command(bin), exited: make(chan error, 1), log: &syncBuffer{},
 	}
 	s.process.Dir = t.TempDir()
+	raceReport := filepath.Join(t.TempDir(), "race")
 	s.process.Stdout, s.process.Stderr = s.log, s.log
 	s.process.Env = append(databaseEnv(t, gormDB),
 		"ENV=development", "SERVER_HOST=127.0.0.1", "SERVER_PORT="+sshPort, "API_PORT="+apiPort,
 		"PROXY_PROTOCOL=false", "SSH_KEY_PATH="+filepath.Join(t.TempDir(), "host_key"),
 		"OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:1", "RATE_LIMIT_CONNECTIONS=50",
-		"HOME="+t.TempDir())
+		"HOME="+t.TempDir(), "GORACE=log_path="+raceReport)
 	require.NoError(t, s.process.Start())
-	go func() { s.exited <- s.process.Wait() }()
-	t.Cleanup(func() { _ = s.process.Process.Kill() })
+	go func() {
+		s.exited <- s.process.Wait()
+		close(s.exited)
+	}()
+	t.Cleanup(func() {
+		_ = s.process.Process.Kill()
+		<-s.exited
+		report, err := os.ReadFile(fmt.Sprintf("%s.%d", raceReport, s.process.Process.Pid))
+		assert.ErrorIs(t, err, fs.ErrNotExist, "the server raced:\n%s", report)
+	})
 
 	require.Eventually(t, func() bool {
 		resp, err := http.Get(s.api + "/healthz")
