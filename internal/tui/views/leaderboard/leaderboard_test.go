@@ -231,7 +231,7 @@ func (f fakeUsers) BestPlayers(ctx context.Context, gameName string, limit int) 
 func TestNew_BuildsAFilterPerCatalogGame(t *testing.T) {
 	t.Parallel()
 
-	m, ok := New(router.GlobalContext{Games: catalog.Modules(catalog.Games)}).(*model)
+	m, ok := New(router.GlobalContext{Games: catalog.Modules(catalog.Games)}, nil).(*model)
 	require.True(t, ok)
 
 	require.Len(t, m.filters, 1+len(catalog.Games))
@@ -248,12 +248,12 @@ func TestInit_AsksForAFullPageOfEveryGame(t *testing.T) {
 
 	var gotLimit int
 	var gotGame string
-	m := New(router.GlobalContext{Leaderboard: fakeUsers{
+	m := New(router.GlobalContext{}, fakeUsers{
 		best: func(_ context.Context, limit int, gameName string) ([]db.Ranking, error) {
 			gotLimit, gotGame = limit, gameName
 			return rankings(3), nil
 		},
-	}})
+	})
 
 	cmd := m.Init()
 	require.NotNil(t, cmd)
@@ -270,9 +270,9 @@ func TestInit_AsksForAFullPageOfEveryGame(t *testing.T) {
 func TestUpdate_ANilEmptyAnswerIsAnEmptyBoard(t *testing.T) {
 	t.Parallel()
 
-	m := New(router.GlobalContext{Width: 80, Height: 24, Leaderboard: fakeUsers{
+	m := New(router.GlobalContext{Width: 80, Height: 24}, fakeUsers{
 		best: func(context.Context, int, string) ([]db.Ranking, error) { return nil, nil },
-	}})
+	})
 	require.Contains(t, tuitest.StripANSI(m.View().Content), "Loading leaderboard", "before the answer lands")
 
 	m, _ = m.Update(m.Init()())
@@ -287,7 +287,7 @@ func TestUpdate_DiscardsAResponseForAFilterAlreadyCycledPast(t *testing.T) {
 
 	m := board(t, 0)
 	m.filterIndex = 0
-	m.global.Leaderboard = fakeUsers{
+	m.board = fakeUsers{
 		best: func(context.Context, int, string) ([]db.Ranking, error) { return nil, nil },
 	}
 
@@ -533,7 +533,7 @@ func TestCycleFilter_StillPagesAt80x24(t *testing.T) {
 	all := rankings(100)
 	m := board(t, 0)
 	m.global.Width, m.global.Height = 80, 24
-	m.global.Leaderboard = fakeUsers{
+	m.board = fakeUsers{
 		best: func(_ context.Context, limit int, _ string) ([]db.Ranking, error) {
 			return all[:min(limit, len(all))], nil
 		},

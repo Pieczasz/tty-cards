@@ -44,7 +44,7 @@ func TestGallery(t *testing.T) {
 				Player: lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"}),
 				Games:  catalog.Modules(catalog.Games),
 				Theme:  theme, Width: width, Height: height,
-			})
+			}, nil)
 			for _, k := range keys {
 				m, _ = m.Update(tuitest.Key(k))
 			}

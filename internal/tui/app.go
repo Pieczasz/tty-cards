@@ -30,8 +30,6 @@ type Deps struct {
 func New(deps Deps) *router.Router {
 	global := router.GlobalContext{
 		Player:       deps.Player,
-		Profiles:     deps.Profiles,
-		Leaderboard:  deps.Leaderboard,
 		LobbyManager: deps.LobbyManager,
 		Games:        catalog.Modules(deps.Games),
 		SessionCtx:   deps.SessionCtx,
@@ -39,7 +37,8 @@ func New(deps Deps) *router.Router {
 	}
 
 	r := router.New(global)
-	r.RedirectWith(keepSeatedPlayerAtTheirLobby)
+	menus := menuViews(deps)
+	r.RedirectWith(keepSeatedPlayerAtTheirLobby(menus))
 	for route, build := range menus {
 		r.Register(route, func(g router.GlobalContext, _ router.Payload) tea.Model { return build(g) })
 	}
@@ -56,24 +55,30 @@ func New(deps Deps) *router.Router {
 	return r
 }
 
-var menus = map[router.Route]func(router.GlobalContext) tea.Model{
-	router.RouteHome:        home.New,
-	router.RouteProfile:     profile.New,
-	router.RouteLeaderboard: leaderboard.New,
-	router.RouteLobbyCreate: lobbyview.NewCreate,
-	router.RouteLobbyJoin:   lobbyview.NewJoin,
+type menuView func(router.GlobalContext) tea.Model
+
+func menuViews(deps Deps) map[router.Route]menuView {
+	return map[router.Route]menuView{
+		router.RouteHome:        home.New,
+		router.RouteProfile:     func(g router.GlobalContext) tea.Model { return profile.New(g, deps.Profiles) },
+		router.RouteLeaderboard: func(g router.GlobalContext) tea.Model { return leaderboard.New(g, deps.Leaderboard) },
+		router.RouteLobbyCreate: lobbyview.NewCreate,
+		router.RouteLobbyJoin:   lobbyview.NewJoin,
+	}
 }
 
 // A menu keeps the seat but hears nothing from the lobby, so a seated player left on one never sees the game start.
-func keepSeatedPlayerAtTheirLobby(g router.GlobalContext, to router.Route, p router.Payload) (router.Route, router.Payload) {
-	// A notice reports a removal, whose seat is already gone or about to be.
-	if _, isMenu := menus[to]; !isMenu || p.Notice != "" {
+func keepSeatedPlayerAtTheirLobby(menus map[router.Route]menuView) router.Redirect {
+	return func(g router.GlobalContext, to router.Route, p router.Payload) (router.Route, router.Payload) {
+		// A notice reports a removal, whose seat is already gone or about to be.
+		if _, isMenu := menus[to]; !isMenu || p.Notice != "" {
+			return to, p
+		}
+		if l := g.LobbyManager.FindLobbyByPlayer(g.Player); l != nil {
+			return router.RouteLobby, router.Payload{Lobby: l}
+		}
 		return to, p
 	}
-	if l := g.LobbyManager.FindLobbyByPlayer(g.Player); l != nil {
-		return router.RouteLobby, router.Payload{Lobby: l}
-	}
-	return to, p
 }
 
 func ResumeSeat(r *router.Router) {

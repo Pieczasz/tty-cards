@@ -58,6 +58,7 @@ const (
 
 type model struct {
 	global      router.GlobalContext
+	profiles    db.Profiles
 	userProfile *db.User
 	history     []db.MatchParticipant
 	err         error
@@ -74,10 +75,11 @@ type model struct {
 	notice string
 }
 
-func New(global router.GlobalContext) tea.Model {
+func New(global router.GlobalContext, profiles db.Profiles) tea.Model {
 	gameFilters := append([]game.Module{{Name: filterAllGames}}, global.Games...)
 	return &model{
 		global:        global,
+		profiles:      profiles,
 		gameFilters:   gameFilters,
 		resultFilters: []string{filterAllResults, filterWins, filterLosses},
 	}
@@ -113,7 +115,7 @@ func (m *model) load() tea.Cmd {
 		return nil
 	}
 	m.loading, m.err, m.historyErr = true, nil, nil
-	return m.global.Load(loadProfile(m.global.RequestContext(), m.global.Profiles, p.UserID))
+	return m.global.Load(loadProfile(m.global.RequestContext(), m.profiles, p.UserID))
 }
 
 func (m *model) failed() bool {
@@ -423,7 +425,7 @@ func (m *model) confirmDeletion() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.phase = deleteRunning
-	return m, deleteAccount(m.global.RequestContext(), m.global.Profiles, m.global.Player.UserID)
+	return m, deleteAccount(m.global.RequestContext(), m.profiles, m.global.Player.UserID)
 }
 
 func logFailure(ctx context.Context, doing string, err error) {
