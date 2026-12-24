@@ -49,7 +49,7 @@ func testGames() []game.Module {
 
 func newManager(tb testing.TB) *lobby.Manager {
 	tb.Helper()
-	return lobby.NewManager(tb.Context(), nil, catalog.NewRegistry())
+	return lobby.NewManager(tb.Context(), nil, catalog.NewRegistry(catalog.Games))
 }
 
 func leaderView(t *testing.T) (*model, *lobby.Lobby) {

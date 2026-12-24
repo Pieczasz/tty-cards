@@ -18,7 +18,7 @@ const (
 
 func crazyEightsModule(t *testing.T) game.Module {
 	t.Helper()
-	mod, ok := catalog.NewRegistry().Module(crazyEightsSlug)
+	mod, ok := catalog.NewRegistry(catalog.Games).Module(crazyEightsSlug)
 	require.True(t, ok, "catalog is missing crazy eights")
 	return mod
 }

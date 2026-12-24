@@ -100,7 +100,7 @@ func TestSessionLifecycle_PanicClosingTheViewStillReleasesTheSession(t *testing.
 	gen, err := tracker.Connect(user.ID, nil, nil)
 	require.NoError(t, err)
 
-	deps := Deps{LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry()), Tracker: tracker}
+	deps := Deps{LobbyManager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games)), Tracker: tracker}
 	reg := &sessionRegistry{}
 	srv := &ssh.Server{
 		Handler: sessionLifecycle(deps, reg, unlimitedStarts())(func(s ssh.Session) {

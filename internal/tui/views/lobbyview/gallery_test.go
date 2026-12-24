@@ -115,7 +115,7 @@ func galleryLobby(t *testing.T, g tuitest.Gallery) {
 	lobbyWith := func(state, slug string, guests int, viewer int, keys ...string) {
 		g.Shoot(t, "lobby", state, func(theme *styles.Theme, width, height int) string {
 			m := newManager(t)
-			mod, _ := catalog.NewRegistry().Module(slug)
+			mod, _ := catalog.NewRegistry(catalog.Games).Module(slug)
 			players := make([]*game.Player, guests+1)
 			for i := range players {
 				players[i] = galleryPlayer(i, slug)

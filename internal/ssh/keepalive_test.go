@@ -62,7 +62,7 @@ func signedInFrom(t *testing.T, diesAt time.Time) watchedPlayer {
 	t.Helper()
 	w := watchedPlayer{
 		peer:    &answeringPeer{diesAt: diesAt, closed: make(chan struct{})},
-		manager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry()),
+		manager: lobby.NewManager(t.Context(), nil, catalog.NewRegistry(catalog.Games)),
 		host:    &db.User{ID: testutil.UID(9), Username: "host"},
 	}
 	s := &peerSession{
