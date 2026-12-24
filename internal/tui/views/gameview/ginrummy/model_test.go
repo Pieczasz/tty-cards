@@ -281,6 +281,6 @@ func TestView_AForfeitKeepsTheLeaverOnTheScoreboard(t *testing.T) {
 	out := tuitest.StripANSI(m.View().Content)
 	assert.Contains(t, out, "MATCH COMPLETE - alice wins")
 	assert.Contains(t, out, "bob left the table", "the screen says why the match ended")
-	assert.Regexp(t, `alice\s+0`, out)
-	assert.Regexp(t, `bob\s+8`, out, "the leaver keeps their row and their total")
+	assert.Regexp(t, `1\. alice \(you\)\s+0`, out)
+	assert.Regexp(t, `2\. bob\s+8`, out, "the leaver keeps their row and their total")
 }

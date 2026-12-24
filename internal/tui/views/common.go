@@ -138,6 +138,15 @@ func RenderCenteredLayout(term router.Terminal, header, content, footer string) 
 	)
 }
 
+const youTag = " (you)"
+
+func SeatName(name string, isYou bool, width int) string {
+	if !isYou {
+		return styles.Truncate(name, width)
+	}
+	return styles.Truncate(name, width-len(youTag)) + youTag
+}
+
 func WordList(words []string, conjunction string) string {
 	last := len(words) - 1
 	if last < 1 {

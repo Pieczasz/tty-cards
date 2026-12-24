@@ -2,7 +2,6 @@ package ginrummy
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -16,10 +15,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-const (
-	nameColumnWidth = 16
-	nameInTextWidth = 12
-)
+const nameInTextWidth = 12
 
 var (
 	keyHintsDraw    = []styles.Hint{{Key: "s", Label: "draw stock"}, {Key: "t", Label: "take discard"}, gameview.LeaveHint}
@@ -108,11 +104,10 @@ func (m *model) renderScoreboard() string {
 	h := gameview.HandOver{
 		Title:    fmt.Sprintf("HAND %d COMPLETE", m.handNumber),
 		Subtitle: m.renderOutcome(),
-		Header:   fmt.Sprintf("%-*s  %9s", nameColumnWidth, "player", "total"),
-		Rows:     m.scoreRows(),
 		Hints:    m.DealHints(m.handNumber+1, gameview.LeaveHint),
 	}
-	h.ApplyMatchEnd(m.Base, m.matchComplete)
+	h.Header, h.Rows = m.scores()
+	m.ApplyMatchEnd(&h, m.matchComplete)
 	if m.Base.EndReason == game.EndReasonForfeit {
 		h.Subtitle = m.Global.Palette().WarningText.Render(m.Base.LeaverNames() + " left the table")
 		return gameview.RenderHandOver(m.Global.Terminal, h)
@@ -120,17 +115,19 @@ func (m *model) renderScoreboard() string {
 	return gameview.RenderHandOver(m.Global.Terminal, h, m.handCardsLargestFirst()...)
 }
 
-func (m *model) scoreRows() []string {
-	rows := make([]string, 0, len(m.Base.Seats)+len(m.Base.Leavers))
-	for _, seat := range slices.Concat(m.Base.Seats, m.Base.Leavers) {
-		rows = append(rows, m.scoreRow(seat))
+func (m *model) scores() (header string, rows []string) {
+	results := m.Results()
+	nameWidth := gameview.NameColumn(results)
+	for _, r := range results {
+		r.Won = r.Won || !r.Decided() && m.wonTheHand(r.ID)
+		name := styles.PadTruncate(r.Label(nameWidth), nameWidth)
+		rows = append(rows, r.Style(m.Global.Palette()).Render(fmt.Sprintf("%s  %9d", name, m.cumulativeScores[r.ID])))
 	}
-	return rows
+	return fmt.Sprintf("%-*s  %9s", nameWidth, gameview.NameHeading, "total"), rows
 }
 
-func (m *model) scoreRow(seat game.PlayerSnapshot) string {
-	return m.Global.Palette().Muted.Render(fmt.Sprintf("%s  %9d",
-		styles.PadTruncate(seat.Name, nameColumnWidth), m.cumulativeScores[seat.ID]))
+func (m *model) wonTheHand(playerID string) bool {
+	return m.lastHandResult != nil && m.lastHandResult.Winner == playerID
 }
 
 type cardArt func(cards []deck.Card, highlight bool) string
