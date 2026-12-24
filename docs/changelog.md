@@ -242,9 +242,14 @@ unnoticed for so long.
 - **nginx's error log no longer ships client addresses** (operators): it logs at
   `error` only, rate-limit refusals stay below that, and Alloy redacts the
   `client:` field. nginx now also re-resolves the backend, so recreating the
-  backend container no longer strands the proxy; the HTTP side caps concurrent
-  connections per network, times out slow clients after 10 s, and answers a
-  limit with 429 rather than 503.
+  backend container no longer strands the proxy; the HTTP side times out slow
+  clients after 10 s, and answers the request limit with 429 rather than 503.
+- **Idle web connections can no longer take the game down** (operators). nginx
+  counted a connection on 80 or 443 only once its whole request header had arrived,
+  so one address could hold thousands of half-open ones and use up the memory and
+  descriptors the ssh sessions share. They are now counted when they open: 16 per
+  network, 64 per IPv6 /48 and 512 per port, and one past that is closed without an
+  answer. An idle web connection is closed after 10 s instead of 75.
 - **Grafana answers only to `http://localhost:3000`** (operators), which stops a
   DNS-rebinding page from reaching it through your tunnel.
 - **Alloy no longer mounts the Docker socket** (operators); it reads container

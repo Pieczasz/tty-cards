@@ -62,6 +62,10 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
   `cmd/loadtest` are left out of the denominator: test support and a measurement
   tool, not the product. `go tool cover -func=coverage.out` shows where the gaps
   are. CI's integration job runs exactly this.
+- **`scripts/check-proxy.sh`**: compose's own proxy service in front of a stub backend.
+  One address gets 16 web connections, idle, half-sent or in a TLS handshake, while an
+  ssh stream stays up; it cannot forge its address; and nginx survives a reload and a
+  kill. Run it after any change to `nginx.conf` or the `proxy` service.
 
 ## Adding a game
 

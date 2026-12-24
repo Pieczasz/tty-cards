@@ -11,8 +11,9 @@ in [`decisions.md`](decisions.md).
                  v                                v
    +----------------------------------------------------------+
    |  nginx           internal/config/nginx.conf               |
-   |  stream{}  limit_conn 8 / $client_net, proxy_protocol on  |
-   |  http{}    :443 /api/ -> backend:6970, else -> www        |
+   |  stream{}  :22 -> backend:6969, :80 and :443 -> http{}    |
+   |            limit_conn / $client_net, proxy_protocol on    |
+   |  http{}    443: /api/ -> backend:6970, else -> www        |
    +----------------------------------------------------------+
                  |  PROXY header (real client IP)
                  v
@@ -38,6 +39,11 @@ Published ports are 22, 80 and 443, all on nginx (IPv4 and IPv6). Grafana binds
 `6970` are not published. Publishing `6969` lets a client forge the PROXY header;
 publishing `6970` lets it forge `X-Forwarded-For`.
 
+nginx takes 80 and 443 in `stream{}` too, because `limit_conn` in `http{}` does not
+count a connection until its whole request header has arrived. `stream{}` passes them
+to the http servers over unix sockets in `/run`, with a PROXY line that names the
+client, and those servers listen nowhere else.
+
 `edge` holds nginx and the backend, with IPv6 and fixed subnets
 `172.29.69.0/24` and `fd6b:1e37:9a52:6969::/64`. `PROXY_TRUSTED_CIDRS` names
 those networks: a PROXY header, and the stats API's `X-Forwarded-For`, are
@@ -47,8 +53,9 @@ honored only from them. `db` is internal and holds Postgres, the backend and
 
 | Layer | Limit | Where |
 |---|---|---|
-| nginx (stream) | 8 concurrent conns / client network, 64 / IPv6 /48 | `nginx.conf` |
-| nginx (http) | 16 concurrent / network, 64 /48; 2 r/s + burst 10 on `/api/` | `nginx.conf` |
+| nginx (stream), 22 | 8 open connections / client network, 64 / IPv6 /48 | `nginx.conf` |
+| nginx (stream), 80 and 443 | 16 open connections / network over both ports, 64 / IPv6 /48, 512 / port in all; counted at accept, before a byte is read, and past that closed | `nginx.conf` |
+| nginx (http) | 10s for the TLS handshake and header, 10s idle; 2 r/s + burst 10 / network on `/api/`, past that 429 | `nginx.conf` |
 | PROXY header | only from `PROXY_TRUSTED_CIDRS` | `proxyListener` |
 | listener | `2 x MAX_CONNECTIONS` | `netutil.LimitListener` |
 | connection bytes | 32 KiB/s after a 256 KiB burst | `ssh.throttleReads` |
