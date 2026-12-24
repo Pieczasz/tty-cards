@@ -21,7 +21,7 @@ func finishedShedTable(width, height int, reason game.EndReason, winner string, 
 	tbl := shedTableAt(width, height)
 	tbl.Base = BaseState{Phase: game.Finished, EndReason: reason, WinnerName: winner, Seats: seats}
 	tbl.standings = rankedByCardsLeft(seats)
-	return tuitest.StripANSI(tbl.RenderTable("").Content)
+	return tuitest.StripANSI(tbl.RenderTable(noPiles).Content)
 }
 
 func rankedByCardsLeft(seats []game.PlayerSnapshot) []game.Standing {
@@ -105,7 +105,7 @@ func TestShedTable_TheFinalStandingsOfAFullTableFitTheTerminal(t *testing.T) {
 			tbl := shedTableAt(size.Width, size.Height)
 			tbl.Base = BaseState{Phase: game.Finished, EndReason: game.EndReasonWin, Seats: seats}
 			tbl.standings = rankedByCardsLeft(seats)
-			out := tbl.RenderTable("").Content
+			out := tbl.RenderTable(noPiles).Content
 
 			assert.LessOrEqual(t, lg.Width(out), size.Width)
 			assert.LessOrEqual(t, lg.Height(out), size.Height)
@@ -141,7 +141,7 @@ func TestShedTable_APlayerWhoLeftIsListedBelowTheSeatedPlayers(t *testing.T) {
 	tbl := shedTableAt(100, 40)
 	tbl.Bound = game.Bind(engine, winner)
 	tbl.Sync(nil)
-	out := tuitest.StripANSI(tbl.RenderTable("").Content)
+	out := tuitest.StripANSI(tbl.RenderTable(noPiles).Content)
 
 	first, second := strings.Index(out, " 1. "), strings.Index(out, " 2. ")
 	require.Regexp(t, ` 3\. carol +left`, out, "the leaver is missing")
@@ -179,7 +179,7 @@ func TestShedTable_AHeadsUpForfeitShowsTheStandingsAndWhoLeft(t *testing.T) {
 		tbl := shedTableAt(size.Width, size.Height)
 		tbl.Bound = game.Bind(engine, testutil.SeatID(1))
 		tbl.Sync(nil)
-		out := tbl.RenderTable("").Content
+		out := tbl.RenderTable(noPiles).Content
 		plain := tuitest.StripANSI(out)
 
 		assert.Contains(t, plain, "MATCH COMPLETE - alice wins", "%dx%d", size.Width, size.Height)

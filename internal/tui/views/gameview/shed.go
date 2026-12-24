@@ -121,18 +121,19 @@ func (t *ShedTable) fitsBetweenTheSides(width int) bool {
 	return width <= g.Width-2*SideWidth(g.Width, left, right)
 }
 
-func (t *ShedTable) RenderTable(center string) tea.View {
+func (t *ShedTable) RenderTable(piles func() string) tea.View {
 	if screen, ok := t.Overlay(); ok {
 		return tea.NewView(screen)
 	}
 	if t.Base.Phase != game.Playing {
 		return tea.NewView(t.renderOffTable())
 	}
+	term := t.Global.Terminal
 	if t.Picker.Open {
-		center = t.Picker.Render(t.Global.Palette())
+		piles = func() string { return t.Picker.Render(term.Palette()) }
 	}
 
-	term := t.Global.Terminal
+	center := piles()
 	top := RenderOpponentTop(term.Palette(), t.Base, term.Width, IsCompact(term.Width, term.Height))
 	return tea.NewView(RenderBands(term, top, t.renderShedHero(), t.keyHints(), func(height int) string {
 		left, right := t.renderSides(styles.Width(center), height)
