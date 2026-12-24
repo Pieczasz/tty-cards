@@ -36,7 +36,7 @@ func subtitle(lines []textLine, maxLines, width int) []textLine {
 func joined(lines []textLine, width int) textLine {
 	all := lines[0]
 	for _, l := range lines[1:] {
-		if longer := all.text + " · " + l.text; len(longer) <= width {
+		if longer := all.text + " · " + l.text; styles.Width(longer) <= width {
 			all.text = longer
 		}
 	}
