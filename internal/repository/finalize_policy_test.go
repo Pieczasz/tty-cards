@@ -55,27 +55,50 @@ func TestFinalizeRankedMatchSkipsAnErasedSeat(t *testing.T) {
 	assert.Zero(t, deltas[erased])
 }
 
-func TestEraseAndFinalizeSerialize(t *testing.T) {
+func TestFinalizeQueuedBehindAnErasureLeavesTheAccountUnrated(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
 	_, ids := antiFarmTable(t, gormDB, seat{elo: 1500, played: 10}, seat{elo: 1500, played: 10})
+	erased := ids[0]
+	releaseAccount := holdUserRow(t, gormDB, erased)
 
-	users := repository.NewUserRepository(gormDB)
-	matches := repository.NewMatchRepository(gormDB)
 	errs := make(chan error, 2)
-	go func() { errs <- users.DeleteAccount(ctx, ids[0]) }()
+	go func() { errs <- repository.NewUserRepository(gormDB).DeleteAccount(ctx, erased) }()
+	awaitBlockedTransactions(t, gormDB, 1)
 	go func() {
-		errs <- finalizeErr(matches.FinalizeRankedMatch(ctx, gameRef(antiFarmGame), testutil.FinishOrder(ids...)))
+		errs <- finalizeErr(repository.NewMatchRepository(gormDB).
+			FinalizeRankedMatch(ctx, gameRef(antiFarmGame), testutil.FinishOrder(ids...)))
 	}()
+	awaitBlockedTransactions(t, gormDB, 2)
+	releaseAccount()
 	for range 2 {
 		require.NoError(t, <-errs)
 	}
 
 	var rows int64
 	require.NoError(t, gormDB.Unscoped().Model(&db.Ranking{}).
-		Where("user_id = ?", ids[0].String()).Count(&rows).Error)
-	assert.Zero(t, rows, "a finalize racing the erasure left the erased account rated")
+		Where("user_id = ?", erased.String()).Count(&rows).Error)
+	assert.Zero(t, rows, "a finalize that waited for the erasure rated the erased account again")
+}
+
+func holdUserRow(t *testing.T, gormDB *gorm.DB, id uuid.UUID) (release func()) {
+	t.Helper()
+	holder := gormDB.Begin()
+	require.NoError(t, holder.Error)
+	t.Cleanup(func() { holder.Rollback() })
+	require.NoError(t, holder.Exec("SELECT id FROM users WHERE id = ? FOR UPDATE", id.String()).Error)
+	return func() { require.NoError(t, holder.Rollback().Error) }
+}
+
+func awaitBlockedTransactions(t *testing.T, gormDB *gorm.DB, want int64) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var blocked int64
+		err := gormDB.Raw(`SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&blocked).Error
+		return err == nil && blocked == want
+	}, 10*time.Second, 5*time.Millisecond, "%d transactions never queued on a lock", want)
 }
 
 func TestRecordCasualMatchDoesNotWaitOnTheGameRow(t *testing.T) {
