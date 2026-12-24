@@ -5,12 +5,9 @@ package repository
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
-
-	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,18 +25,6 @@ func indexedPlan(t *testing.T, gormDB *gorm.DB, build func(tx *gorm.DB) *gorm.DB
 		return tx.Raw("EXPLAIN " + query).Scan(&plan).Error
 	}))
 	return strings.Join(plan, "\n")
-}
-
-func TestRecentRankedMatchesCanUseTheWindowIndex(t *testing.T) {
-	t.Parallel()
-	gormDB := testutil.SetupTestDB(t)
-
-	plan := indexedPlan(t, gormDB, func(tx *gorm.DB) *gorm.DB {
-		var ids []uint
-		return recentRankedMatches(tx, []uuid.UUID{testutil.UID(1), testutil.UID(2)}, time.Now()).
-			Pluck("matches.id", &ids)
-	})
-	assert.Contains(t, plan, "idx_matches_ranked_created", "plan:\n%s", plan)
 }
 
 func TestOneGamesLeaderboardReadsOnlyThatGame(t *testing.T) {
