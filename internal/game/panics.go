@@ -5,7 +5,7 @@ import (
 	"runtime/debug"
 )
 
-var errRulesPanicked = errors.New("the game hit an internal error and has ended")
+var errRulesFailed = errors.New("the game hit an internal error and has ended")
 
 // Must be deferred directly under the lock: recover returns nil when called any deeper.
 func (e *Engine) recoverRulesPanic(err *error) {
@@ -16,7 +16,7 @@ func (e *Engine) recoverRulesPanic(err *error) {
 	e.logRulesPanic(r)
 	e.endGameLocked(nil, EndReasonRulesError)
 	if err != nil {
-		*err = errRulesPanicked
+		*err = errRulesFailed
 	}
 }
 

@@ -295,7 +295,7 @@ func (e *Engine) applyActionLocked(current *Player, action Action) error {
 	sameTurnContinues := e.state.takeContinuesTurn()
 	if err != nil {
 		e.endOnRulesErrorLocked(err, current.ID, action.Name())
-		return fmt.Errorf("apply action: %w", err)
+		return errRulesFailed
 	}
 	if e.state.Rules.CheckWinCondition(e.state) {
 		e.finishGameLocked(current, EndReasonWin)
