@@ -66,6 +66,35 @@ func TestCreate_SwitchingGameClampsMaxPlayers(t *testing.T) {
 	assert.Equal(t, 6, m.maxPlayers, "crazy eights caps at six, so the setting must come down")
 }
 
+func TestNewCreate_OpensAtASeatCountTheFirstGameAccepts(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ minPlayers, maxPlayers, want int }{
+		"a game for two":          {minPlayers: 2, maxPlayers: 2, want: 2},
+		"a game for five or more": {minPlayers: 5, maxPlayers: 8, want: 5},
+		"a game that seats four":  {minPlayers: 2, maxPlayers: 9, want: 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			first := game.Module{
+				Name: "First", Slug: "first", MinPlayers: tt.minPlayers, MaxPlayers: tt.maxPlayers,
+				Factory: func() game.Rules { return &poker.Rules{} },
+			}
+			hero := lobby.NewPlayer(testUser(1, "alice"))
+			manager := lobby.NewManager(t.Context(), nil, game.NewRegistry(first))
+			t.Cleanup(func() { manager.LeaveLobby(hero) })
+			m := NewCreate(router.GlobalContext{Player: hero, LobbyManager: manager, Games: []game.Module{first}})
+
+			for range createCursorSubmit {
+				_, _ = m.Update(tuitest.Key("down"))
+			}
+			_, _ = m.Update(tuitest.Key("enter"))
+
+			require.NoError(t, m.(*createModel).err, "the untouched form is refused")
+			assert.Equal(t, tt.want, manager.FindLobbyByPlayer(hero).Snapshot().Limit)
+		})
+	}
+}
+
 func TestCreate_StepDownStopsAtTheGamesMinimum(t *testing.T) {
 	t.Parallel()
 	heartsOnly := []game.Module{{Name: "Hearts", Slug: "hearts", MinPlayers: hearts.MinPlayers, MaxPlayers: hearts.MaxPlayers}}
