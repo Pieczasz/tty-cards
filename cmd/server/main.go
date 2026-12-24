@@ -19,6 +19,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/catalog"
 	"github.com/Pieczasz/tty-cards/internal/config"
 	"github.com/Pieczasz/tty-cards/internal/db"
+	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/httpapi"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/observability"
@@ -113,11 +114,13 @@ func runServers(ctx context.Context, cfg *config.Config, signals <-chan os.Signa
 	defer closeDatabase(ctx, sqlDB)
 
 	userRepo := repository.NewUserRepository(database)
-	lobbyManager := lobby.NewManager(ctx, repository.NewMatchRepository(database, userRepo), catalog.NewRegistry())
+	games := catalog.Games
+	registry := game.NewRegistry(catalog.Modules(games)...)
+	lobbyManager := lobby.NewManager(ctx, repository.NewMatchRepository(database, userRepo), registry)
 	defer waitForFinalizers(ctx, lobbyManager.WaitForFinalizers)
 
 	tracker := ssh.NewSessionTracker(cfg.MaxConnections)
-	server, err := newSSHServer(cfg, userRepo, lobbyManager, tracker)
+	server, err := newSSHServer(cfg, userRepo, lobbyManager, games, tracker)
 	if err != nil {
 		return err
 	}
@@ -191,6 +194,7 @@ func newSSHServer(
 	cfg *config.Config,
 	userRepo db.UserRepository,
 	lobbyManager *lobby.Manager,
+	games []catalog.Entry,
 	tracker *ssh.SessionTracker,
 ) (*ssh.Server, error) {
 	server, err := ssh.NewServer(ssh.Deps{
@@ -199,7 +203,7 @@ func newSSHServer(
 		Profiles:     userRepo,
 		Leaderboard:  userRepo,
 		LobbyManager: lobbyManager,
-		Games:        catalog.Games,
+		Games:        games,
 		Tracker:      tracker,
 	})
 	if err != nil {
