@@ -28,6 +28,7 @@ import (
 
 	charmssh "charm.land/ssh"
 	"github.com/pires/go-proxyproto"
+	"go.opentelemetry.io/otel"
 	"golang.org/x/net/netutil"
 	"gorm.io/gorm"
 )
@@ -170,7 +171,7 @@ func setupOTel(ctx context.Context, cfg *config.Config) (func(), error) {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), otelDrainTimeout)
 		defer cancel()
 		if err := shutdown(shutdownCtx); err != nil {
-			slog.ErrorContext(shutdownCtx, "failed to shutdown OpenTelemetry", "error", err)
+			otel.Handle(fmt.Errorf("shut down: %w", err))
 		}
 	}, nil
 }

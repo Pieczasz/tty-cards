@@ -146,20 +146,23 @@ loki.process "containers" {
 
   // Every slog record goes to stderr *and* OTLP, and Docker captures the stderr
   // copy. The OTLP copy is the one kept (it carries the trace IDs); only records the
-  // logger wrote match, so a panic dump or a library's own stderr line survives.
+  // logger wrote match, so a panic dump or a library's own stderr line survives. So
+  // does a failed telemetry export, which exists on stderr alone: cmd/server/logging.go
+  // writes it without "time".
   stage.drop {
     expression          = "^\\{\"time\":\".*\",\"level\":"
     drop_counter_reason = "duplicate_of_otlp_log"
   }
 
   // A Go panic is dozens of stderr lines; without this each frame is its own entry
-  // and the dump is unreadable in Loki. Anything else the backend prints joins the
-  // entry before it.
+  // and the dump is unreadable in Loki. "Caught panic:" is how Bubble Tea opens the
+  // dump of a panic in a command. Anything else the backend prints joins the entry
+  // before it.
   stage.match {
     selector = "{service_name=\"backend\"}"
 
     stage.multiline {
-      firstline     = "^(panic: |fatal error: |\\{)"
+      firstline     = "^(panic: |fatal error: |Caught panic:|\\{)"
       max_wait_time = "3s"
       max_lines     = 500
     }
