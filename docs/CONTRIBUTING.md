@@ -127,7 +127,8 @@ of the same turn (gin's draw before its discard) with `State.ContinueTurn`, the 
 way a turn keeps its clock; refuse a foreign action with
 `game.ErrUnknownAction` (from `ValidateAction` and, through a `default:` arm, from
 `ApplyAction` too, so a move added to one switch and forgotten in the other is not a
-silent no-op) and a move between hands with `game.ErrHandOver`, and gate
+silent no-op), a card the player does not hold with `game.ErrCardNotHeld` and a move
+between hands with `game.ErrHandOver`, and gate
 the between-hands deal with `game.ValidateNextHand` and clock it with
 `game.NextHandTurnDuration`. `internal/game` imports from an
 allow-list (`depguard` `game-is-pure`: stdlib, `deck`, `broadcaster`,

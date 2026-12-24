@@ -80,7 +80,6 @@ func beginTrickPlay(state *game.State, extra *State) {
 }
 
 var (
-	errCardNotHeld        = errors.New("you don't have that card")
 	errMustPass           = errors.New("must pass cards during passing phase")
 	errAlreadyPassed      = errors.New("you already passed this hand")
 	errDuplicatePass      = errors.New("duplicate card in pass")
@@ -134,7 +133,7 @@ func validateDistinctCardsFrom(hand, cards []deck.Card) error {
 			return errDuplicatePass
 		}
 		if !slices.Contains(hand, card) {
-			return errCardNotHeld
+			return game.ErrCardNotHeld
 		}
 	}
 	return nil
@@ -150,7 +149,7 @@ func validatePlay(extra *State, hero *game.Player, action game.Action) error {
 
 func validatePlayCard(extra *State, hand []deck.Card, card deck.Card) error {
 	if !slices.Contains(hand, card) {
-		return errCardNotHeld
+		return game.ErrCardNotHeld
 	}
 	if extra.leadingTrick() {
 		return validateLead(extra, hand, card)
@@ -295,8 +294,7 @@ func (r *Rules) TurnDuration(state *game.State) time.Duration {
 		return game.NextHandTurnDuration
 	case PhaseTrickPlay:
 	}
-	const engineDefault = 0
-	return engineDefault
+	return game.UseEngineDefault
 }
 
 func (r *Rules) OnPlayerLeave(state *game.State, _ string) {

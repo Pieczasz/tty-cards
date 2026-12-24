@@ -19,7 +19,7 @@ func ValidatePlay(state *game.State, card deck.Card, match func(top deck.Card) e
 		return errors.New("no cards in discard pile")
 	}
 	if !slices.Contains(state.Players[state.CurrentTurn].Cards, card) {
-		return errors.New("you don't have that card")
+		return game.ErrCardNotHeld
 	}
 	return match(top)
 }

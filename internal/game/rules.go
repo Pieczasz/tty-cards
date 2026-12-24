@@ -10,6 +10,7 @@ import (
 var (
 	ErrUnknownAction = errors.New("unknown action")
 	ErrHandOver      = errors.New("the hand is over")
+	ErrCardNotHeld   = errors.New("you don't have that card")
 
 	errHandInPlay = errors.New("the hand is still being played")
 	errMatchOver  = errors.New("the match is over")
@@ -36,6 +37,9 @@ type Rules interface {
 type TurnDurationHandler interface {
 	TurnDuration(state *State) time.Duration
 }
+
+// UseEngineDefault is what TurnDuration returns for a turn of ordinary length.
+const UseEngineDefault time.Duration = 0
 
 type PlayerLeaveHandler interface {
 	OnPlayerLeave(state *State, playerID string)

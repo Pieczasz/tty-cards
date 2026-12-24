@@ -87,7 +87,6 @@ var (
 	errPileEmpty       = errors.New("draw failed: the pile came up empty")
 	errStockAtTheWall  = errors.New("stock is at the wall")
 	errNoUpcard        = errors.New("discard pile is empty")
-	errCardNotHeld     = errors.New("you don't have that card")
 	errUpcardJustTaken = errors.New("cannot discard the card you just took from the discard pile")
 )
 
@@ -147,7 +146,7 @@ func validateDiscard(extra *State, hand []deck.Card, card deck.Card) error {
 		return errDrawFirst
 	}
 	if !slices.Contains(hand, card) {
-		return errCardNotHeld
+		return game.ErrCardNotHeld
 	}
 	if !mayDiscard(card, extra.TakenUpcard) {
 		return errUpcardJustTaken
@@ -242,6 +241,5 @@ func (r *Rules) TurnDuration(state *game.State) time.Duration {
 	if game.ExtraOf[State](state).HandComplete() {
 		return game.NextHandTurnDuration
 	}
-	const engineDefault = 0
-	return engineDefault
+	return game.UseEngineDefault
 }
