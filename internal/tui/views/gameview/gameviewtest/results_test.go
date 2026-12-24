@@ -7,10 +7,13 @@ import (
 	"testing/synctest"
 
 	"github.com/Pieczasz/tty-cards/internal/catalog"
+	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/game/gametest"
 	"github.com/Pieczasz/tty-cards/internal/game/ginrummy"
 	"github.com/Pieczasz/tty-cards/internal/game/hearts"
+	"github.com/Pieczasz/tty-cards/internal/game/poker"
+	"github.com/Pieczasz/tty-cards/internal/testutil"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/gameviewtest"
@@ -88,6 +91,27 @@ func ginEndsLevelAtTheHandLimit(t *testing.T) (table, *gameviewtest.Seat, string
 	return tb, m, key
 }
 
+func pokerEndsLevelOnTheLastCall(t *testing.T) (table, *gameviewtest.Seat, string) {
+	t.Helper()
+	tb := startTable(t, gameEntry(t, "poker"))
+	tb.engine.WithState(func(state *game.State) {
+		extra := gametest.Extra[*poker.State](t, state)
+		extra.HandNumber = extra.HandsTotal
+		for _, p := range state.Players {
+			p.Cards = cardsOf(deck.Ace, deck.Spades, deck.Hearts)
+		}
+	})
+	bob := testutil.SeatID(2)
+	for tb.street(t) != poker.PhaseRiver || tb.engine.CurrentPlayerID() != bob {
+		id := tb.engine.CurrentPlayerID()
+		if tb.engine.SubmitAction(id, poker.ActionCheck{}) != nil {
+			require.NoError(t, tb.engine.SubmitAction(id, poker.ActionCall{}))
+		}
+	}
+	require.NoError(t, tb.engine.SubmitAction(bob, poker.ActionRaiseTo{Amount: 100}))
+	return tb, tb.open(t), "c"
+}
+
 func TestResult_ASharedFirstPlaceIsInTheTitleAndThePlacesAreInOrder(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -96,6 +120,7 @@ func TestResult_ASharedFirstPlaceIsInTheTitleAndThePlacesAreInOrder(t *testing.T
 		rows     []string
 	}{
 		"hearts": {heartsEndsLevel, "MATCH COMPLETE - bob and dave tie for first", []string{"1. bob", "1. dave", "3. carol", "4. alice (you)"}},
+		"poker":  {pokerEndsLevelOnTheLastCall, "MATCH COMPLETE - alice and bob tie for first", []string{"1. alice (you)", "1. bob"}},
 		"gin":    {ginEndsLevelAtTheHandLimit, "MATCH COMPLETE - alice and bob tie for first", []string{"1. alice (you)", "1. bob"}},
 	} {
 		t.Run(name, func(t *testing.T) {

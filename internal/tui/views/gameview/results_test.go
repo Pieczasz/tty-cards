@@ -38,9 +38,9 @@ func TestTieTitle_CutsTheNamesOnlyWhenTheyDoNotFit(t *testing.T) {
 	pair := []string{strings.Repeat("a", 16), strings.Repeat("b", 16)}
 	for _, size := range tuitest.FitSizes {
 		term := shedTableAt(size.Width, size.Height).Global.Terminal
-		assert.LessOrEqual(t, len(TieTitle(term, pair)), HandOverWidth(term))
+		assert.LessOrEqual(t, len(tieTitle(term, pair)), HandOverWidth(term))
 		if size.Width >= 80 {
-			assert.Contains(t, TieTitle(term, pair), pair[0]+" and "+pair[1])
+			assert.Contains(t, tieTitle(term, pair), pair[0]+" and "+pair[1])
 		}
 	}
 }
