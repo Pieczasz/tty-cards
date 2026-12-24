@@ -1,6 +1,10 @@
 -- Locks every table while it runs: milliseconds on a small database, 0.6s at a million
 -- matches, nearly all of it re-checking the foreign keys.
 
+-- All of them first, in the order a match is saved: the old backend is still running, and
+-- meeting its save halfway is a deadlock that leaves this migration marked dirty.
+LOCK TABLE games, users, public_keys, rankings, matches, match_participants IN ACCESS EXCLUSIVE MODE;
+
 -- Match history is kept (decision 11), so nothing may delete it by deleting something
 -- else. Erasure anonymises the users row, and neither a user nor a game row is deleted
 -- by the application; a stray DELETE by hand now fails instead of taking every match
