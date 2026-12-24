@@ -87,12 +87,12 @@ spend `ratelimit.WideKey` (IPv6 /48).
 2. `sessionLifecycle` is outermost. Recover is a direct defer. The bubbletea path is `reportingModel`, and the notice goes to `s.Stderr()`.
 3. A displaced session must not `LeaveLobby` or free the replacement's tracker slot. `Connect` displaces the old session outside the account lock: its program is ended, and once that program has restored the terminal and printed why, its channel is closed, and its connection too unless the new session arrived on that same connection (`displacedCloseAfter` bounds the wait). Teardown gives up the seat and the slot together under that lock (`ReleaseWith`). `ResumeSeat` runs only once the slot is owned, and the slot's player and generation are stored before it runs.
 4. A mid-game drop calls `DisconnectPlayer`, not `LeaveLobby`. A held seat is given up on hand end and on shutdown, not only by its timer. A grace callback from an older arm does not expire a newer hold.
-5. Finalize lives on the Manager and uses the snapshot taken at game start. Rules error, abandoned and shutdown are history without Elo. Interrupted writes only the leavers' losses. Every ranked finalize names its leavers: a leaver never gains, and two leavers move nothing between each other.
+5. Finalize is the lobby's `matchRecorder`, called only by the Manager's game watcher, and uses the snapshot taken at game start. A panic there, like a failed write, counts as a lost match. Rules error, abandoned and shutdown are history without Elo. Interrupted writes only the leavers' losses. Every ranked finalize names its leavers: a leaver never gains, and two leavers move nothing between each other.
 6. Soft-deleted rankings must be revived before the seed, or finalize aborts.
 7. Advisory locks are per seat, sorted by folded key, two-int4, and taken by finalize and erasure alike. The 24-hour cap is per pair, across games: a pair past it moves nothing between its two seats, every other pair at the table is rated, and a past match counts toward a pair only if it moved either of the two. Provisional is fewer than 5 ranked results or an account younger than 72 hours.
 8. Any view that subscribes implements `router.Closer`. The router and `releaseSession` call it.
 9. Anything kept after `Frame` or `Sync` must be copied, not aliased.
-10. Lock order is tracker account, manager, lobby, engine. `State` has no lock of its own.
+10. Lock order is tracker account, manager, lobby, engine. `State` has no lock of its own. `browseCache` and `writtenRatings` in `internal/lobby` each have a leaf lock: nothing else is locked under it.
 11. A catalog entry is rules and view. The slug is persisted, so changing one is a data migration.
 12. An accept-loop or API failure still runs `drainServer`.
 13. Every screen fits 64x20. Measure with `AvailableContentHeight`.
