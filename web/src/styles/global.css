@@ -297,7 +297,7 @@
 .prose pre,
 .prose blockquote {
   margin-bottom: var(--spacing-gutter);
-  text-wrap: pretty;
+  text-wrap-style: pretty;
 }
 
 .prose ul {
