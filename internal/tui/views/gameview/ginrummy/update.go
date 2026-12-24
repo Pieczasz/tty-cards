@@ -43,13 +43,13 @@ func (m *model) handleEnter() {
 		return
 	}
 	if card, ok := m.discardCandidate(); ok {
-		m.submit(logic.ActionDiscard{Card: card})
+		_ = m.Submit(logic.ActionDiscard{Card: card})
 	}
 }
 
 func (m *model) handleKnock() {
 	if card, ok := m.discardCandidate(); ok {
-		m.submit(logic.ActionKnock{Discard: card})
+		_ = m.Submit(logic.ActionKnock{Discard: card})
 	}
 }
 
@@ -62,12 +62,6 @@ func (m *model) discardCandidate() (deck.Card, bool) {
 
 func (m *model) submitOnTurn(action game.Action) {
 	if m.Base.MyTurn {
-		m.submit(action)
-	}
-}
-
-func (m *model) submit(action game.Action) {
-	if m.Submit(action) == nil {
-		m.syncState()
+		_ = m.Submit(action)
 	}
 }
