@@ -163,7 +163,8 @@ turn-clock tick; do not write your own), the `Update` loop (`Dispatch`), the las
 idle-quit exemption, and `Close`. A suit or colour choice is `gameview.ChoicePicker`
 (crazy eights and uno share it); a between-hands result screen is
 `gameview.RenderHandOver(global.Terminal, gameview.HandOver{...})` (hearts, gin rummy and
-poker share it). Draw opponents from `BaseState.Opponents`, which already runs
+poker share it), with a row per `m.Results()`: `Label` adds the place and "(you)", `Style`
+keeps yellow for the winner, and `m.ApplyMatchEnd` titles a win or a tie. Draw opponents from `BaseState.Opponents`, which already runs
 clockwise from the hero's left. Wire it the way `crazyeight` does:
 - Your key handler closes any prompt of your own on esc first, then calls
   `m.HandleLeaveKey(key)` before its own bindings and returns if it consumed the
@@ -193,7 +194,7 @@ exception: it always names `internal/lobby`, so the lobby screens are package
 
 `BaseState.Hand` is the hero's `Cards`, face up. If a player may not see their own
 cards (a face-down pile), draw the count and never `Hand`, and leave
-`HandleCursorKey` out: there is nothing to pick.
+`HandleCursorKey` out: there is nothing to select.
 
 Write a suit glyph through `components.HoldSuits`: before a plain space some terminals
 draw it two cells wide, and `TestFrame_NoSuitStandsBeforeAPlainSpace` fails a frame that
