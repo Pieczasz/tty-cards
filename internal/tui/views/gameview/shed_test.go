@@ -33,6 +33,8 @@ func shedTableAt(width, height int) *ShedTable {
 	}
 }
 
+func noPiles() string { return "" }
+
 func TestShedTable_ThePickerKeepsTheCardBeingPlayedMarked(t *testing.T) {
 	t.Parallel()
 
@@ -204,19 +206,21 @@ func TestShedTable_RenderTableShowsThePickerInPlaceOfThePile(t *testing.T) {
 	t.Parallel()
 	tbl := shedTableAt(100, 40)
 
-	out := tbl.RenderTable("THE PILE").Content
-	assert.Contains(t, out, "THE PILE")
+	drawn := 0
+	thePile := func() string { drawn++; return "THE PILE" }
+
+	assert.Contains(t, tbl.RenderTable(thePile).Content, "THE PILE")
+	require.Equal(t, 1, drawn)
 
 	tbl.Picker.Show()
-	out = tbl.RenderTable("THE PILE").Content
-	assert.NotContains(t, out, "THE PILE")
-	assert.Contains(t, out, "Pick:")
+	assert.Contains(t, tbl.RenderTable(thePile).Content, "Pick:")
 
 	tbl.Base.Phase = game.Finished
-	assert.Contains(t, tbl.RenderTable("THE PILE").Content, "MATCH COMPLETE")
+	assert.Contains(t, tbl.RenderTable(thePile).Content, "MATCH COMPLETE")
 
 	tbl.Base.Phase = game.Waiting
-	assert.Contains(t, tbl.RenderTable("THE PILE").Content, "Waiting for the game to start")
+	assert.Contains(t, tbl.RenderTable(thePile).Content, "Waiting for the game to start")
+	assert.Equal(t, 1, drawn, "piles nobody sees were drawn")
 }
 
 func TestShedTable_ShowsTheLastRejectedActionAndStillFits(t *testing.T) {
@@ -224,7 +228,7 @@ func TestShedTable_ShowsTheLastRejectedActionAndStillFits(t *testing.T) {
 	tbl := shedTableAt(styles.MinWidth, styles.MinHeight)
 	tbl.ActionErr = errors.New("that card does not match the suit")
 
-	out := tbl.RenderTable("").Content
+	out := tbl.RenderTable(noPiles).Content
 	assert.Contains(t, out, "does not match")
 	assert.LessOrEqual(t, lg.Height(out), styles.MinHeight)
 }
@@ -233,10 +237,10 @@ func TestShedTable_OffTurnHintsOfferNoPlayKeys(t *testing.T) {
 	t.Parallel()
 	tbl := shedTableAt(120, 50)
 
-	assert.Contains(t, tuitest.StripANSI(tbl.RenderTable("").Content), "d draw")
+	assert.Contains(t, tuitest.StripANSI(tbl.RenderTable(noPiles).Content), "d draw")
 
 	tbl.Base.MyTurn = false
-	out := tuitest.StripANSI(tbl.RenderTable("").Content)
+	out := tuitest.StripANSI(tbl.RenderTable(noPiles).Content)
 	assert.Contains(t, out, "←/→ select · 0-9 jump · esc leave")
 	assert.NotContains(t, out, "d draw")
 	assert.NotContains(t, out, "enter ")
@@ -248,7 +252,7 @@ func TestShedTable_OpenPickerHintsOfferOnlyThePickersKeys(t *testing.T) {
 		tbl := shedTableAt(size[0], size[1])
 		tbl.Picker.Show()
 
-		out := tuitest.StripANSI(tbl.RenderTable("").Content)
+		out := tuitest.StripANSI(tbl.RenderTable(noPiles).Content)
 		assert.NotContains(t, out, "d draw", "%dx%d", size[0], size[1])
 		assert.Contains(t, out, "←/→/↑/↓ select · enter pick · esc back", "%dx%d", size[0], size[1])
 	}
@@ -262,7 +266,7 @@ func TestShedTable_ScrolledHandCountsItsHiddenCards(t *testing.T) {
 		tbl.Base.Hand = append(tbl.Base.Hand, deck.Card{Rank: deck.AllRanks[i%13], Suit: deck.Spades})
 	}
 
-	out := tuitest.StripANSI(tbl.RenderTable("PILE").Content)
+	out := tuitest.StripANSI(tbl.RenderTable(func() string { return "PILE" }).Content)
 	assert.Contains(t, out, "↓12", "33 of 45 cards shown, and nothing said about the rest")
 	assert.Contains(t, out, "PILE")
 	assert.Equal(t, styles.MinHeight, lg.Height(out))
@@ -292,7 +296,7 @@ func TestShedTable_TheKeyLineMentionsTheDigitKeys(t *testing.T) {
 		tbl := shedTableAt(size.Width, size.Height)
 		for _, myTurn := range []bool{true, false} {
 			tbl.Base.MyTurn = myTurn
-			out := tuitest.StripANSI(tbl.RenderTable("").Content)
+			out := tuitest.StripANSI(tbl.RenderTable(noPiles).Content)
 			assert.Contains(t, out, "0-9 jump", "%dx%d, on turn %v", size.Width, size.Height, myTurn)
 		}
 	}
@@ -308,7 +312,7 @@ func TestShedTable_ThePilesAreNeverCutOffBetweenTheSideSeats(t *testing.T) {
 					tbl.Base.Opponents = append(tbl.Base.Opponents,
 						game.PlayerSnapshot{ID: strconv.Itoa(i), Name: "carol_the_great" + strconv.Itoa(i), HandSize: 7})
 				}
-				out := tbl.RenderTable(tbl.RenderPiles(deck.Card{Rank: deck.Nine, Suit: deck.Hearts})).Content
+				out := tbl.RenderTable(func() string { return tbl.RenderPiles(deck.Card{Rank: deck.Nine, Suit: deck.Hearts}) }).Content
 				assert.Equal(t, -1, tuitest.ClippedBoxRow(out), "%d opponents at %dx%d:\n%s",
 					opponents, width, height, tuitest.StripANSI(out))
 			}
@@ -335,7 +339,7 @@ func TestShedTable_ThePickerIsNeverCutOffBetweenTheSideSeats(t *testing.T) {
 						tbl.Base.Opponents = append(tbl.Base.Opponents,
 							game.PlayerSnapshot{ID: strconv.Itoa(i), Name: "WWWWWWWWWWWWWWWW", HandSize: 7})
 					}
-					out := tbl.RenderTable("").Content
+					out := tbl.RenderTable(noPiles).Content
 					require.Equal(t, -1, tuitest.ClippedBoxRow(out), "%s, %d opponents at %dx%d:\n%s",
 						name, opponents, width, height, tuitest.StripANSI(out))
 				}
