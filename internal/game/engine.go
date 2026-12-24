@@ -65,15 +65,19 @@ func FeedCapacity(seats int) int {
 func NewEngine(rules Rules, players []*Player, opts ...EngineOption) *Engine {
 	seats, nilSeatErr := seatCopies(players)
 	e := &Engine{
-		nilSeatErr:  nilSeatErr,
-		state:       NewState(rules, seats, nil),
-		broadcaster: broadcaster.New[Event](FeedCapacity(len(players))),
-		clock:       newTurnClock(len(players)),
+		nilSeatErr: nilSeatErr,
+		state:      NewState(rules, seats, nil),
+		clock:      newTurnClock(len(players)),
 	}
+	e.broadcaster = broadcaster.New[Event](FeedCapacity(len(players)), e.feedLogger)
 	for _, opt := range opts {
 		opt(e)
 	}
 	return e
+}
+
+func (e *Engine) feedLogger() *slog.Logger {
+	return e.state.Logger().With("stream", "game")
 }
 
 func seatCopies(players []*Player) (seats []*Player, nilSeat error) {
