@@ -278,10 +278,10 @@ func checkSettledHand(rt *rapid.T, ledger handLedger, extra *State, want uint) {
 	ledger.checkNoUnmatchedLoss(rt, extra)
 }
 
+//nolint:paralleltest // seeds the process-wide crypto/rand
 func TestChipsAreConservedAcrossRandomHands(t *testing.T) {
-	t.Parallel()
-
 	rapid.Check(t, func(rt *rapid.T) {
+		gametest.SeedDeals(t, rt)
 		n := rapid.IntRange(2, 6).Draw(rt, "players")
 		engine := startTable(rt, n)
 		defer engine.Close()

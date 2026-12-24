@@ -290,7 +290,8 @@ description, the `games` list and the "Five games." heading.
 - **Table-driven with named subtests**, `t.Parallel()` wherever it is safe
   (`paralleltest` and `tparallel` are enabled linters).
 - **`pgregory.net/rapid`** for properties: Elo's invariants, poker's "nobody
-  loses chips nobody matched" (`streets_test.go`), the timeout soaks.
+  loses chips nobody matched" (`streets_test.go`), the timeout soaks. One that starts
+  an engine calls `gametest.SeedDeals` first, or rapid cannot replay its failure.
 - **Fuzz targets** for anything that parses or searches untrusted or
   combinatorial input (`grep -r 'func Fuzz'` lists them; `FuzzInputGuardDecoder`
   pushes raw client bytes through the terminal decoder). They run over their seed

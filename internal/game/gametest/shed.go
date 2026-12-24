@@ -83,7 +83,6 @@ func RunShed(t *testing.T, s Shed) {
 		{"a card has to be in the hand", cardHasToBeHeld},
 		{"a draw takes one card and clears the passes", drawTakesOneCard},
 		{"a draw from an exhausted board is a pass", exhaustedDrawIsAPass},
-		{"no card is lost or made", cardsAreConserved},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -91,6 +90,7 @@ func RunShed(t *testing.T, s Shed) {
 			c.run(t, s)
 		})
 	}
+	t.Run("no card is lost or made", func(t *testing.T) { cardsAreConserved(t, s) })
 }
 
 func standingsRankByFewestCards(t *testing.T, s Shed) {
@@ -234,6 +234,7 @@ func exhaustedDrawIsAPass(t *testing.T, s Shed) {
 func cardsAreConserved(t *testing.T, s Shed) {
 	const steps, latestLeave = 300, 40
 	rapid.Check(t, func(rt *rapid.T) {
+		SeedDeals(t, rt)
 		engine := game.NewEngine(s.Rules, []*game.Player{{ID: "p1"}, {ID: "p2"}, {ID: "p3"}})
 		require.NoError(rt, engine.Start())
 		defer engine.Close()
