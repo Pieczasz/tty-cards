@@ -61,7 +61,7 @@ otherwise be five more minutes of an erased name on screen.
 
 A ranking is never re-created for an erased account. The erasure takes the same
 per-seat advisory lock a ranked finalize holds, and a finalize that ran alongside it
-skips the anonymised seat (`unerasedSeats`, `internal/repository/match.go`): that
+skips the anonymised seat (`unerasedSeats`, `internal/repository/match_rating.go`): that
 seat's participant row is written with a delta of 0 and no ranking. The cache also
 carries a generation the erasure bumps, so a leaderboard read that started before it
 cannot store the erased name again. The `users` update is `Unscoped`, so an account an

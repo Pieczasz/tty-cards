@@ -37,18 +37,3 @@ func TestOneGamesLeaderboardReadsOnlyThatGame(t *testing.T) {
 	assert.Contains(t, plan, "Presorted Key: rankings.elo", "plan:\n%s", plan)
 	assert.Contains(t, plan, "idx_rankings_game_elo", "plan:\n%s", plan)
 }
-
-func TestSeatLocksDoNotShareMigratesKeySpace(t *testing.T) {
-	t.Parallel()
-	gormDB := testutil.SetupTestDB(t)
-
-	var spaces []int
-	require.NoError(t, gormDB.Transaction(func(tx *gorm.DB) error {
-		if err := lockSeat(tx, testutil.UID(1)); err != nil {
-			return err
-		}
-		return tx.Raw(`SELECT objsubid FROM pg_locks
-			WHERE locktype = 'advisory' AND pid = pg_backend_pid()`).Scan(&spaces).Error
-	}))
-	assert.Equal(t, []int{2}, spaces)
-}

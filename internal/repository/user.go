@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -388,4 +389,8 @@ func anonymise(tx *gorm.DB, userID uuid.UUID) error {
 		return db.ErrUserNotFound
 	}
 	return nil
+}
+
+func likePrefix(prefix string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix) + "%"
 }
