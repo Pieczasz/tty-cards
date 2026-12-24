@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
 	"github.com/Pieczasz/tty-cards/internal/repository"
@@ -19,8 +20,6 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
-
-	"uuid"
 )
 
 // The otel globals forward only to the first provider set, so these are set before any test runs.

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"time"
-
 	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/elo"

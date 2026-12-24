@@ -4,12 +4,11 @@ import (
 	"fmt"
 	"runtime"
 	"testing"
+	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/lobby"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
-
-	"uuid"
 
 	"github.com/stretchr/testify/require"
 )

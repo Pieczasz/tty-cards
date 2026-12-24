@@ -3,7 +3,6 @@ package rating
 import (
 	"testing"
 	"time"
-
 	"uuid"
 
 	"github.com/stretchr/testify/assert"

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/config"
 	"github.com/Pieczasz/tty-cards/internal/db"
@@ -23,8 +24,6 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/ratelimit"
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
-
-	"uuid"
 
 	"charm.land/ssh"
 	"github.com/stretchr/testify/assert"
