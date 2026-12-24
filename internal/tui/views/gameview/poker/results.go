@@ -57,10 +57,15 @@ func (m *model) resultTable() resultTable {
 }
 
 func (m *model) standingRows() []resultRow {
-	rows := make([]resultRow, len(m.standings))
-	for i, p := range m.standings {
-		placed := gameview.Result{Place: p.Place, Name: p.Name, Won: p.Place == 1 && !p.Left, IsHero: p.IsHero}
-		rows[i] = m.rowFor(p.SeatView, placed, resultText(matchChange(p.Chips), placingStatus(p)))
+	placings := make(map[string]logic.Placing, len(m.standings))
+	for _, p := range m.standings {
+		placings[p.PlayerID] = p
+	}
+	results := m.Results()
+	rows := make([]resultRow, len(results))
+	for i, r := range results {
+		p := placings[r.ID]
+		rows[i] = m.rowFor(p.SeatView, r, resultText(matchChange(p.Chips), placingStatus(p)))
 	}
 	return rows
 }
