@@ -99,12 +99,7 @@ func TestFinalizeFailureAtAnyStepWritesNothing(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			slug := fmt.Sprintf("fault_%d", i)
-			ids := make([]uuid.UUID, 0, 2)
-			for seat := range 2 {
-				u := &db.User{Username: fmt.Sprintf("f%d_%d", i, seat)}
-				require.NoError(t, database.Create(u).Error)
-				ids = append(ids, u.ID)
-			}
+			ids := seatPair(t, database, slug)
 			require.NoError(t, finalizeErr(matches.FinalizeRankedMatch(ctx, db.GameRef{Slug: slug, Name: "Before"}, testutil.FinishOrder(ids...))))
 			before := snapshotFinalize(t, database, slug, ids)
 
@@ -126,13 +121,7 @@ func abortAt(ctx context.Context, fragment, code string, aborts int32, ran *atom
 
 func seatPair(t *testing.T, database *gorm.DB, prefix string) []uuid.UUID {
 	t.Helper()
-	ids := make([]uuid.UUID, 0, 2)
-	for seat := range 2 {
-		u := &db.User{Username: fmt.Sprintf("%s_%d", prefix, seat)}
-		require.NoError(t, database.Create(u).Error)
-		ids = append(ids, u.ID)
-	}
-	return ids
+	return []uuid.UUID{createUser(t, database, prefix+"_0").ID, createUser(t, database, prefix+"_1").ID}
 }
 
 func TestFinalizeIsNotRepeatedOnceCommitWasSent(t *testing.T) {
@@ -235,8 +224,7 @@ func TestRecordCasualMatchReportsAFailedGameLookup(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
 	installStatementHooks(t, database)
-	u := &db.User{Username: "casual"}
-	require.NoError(t, database.Create(u).Error)
+	u := createUser(t, database, "casual")
 
 	err := repository.NewMatchRepository(database).
 		RecordCasualMatch(failAt(t.Context(), `FROM "games"`), gameRef("Poker"), testutil.FinishOrder(u.ID))

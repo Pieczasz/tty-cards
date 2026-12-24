@@ -262,11 +262,7 @@ func TestUserRepository_BestPlayersCachesShortTables(t *testing.T) {
 	repo := repository.NewUserRepository(database)
 	ctx := t.Context()
 
-	game := &db.Game{Slug: "shorttable", Name: "ShortTable"}
-	require.NoError(t, database.Create(game).Error)
-	u := &db.User{Username: "only_player"}
-	require.NoError(t, database.Create(u).Error)
-	require.NoError(t, database.Create(&db.Ranking{UserID: u.ID, GameID: game.ID, Elo: 1700, MatchesPlayed: 5}).Error)
+	seedLeaderboard(t, database, "only_player")
 
 	best, err := repo.BestPlayers(ctx, "", 25)
 	require.NoError(t, err)
@@ -285,11 +281,7 @@ func TestUserRepository_BestPlayersBypassesCacheAboveItsSize(t *testing.T) {
 	repo := repository.NewUserRepository(database)
 	ctx := t.Context()
 
-	game := &db.Game{Slug: "bigask", Name: "BigAsk"}
-	require.NoError(t, database.Create(game).Error)
-	u := &db.User{Username: "big_ask"}
-	require.NoError(t, database.Create(u).Error)
-	require.NoError(t, database.Create(&db.Ranking{UserID: u.ID, GameID: game.ID, Elo: 1700, MatchesPlayed: 5}).Error)
+	seedLeaderboard(t, database, "big_ask")
 
 	best, err := repo.BestPlayers(ctx, "", 201)
 	require.NoError(t, err)
@@ -312,8 +304,7 @@ func TestUserRepository_BestPlayers(t *testing.T) {
 	database.Create(game)
 
 	for i := 1; i <= 5; i++ {
-		u := &db.User{Username: "player" + string(rune(i+48))}
-		database.Create(u)
+		u := createUser(t, database, fmt.Sprintf("player%d", i))
 		database.Create(&db.Ranking{UserID: u.ID, GameID: game.ID, Elo: uint32(1000 + i*100), MatchesPlayed: 5})
 	}
 
@@ -340,10 +331,8 @@ func TestUserRepository_BestPlayers_FiltersByGame(t *testing.T) {
 	require.NoError(t, database.Create(poker).Error)
 	require.NoError(t, database.Create(uno).Error)
 
-	alice := &db.User{Username: "alice"}
-	bob := &db.User{Username: "bob"}
-	require.NoError(t, database.Create(alice).Error)
-	require.NoError(t, database.Create(bob).Error)
+	alice := createUser(t, database, "alice")
+	bob := createUser(t, database, "bob")
 	require.NoError(t, database.Create(&db.Ranking{UserID: alice.ID, GameID: poker.ID, Elo: 1800, MatchesPlayed: 5}).Error)
 	require.NoError(t, database.Create(&db.Ranking{UserID: bob.ID, GameID: uno.ID, Elo: 1900, MatchesPlayed: 5}).Error)
 
@@ -370,8 +359,7 @@ func TestUserRepository_BestPlayers_FiltersBySlugAfterRename(t *testing.T) {
 
 	poker := &db.Game{Slug: "poker", Name: "Poker"}
 	require.NoError(t, database.Create(poker).Error)
-	alice := &db.User{Username: "slug_alice"}
-	require.NoError(t, database.Create(alice).Error)
+	alice := createUser(t, database, "slug_alice")
 	require.NoError(t, database.Create(&db.Ranking{
 		UserID: alice.ID, GameID: poker.ID, Elo: 1800, MatchesPlayed: 5,
 	}).Error)
@@ -492,22 +480,18 @@ func TestUserRepository_BestPlayersOrderIsStableAcrossEqualRatings(t *testing.T)
 	database := testutil.SetupTestDB(t)
 	ctx := t.Context()
 
-	game := &db.Game{Slug: "tiebreak", Name: "Tiebreak"}
-	require.NoError(t, database.Create(game).Error)
-	for i := range 20 {
-		u := &db.User{Username: fmt.Sprintf("tied%02d", i)}
-		require.NoError(t, database.Create(u).Error)
-		require.NoError(t, database.Create(&db.Ranking{
-			UserID: u.ID, GameID: game.ID, Elo: 1500, MatchesPlayed: 9,
-		}).Error)
+	names := make([]string, 20)
+	for i := range names {
+		names[i] = fmt.Sprintf("tied%02d", i)
 	}
+	seedLeaderboard(t, database, names...)
 
-	first, err := repository.NewUserRepository(database).BestPlayers(ctx, "tiebreak", 20)
+	first, err := repository.NewUserRepository(database).BestPlayers(ctx, "board", 20)
 	require.NoError(t, err)
 	require.Len(t, first, 20)
 
 	for range 5 {
-		again, err := repository.NewUserRepository(database).BestPlayers(ctx, "tiebreak", 20)
+		again, err := repository.NewUserRepository(database).BestPlayers(ctx, "board", 20)
 		require.NoError(t, err)
 		assert.Equal(t, usernamesOf(first), usernamesOf(again),
 			"the board reshuffled between two identical queries")
@@ -597,13 +581,11 @@ func seedDeletionFixture(t *testing.T, database *gorm.DB, repo db.UserRepository
 func assertIdentityErased(t *testing.T, database *gorm.DB, f deletionFixture) {
 	t.Helper()
 
-	var keys, rankings int64
+	var keys int64
 	require.NoError(t, database.Unscoped().Model(&db.PublicSSHKey{}).
 		Where("user_id = ?", f.leaver.ID.String()).Count(&keys).Error)
 	assert.Zero(t, keys, "the erased account still has a key to log in with")
-	require.NoError(t, database.Unscoped().Model(&db.Ranking{}).
-		Where("user_id = ?", f.leaver.ID.String()).Count(&rankings).Error)
-	assert.Zero(t, rankings, "the erased account still has a rating")
+	assertNeverRanked(t, database, f.leaver.ID, "the erased account still has a rating")
 
 	var row struct {
 		Username   string
