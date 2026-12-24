@@ -46,7 +46,7 @@ func TestMatchRepositoryRecordCasualMatch(t *testing.T) {
 	u1 := createUser(t, gormDB, "player1")
 	u2 := createUser(t, gormDB, "player2")
 
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	ctx := t.Context()
 
 	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Crazy Eights"), testutil.FinishOrder(u1.ID, u2.ID)))
@@ -75,7 +75,7 @@ func TestMatchRepositoryRecordCasualMatchKeepsSharedPlaces(t *testing.T) {
 	}
 	ctx := t.Context()
 
-	require.NoError(t, repository.NewMatchRepository(gormDB).
+	require.NoError(t, repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB)).
 		RecordCasualMatch(ctx, gameRef("Poker"), []db.Seat{
 			{UserID: users[0], Place: 1}, {UserID: users[1], Place: 1}, {UserID: users[2], Place: 3},
 		}))
@@ -95,7 +95,7 @@ func TestMatchRepositoryReusesTheGameRow(t *testing.T) {
 
 	u := createUser(t, gormDB, "solo")
 
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	ctx := t.Context()
 
 	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), testutil.FinishOrder(u.ID)))
@@ -121,7 +121,7 @@ func TestMatchRepositoryFinalizeRankedMatch(t *testing.T) {
 	u1 := createUser(t, gormDB, "final1")
 	u2 := createUser(t, gormDB, "final2")
 
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	ctx := t.Context()
 
 	written, err := repo.FinalizeRankedMatch(ctx, gameRef("Crazy Eights"), testutil.FinishOrder(u1.ID, u2.ID))
@@ -145,7 +145,7 @@ func TestMatchRepositoryFinalizeRankedMatch(t *testing.T) {
 func TestMatchRepositoryRejectsUnknownUsers(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	ctx := t.Context()
 
 	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), nil), "no players is a no-op")
@@ -159,7 +159,7 @@ func TestMatchRepositoryRejectsDuplicateUserIDs(t *testing.T) {
 
 	u := createUser(t, gormDB, "twice")
 
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	ctx := t.Context()
 
 	require.ErrorContains(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), testutil.FinishOrder(u.ID, u.ID))),
@@ -179,7 +179,7 @@ func TestMatchRepositoryConcurrentFinalizeFirstEverMatch(t *testing.T) {
 	u1 := createUser(t, gormDB, "fresh1")
 	u2 := createUser(t, gormDB, "fresh2")
 
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 
 	const workers = 4
 	errs := make(chan error, workers)
@@ -215,7 +215,7 @@ func TestMatchRepositoryConcurrentFinalizeMatchesSequential(t *testing.T) {
 		u1 := createUser(t, gormDB, "seq1")
 		u2 := createUser(t, gormDB, "seq2")
 
-		repo := repository.NewMatchRepository(gormDB)
+		repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 		ctx := t.Context()
 
 		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), testutil.FinishOrder(u1.ID, u2.ID))))
@@ -263,7 +263,7 @@ func TestRankedMatchReadsBackAsRankedInHistory(t *testing.T) {
 	u1 := createUser(t, gormDB, "winner")
 	u2 := createUser(t, gormDB, "loser")
 
-	matches := repository.NewMatchRepository(gormDB)
+	matches := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	users := repository.NewUserRepository(gormDB)
 	ctx := t.Context()
 
@@ -363,7 +363,7 @@ func TestFinalizeRankedMatchProvisionalOpponentPaysNothing(t *testing.T) {
 			gormDB := testutil.SetupTestDB(t)
 			gameID, userIDs := antiFarmTable(t, gormDB, tt.seats...)
 
-			repo := repository.NewMatchRepository(gormDB)
+			repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 			require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), testutil.FinishOrder(userIDs...))))
 
 			assert.Equal(t, tt.want, eloOfEach(t, gormDB, gameID, userIDs))
@@ -384,7 +384,7 @@ func TestFinalizeRankedMatchAYoungAccountIsProvisionalWhateverItsRecord(t *testi
 	require.NoError(t, gormDB.Model(&db.User{}).Where("id = ?", userIDs[1].String()).
 		Update("created_at", almostGraduated).Error)
 
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), testutil.FinishOrder(userIDs...))))
 
 	assert.Equal(t, []uint32{1500, 1484}, eloOfEach(t, gormDB, gameID, userIDs),
@@ -397,7 +397,7 @@ func TestFinalizeRankedMatchLeaversPayTheSeatThatStayedAndNeverGain(t *testing.T
 	gameID, userIDs := antiFarmTable(t, gormDB, seat{1500, 10}, seat{1800, 10}, seat{1500, 10})
 	stayed, highLeaver, lowLeaver := userIDs[0], userIDs[1], userIDs[2]
 
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(
 		t.Context(), gameRef("Poker"), []db.Seat{
 			{UserID: stayed, Place: 1}, {UserID: highLeaver, Place: 2, Left: true}, {UserID: lowLeaver, Place: 2, Left: true},
@@ -412,7 +412,7 @@ func TestFinalizeRankedMatchDampsRepeatedPairing(t *testing.T) {
 	gormDB := testutil.SetupTestDB(t)
 	gameID, userIDs := antiFarmTable(t, gormDB, seat{1500, 10}, seat{1500, 10})
 
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	ctx := t.Context()
 
 	for range 3 {
@@ -445,7 +445,7 @@ func TestFinalizeRankedMatchDampsAPairAcrossGames(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 
 	u1 := createUser(t, gormDB, "cross1")
 	u2 := createUser(t, gormDB, "cross2")
@@ -485,7 +485,7 @@ func TestFinalizeRankedMatchCountsMatchesPlayed(t *testing.T) {
 	u1 := createUser(t, gormDB, "counted1")
 	u2 := createUser(t, gormDB, "counted2")
 
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	ctx := t.Context()
 
 	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), testutil.FinishOrder(u1.ID, u2.ID))))
@@ -509,7 +509,7 @@ func TestFinalizeRankedMatchRevivesSoftDeletedRanking(t *testing.T) {
 	require.NoError(t, gormDB.Where("user_id = ? AND game_id = ?", userIDs[0].String(), gameID).
 		Delete(&db.Ranking{}).Error)
 
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(t.Context(), gameRef("Poker"), testutil.FinishOrder(userIDs...))))
 
 	r := rankingOf(t, gormDB, userIDs[0], gameID)
@@ -521,7 +521,7 @@ func TestMatchRepositoryRevivesASoftDeletedGame(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 
 	u1 := createUser(t, gormDB, "revive1")
 	u2 := createUser(t, gormDB, "revive2")
@@ -545,7 +545,7 @@ func TestMatchRepositoryRenamingAGameKeepsItsRatings(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 
 	u1 := createUser(t, gormDB, "rename1")
 	u2 := createUser(t, gormDB, "rename2")
@@ -586,7 +586,7 @@ func TestFinalizeRankedMatchASettledPairPaddedWithAnAltExchangesNothing(t *testi
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	gameID, ids := antiFarmTable(t, gormDB, establishedSeats(6)...)
 	a, b, padding := ids[0], ids[1], ids[2:]
 
@@ -606,7 +606,7 @@ func TestFinalizeRankedMatchASettledPairDoesNotVoidAStrangersResult(t *testing.T
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	gameID, ids := antiFarmTable(t, gormDB, seat{1800, 10}, seat{1400, 10}, seat{1500, 10})
 	p, q, stranger := ids[0], ids[1], ids[2]
 
@@ -625,7 +625,7 @@ func TestFinalizeRankedMatchALossCannotBeVoidedByEndingAParkedTableFirst(t *test
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	gameID, ids := antiFarmTable(t, gormDB,
 		seat{1800, 10}, seat{1400, 10}, seat{1500, 10}, seat{1500, 10}, seat{1500, 10})
 	p, q, x, y, stranger := ids[0], ids[1], ids[2], ids[3], ids[4]
@@ -655,7 +655,7 @@ func TestFinalizeRankedMatchAPairIsPaidAgainOnceItsRatedMatchesLeaveTheWindow(t 
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	gameID, ids := antiFarmTable(t, gormDB, seat{1500, 10}, seat{1500, 10})
 
 	const rated, damped = rating.MaxSamePairingPerDay, 3
@@ -686,7 +686,7 @@ func TestFinalizeRankedMatchAPairStaysCappedForAWholeDay(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	_, ids := antiFarmTable(t, gormDB, seat{1500, 10}, seat{1500, 10})
 	for range rating.MaxSamePairingPerDay {
 		require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), testutil.FinishOrder(ids...))))
@@ -705,7 +705,7 @@ func TestFinalizeRankedMatchConcurrentOverlappingTablesShareOnePairBudget(t *tes
 	ratingsOfTheSharedPair := func(t *testing.T, concurrent bool) []uint32 {
 		t.Helper()
 		gormDB := testutil.SetupTestDB(t)
-		repo := repository.NewMatchRepository(gormDB)
+		repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 		gameID, ids := antiFarmTable(t, gormDB, establishedSeats(4)...)
 		a, b, c, d := ids[0], ids[1], ids[2], ids[3]
 		for range rating.MaxSamePairingPerDay - 1 {
@@ -739,7 +739,7 @@ func TestMatchRepositoryEmptyStandingsAreANoOp(t *testing.T) {
 	t.Parallel()
 	gormDB := testutil.SetupTestDB(t)
 	ctx := t.Context()
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 
 	require.NoError(t, finalizeErr(repo.FinalizeRankedMatch(ctx, gameRef("Poker"), nil)))
 	require.NoError(t, repo.RecordCasualMatch(ctx, gameRef("Poker"), nil))

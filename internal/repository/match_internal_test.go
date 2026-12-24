@@ -73,7 +73,7 @@ func TestUnerasedSeats_AnErasedSeatDoesNotShiftTheOthers(t *testing.T) {
 
 func TestFinalize_ErrorsNameTheirOwnPath(t *testing.T) {
 	t.Parallel()
-	repo := NewMatchRepository(nil)
+	repo := NewMatchRepository(nil, nil)
 	dup := []uuid.UUID{testutil.UID(1), testutil.UID(1)}
 
 	tests := []struct {

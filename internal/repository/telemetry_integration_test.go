@@ -97,7 +97,7 @@ func TestFinalizeRankedMatchCountsADampedMatch(t *testing.T) {
 		require.NoError(t, gormDB.Create(&db.Ranking{UserID: u.ID, GameID: game.ID, Elo: 1500, MatchesPlayed: 10}).Error)
 		userIDs = append(userIDs, u.ID)
 	}
-	repo := repository.NewMatchRepository(gormDB)
+	repo := repository.NewMatchRepository(gormDB, repository.NewUserRepository(gormDB))
 	countedBeforeThisRun := dampedCount(t, unsharedGame.Slug)
 
 	for range 3 {
