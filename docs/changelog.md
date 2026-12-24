@@ -319,6 +319,9 @@ unnoticed for so long.
 
 ### Changed: configuration and metrics (operators)
 
+- **A whole class can play from one address.** Compose allows 40 new accounts an hour per network
+  (`REGISTRATION_LIMIT` and `REGISTRATION_LIMIT_WIDE`, before 5 and 20), and nginx allows 30 ssh
+  connections per network (before 8). The defaults of a bare binary have not changed.
 - **New alert, `DatabaseUnreachable`**, when the backend cannot reach Postgres.
 - **A match result lost to a crash raises `MatchResultLost`**, as a failed write does, and
   the log names the table, the players and how the match ended. It used to vanish.

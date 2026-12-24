@@ -130,6 +130,9 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4317
       - RATE_LIMIT_CONNECTIONS=5
       - RATE_LIMIT_WINDOW=1s
+      # A classroom or a dorm signs up from one address. An IPv4 address spends both.
+      - REGISTRATION_LIMIT=40
+      - REGISTRATION_LIMIT_WIDE=40
       # Measured on this service's 3 cores (cmd/loadtest, a third playing, the rest
       # browsing at 120x40): 1250 uses about one core with a p95 move round-trip of
       # 60-85ms, and 1750 still lost nothing. Memory ends first: at 2000 the heap sits
