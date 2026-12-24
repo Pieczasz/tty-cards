@@ -48,7 +48,8 @@ func (e Event) Seat(playerID string) *game.BoundEngine {
 type EventType uint8
 
 const (
-	EventPlayersUpdated EventType = iota + 1
+	EventUnknown EventType = iota
+	EventPlayersUpdated
 	EventSettingsUpdated
 	EventLobbyClosed
 	EventGameStarted
@@ -187,7 +188,7 @@ type departure struct {
 }
 
 func (d departure) announce() {
-	if d.bc != nil && d.event != 0 {
+	if d.bc != nil && d.event != EventUnknown {
 		d.bc.Broadcast(Event{Type: d.event})
 	}
 }
@@ -198,7 +199,7 @@ func (l *Lobby) detachPlayer(p *game.Player) departure {
 	defer l.mu.Unlock()
 	l.unsubscribePlayerLocked(p.ID)
 	left := l.removeFromRosterLocked(p)
-	if left.event != 0 && l.activeEngine != nil {
+	if left.event != EventUnknown && l.activeEngine != nil {
 		l.activeEngine.RemovePlayer(p.ID)
 	}
 	return left
