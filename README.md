@@ -172,7 +172,8 @@ ssh -p 6969 you@localhost      # in another terminal
 
 `./scripts/dev-session.sh` opens four players (alice, bob, carol, dave) in a tmux
 session, each with its own key in `~/.ssh/tty-cards-dev` (created on first run), which
-is the quickest way to play against yourself. `TC_PLAYERS="alice bob"` picks fewer.
+is the quickest way to play against yourself. `TC_PLAYERS="alice bob"` picks fewer. It
+connects to port 22, the compose stack; `TC_PORT=6969` reaches a server run on its own.
 
 Deploying for real: [`docs/operations.md`](docs/operations.md).
 
@@ -180,7 +181,7 @@ Deploying for real: [`docs/operations.md`](docs/operations.md).
 
 ```bash
 make test-short        # unit tests, no Docker
-make test              # the unit tests again, with -race
+make test              # the same and the slow ones test-short skips
 make test-integration  # Postgres via testcontainers (needs Docker)
 make lint              # golangci-lint, both build tags
 make ci                # what CI runs: fmt, fix, lint, deadcode, semgrep, 95% coverage gate, build

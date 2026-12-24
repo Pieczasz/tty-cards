@@ -41,8 +41,9 @@ publishing `6970` lets it forge `X-Forwarded-For`.
 `edge` holds nginx and the backend, with IPv6 and fixed subnets
 `172.29.69.0/24` and `fd6b:1e37:9a52:6969::/64`. `PROXY_TRUSTED_CIDRS` names
 those networks: a PROXY header, and the stats API's `X-Forwarded-For`, are
-honored only from them. `default` carries everything else. `docker-api` is
-internal and holds only Alloy and the docker socket proxy.
+honored only from them. `db` is internal and holds Postgres, the backend and
+`migrate`. `docker-api` is internal and holds only Alloy and the docker socket proxy.
+`default` carries everything else.
 
 | Layer | Limit | Where |
 |---|---|---|
