@@ -128,7 +128,7 @@ func TestFinalizeIsNotRepeatedOnceCommitWasSent(t *testing.T) {
 	t.Parallel()
 	database := testutil.SetupTestDB(t)
 	installStatementHooks(t, database)
-	loseTheConnectionAtCommit(t, database)
+	loseTheConnectionAtCommit(t, database, "INSERT ON matches")
 	ids := seatPair(t, database, "commit")
 	var ran atomic.Int32
 	limited, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -144,11 +144,11 @@ func TestFinalizeIsNotRepeatedOnceCommitWasSent(t *testing.T) {
 	assert.Equal(t, int32(1), ran.Load(), "a match whose commit may have succeeded was written again")
 }
 
-func loseTheConnectionAtCommit(t *testing.T, database *gorm.DB) {
+func loseTheConnectionAtCommit(t *testing.T, database *gorm.DB, write string) {
 	t.Helper()
 	require.NoError(t, database.Exec(`CREATE FUNCTION lose_commit() RETURNS trigger LANGUAGE plpgsql AS
 		$$ BEGIN RAISE EXCEPTION 'terminating connection' USING ERRCODE = '57P01'; END $$`).Error)
-	require.NoError(t, database.Exec(`CREATE CONSTRAINT TRIGGER lose_commit AFTER INSERT ON matches
+	require.NoError(t, database.Exec(`CREATE CONSTRAINT TRIGGER lose_commit AFTER `+write+`
 		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION lose_commit()`).Error)
 }
 
