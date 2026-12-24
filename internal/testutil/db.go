@@ -82,7 +82,8 @@ func SetupTestDB(t *testing.T) *gorm.DB {
 func SetupEmptyTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	gormDB, err := gorm.Open(gormpostgres.Open(PostgresDSN(t)), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
+		Logger:      logger.Default.LogMode(logger.Silent),
+		QueryFields: true,
 	})
 	if err != nil {
 		t.Fatalf("connect to database: %v", err)
