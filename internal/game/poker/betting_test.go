@@ -397,11 +397,13 @@ func TestValidateAction_ShortAllInsThatAddUpToAFullRaiseReopen(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		cAction  game.Action
+		cChips   uint
 		wantOpen bool
 	}{
-		{name: "150 then 220 is 120 over the 100 a bet, a full raise", cAction: ActionAllIn{}, wantOpen: true},
-		{name: "150 alone is 50 over the 100 a bet, still short", cAction: ActionFold{}, wantOpen: false},
+		{name: "150 then 220 is 120 over the 100 a bet, more than a full raise", cChips: 220, wantOpen: true},
+		{name: "150 then 200 is 100 over the 100 a bet, exactly a full raise", cChips: 200, wantOpen: true},
+		{name: "150 then 199 is 99 over the 100 a bet, still short", cChips: 199, wantOpen: false},
+		{name: "150 called for 150 is 50 over the 100 a bet, still short", cChips: 150, wantOpen: false},
 	}
 
 	for _, tt := range tests {
@@ -411,7 +413,7 @@ func TestValidateAction_ShortAllInsThatAddUpToAFullRaiseReopen(t *testing.T) {
 			state, extra := seatedRound(0,
 				seat{id: "a", chips: 1000},
 				seat{id: "b", chips: 150},
-				seat{id: "c", chips: 220},
+				seat{id: "c", chips: tt.cChips},
 				seat{id: "d", chips: 1000},
 			)
 			act := func(seat int, action game.Action) {
@@ -422,7 +424,7 @@ func TestValidateAction_ShortAllInsThatAddUpToAFullRaiseReopen(t *testing.T) {
 
 			act(0, ActionRaiseTo{Amount: 100})
 			act(1, ActionAllIn{})
-			act(2, tt.cAction)
+			act(2, ActionAllIn{})
 			act(3, ActionCall{})
 			state.CurrentTurn = 0
 
