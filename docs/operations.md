@@ -44,7 +44,8 @@ use about 0.2 in practice. The per-service arithmetic is the header comment of
 
 ## Configuration
 
-The backend reads these from its environment, or from `.env` for a bare binary.
+The backend reads these from its environment, and a bare binary also from `.env` in its
+working directory, unless `ENV=production`. The environment wins over the file.
 Compose sets the backend's environment itself, in `compose.yaml`; `.env` there
 supplies only `DB_PASSWORD`, `DB_NAME`, `SERVICE_VERSION` and the compose-level
 variables below. Full list with comments: [`.env.example`](../.env.example).
