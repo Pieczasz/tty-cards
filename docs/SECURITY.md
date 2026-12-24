@@ -110,6 +110,10 @@ assumes. Breaking one is how a safe deployment becomes an unsafe one.
   `API_TRUST_PROXY=true`: nginx sets `X-Forwarded-For` from `$remote_addr`, not
   from `$proxy_add_x_forwarded_for`, so a client cannot prepend its own value,
   but only while the client cannot reach the port.
+- **Never give an `http{}` server in `nginx.conf` a TCP `listen`.** The limit on open
+  connections is in `stream{}`, which hands 80 and 443 over on unix sockets. A server
+  that listens on its own port has no limit on idle or half-sent connections, and
+  enough of them drop every ssh session.
 - **Keep `PROXY_TRUSTED_CIDRS` matched to the proxy's network.** With it set, the
   backend honors a PROXY header only from those networks and refuses every other
   connection, and believes `X-Forwarded-For` only from them, so another container

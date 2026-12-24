@@ -301,8 +301,8 @@ services:
     <<: *defaults
     mem_limit: 256m
     cpus: 0.5
-    # A proxied session holds two descriptors and Docker's soft limit is 1024.
-    # Equal to worker_rlimit_nofile in nginx.conf, which CI asserts.
+    # A proxied session holds two descriptors, a web connection four, and Docker's
+    # soft limit is 1024. Equal to worker_rlimit_nofile in nginx.conf, which CI asserts.
     ulimits:
       nofile:
         soft: 16384
@@ -345,6 +345,8 @@ services:
     # backend trusts PROXY headers from this network alone.
     networks: [edge]
     read_only: true
+    # /run holds nginx's unix sockets, which it will not bind over: a tmpfs is empty at
+    # every start, whatever a killed nginx left there.
     tmpfs:
       - /run
       - /var/cache/nginx
