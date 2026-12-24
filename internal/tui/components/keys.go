@@ -27,3 +27,7 @@ func ArrowStep(key string) (dx, dy int, ok bool) {
 	}
 	return 0, 0, false
 }
+
+func IsYes(key string) bool {
+	return key == "y" || key == "Y"
+}

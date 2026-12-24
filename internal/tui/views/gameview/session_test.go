@@ -402,6 +402,16 @@ func TestSession_HandleLeaveKey(t *testing.T) {
 
 	t.Run("anything else disarms and is swallowed", func(t *testing.T) {
 		t.Parallel()
+	t.Run("a capital Y is a yes", func(t *testing.T) {
+		t.Parallel()
+		manager, alice, s := seatedSession(t)
+
+		s.HandleLeaveKey("esc")
+		s.HandleLeaveKey("Y")
+
+		assert.Nil(t, manager.FindLobbyByPlayer(alice))
+	})
+
 		manager, alice, s := seatedSession(t)
 
 		s.HandleLeaveKey("esc")
