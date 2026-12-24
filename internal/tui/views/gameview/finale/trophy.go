@@ -2,11 +2,11 @@ package finale
 
 import (
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
+	"github.com/Pieczasz/tty-cards/internal/tui/memo"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 )
 
@@ -24,21 +24,17 @@ type artKey struct {
 	dark bool
 }
 
-var artCache sync.Map
+var cardArts memo.Memo[artKey, [][]cell]
 
 func cardArt(t *styles.Theme, f Flavour, back bool) [][]cell {
 	key := artKey{pack: f.Pack, card: f.Trophy, back: back, dark: t.Dark}
-	if cached, ok := artCache.Load(key); ok {
-		rows, _ := cached.([][]cell)
-		return rows
-	}
-	rendered := components.RenderPackCard(t, f.Pack, f.Trophy)
-	if back {
-		rendered = components.FaceDownCard(t)
-	}
-	rows := dropBlankRows(parseStyled(rendered))
-	artCache.Store(key, rows)
-	return rows
+	return cardArts.Get(key, func() [][]cell {
+		rendered := components.RenderPackCard(t, f.Pack, f.Trophy)
+		if back {
+			rendered = components.FaceDownCard(t)
+		}
+		return dropBlankRows(parseStyled(rendered))
+	})
 }
 
 func dropBlankRows(rows [][]cell) [][]cell {

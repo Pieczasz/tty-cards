@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
+
+	"github.com/Pieczasz/tty-cards/internal/tui/memo"
 
 	lg "charm.land/lipgloss/v2"
 	"github.com/common-nighthawk/go-figure"
@@ -139,8 +140,8 @@ func TitleHeightBudget(screenHeight int) int {
 	return max(innerHeight(screenHeight)/titleShareOfBox, 1)
 }
 
-// figureCache has no cap: only fixed source strings may be banner text, never anything a player chose.
-var figureCache sync.Map
+// Only fixed source strings belong here: names that players chose would crowd them out.
+var figures memo.Memo[figureKey, figureBanner]
 
 var figureFonts = []string{"slant", "small"}
 
@@ -162,14 +163,7 @@ func fitFigure(text string, maxWidth, maxHeight int, render func(text, font stri
 }
 
 func cachedFigure(text, font string) figureBanner {
-	key := figureKey{text: text, font: font}
-	if cached, ok := figureCache.Load(key); ok {
-		b, _ := cached.(figureBanner)
-		return b
-	}
-	b := renderFigure(text, font)
-	figureCache.Store(key, b)
-	return b
+	return figures.Get(figureKey{text: text, font: font}, func() figureBanner { return renderFigure(text, font) })
 }
 
 func renderFigure(text, font string) figureBanner {

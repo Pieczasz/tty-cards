@@ -9,14 +9,9 @@ var (
 )
 
 func ResetFigureCacheForTest() {
-	figureCache.Clear()
+	figures.Clear()
 }
 
 func FigureCacheLenForTest() int {
-	n := 0
-	figureCache.Range(func(_, _ any) bool {
-		n++
-		return true
-	})
-	return n
+	return figures.Len()
 }
