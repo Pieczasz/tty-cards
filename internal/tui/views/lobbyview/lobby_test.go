@@ -319,6 +319,14 @@ func addGuest(t *testing.T, m *model, l *lobby.Lobby, id uint64, name string) *g
 	return g
 }
 
+func everyoneLeaves(manager *lobby.Manager, l *lobby.Lobby) {
+	table := l.Snapshot()
+	for _, guest := range table.Guests {
+		manager.LeaveLobby(guest.Player)
+	}
+	manager.LeaveLobby(table.Leader.Player)
+}
+
 func rosterChanged(m *model) {
 	m.Update(lobbyMsg{Type: lobby.EventPlayersUpdated, src: m.lobbyChan})
 }
@@ -412,7 +420,7 @@ func TestInit_AClosedTableGoesHome(t *testing.T) {
 	bob := lobby.NewPlayer(bobUser)
 	_, err := leaderV.global.LobbyManager.JoinLobbyByCode(t.Context(), l.Code(), bob)
 	require.NoError(t, err)
-	leaderV.global.LobbyManager.RemoveLobby(l.Code())
+	everyoneLeaves(leaderV.global.LobbyManager, l)
 
 	assertInitGoesHome(t, viewAs(t, leaderV, l, bob))
 }
@@ -639,7 +647,7 @@ func TestHandleKey_EnterKicksTheSelectedGuest(t *testing.T) {
 		m, l := leaderView(t)
 		addGuest(t, m, l, 2, "bob")
 		m.cursor = cursorFirstGuest
-		m.global.LobbyManager.RemoveLobby(l.Code())
+		everyoneLeaves(m.global.LobbyManager, l)
 
 		assert.NotPanics(t, func() { press(m, "enter") })
 	})
@@ -785,7 +793,7 @@ func TestNew_ReportsASubscriptionFailure(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
 	m.Close()
-	m.global.LobbyManager.RemoveLobby(l.Code())
+	everyoneLeaves(m.global.LobbyManager, l)
 
 	broken, ok := New(m.global, l).(*model)
 	require.True(t, ok)

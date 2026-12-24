@@ -74,7 +74,7 @@ func TestUno_RankedLeaveFinalizesLeaver(t *testing.T) {
 
 	leaver := players[1]
 	m.LeaveLobby(leaver)
-	require.False(t, l.HasPlayer(leaver))
+	require.False(t, seatedAt(l, leaver))
 	require.Equal(t, cards, unoCards(engine), "a leave returns the hand to the stock")
 
 	playOutByClock(t, engine)
@@ -454,7 +454,7 @@ func unoNeighbor(t *testing.T, ids []string, leaver string, dir int8) string {
 
 func unoOther(players []*game.Player, current string, l *lobby.Lobby) *game.Player {
 	for _, p := range players {
-		if p.ID != current && l.HasPlayer(p) {
+		if p.ID != current && seatedAt(l, p) {
 			return p
 		}
 	}

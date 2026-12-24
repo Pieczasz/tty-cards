@@ -110,7 +110,7 @@ func TestJoin_CursorSurvivesAShrinkingList(t *testing.T) {
 	require.Equal(t, 2, view.cursor)
 
 	for _, l := range tables {
-		m.RemoveLobby(l.Code())
+		everyoneLeaves(m, l)
 	}
 
 	view.refresh()
@@ -739,7 +739,9 @@ func TestJoin_TheCursorStaysOnItsTableWhenAnotherCloses(t *testing.T) {
 	pressJoin(t, view, "down")
 	picked := view.entries[1].Code
 
-	m.RemoveLobby(view.entries[0].Code)
+	closing, err := m.FindLobbyByCode(view.entries[0].Code)
+	require.NoError(t, err)
+	everyoneLeaves(m, closing)
 	view.Update(refreshMsg{owner: view})
 
 	require.Len(t, view.entries, 2)

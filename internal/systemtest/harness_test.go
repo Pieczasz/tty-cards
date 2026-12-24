@@ -106,6 +106,11 @@ func (r *rankedFinalizeRecorder) calls() []finalizedMatch {
 	return calls
 }
 
+func seatedAt(l *lobby.Lobby, p *game.Player) bool {
+	_, seated := l.Snapshot().SeatOf(p)
+	return seated
+}
+
 func newPlayer(id uuid.UUID, name string) *game.Player {
 	return lobby.NewPlayer(&db.User{ID: id, Username: name})
 }
@@ -310,11 +315,21 @@ func waitOrFail(t *testing.T, wg *sync.WaitGroup, d time.Duration) {
 	}
 }
 
+func everyoneLeaves(manager *lobby.Manager, l *lobby.Lobby) {
+	table := l.Snapshot()
+	for _, guest := range table.Guests {
+		manager.LeaveLobby(guest.Player)
+	}
+	manager.LeaveLobby(table.Leader.Player)
+}
+
 func removeAtCleanup(t *testing.T, manager *lobby.Manager, codes ...string) {
 	t.Helper()
 	t.Cleanup(func() {
 		for _, code := range codes {
-			manager.RemoveLobby(code)
+			if l, err := manager.FindLobbyByCode(code); err == nil {
+				everyoneLeaves(manager, l)
+			}
 		}
 		require.True(t, manager.WaitForFinalizers(15*time.Second), "watchers did not drain")
 	})

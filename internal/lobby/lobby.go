@@ -354,12 +354,6 @@ func (l *Lobby) currentState() state {
 	return l.state
 }
 
-func (l *Lobby) HasPlayer(p *game.Player) bool {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
-	return l.hasPlayerLocked(p)
-}
-
 func ratingFor(ratings map[string]uint32, slug string) uint32 {
 	if rating := ratings[slug]; rating != 0 {
 		return rating

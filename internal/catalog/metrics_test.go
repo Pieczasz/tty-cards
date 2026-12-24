@@ -27,7 +27,6 @@ func TestGames_LobbyAndViewShareOneGameTypeLabel(t *testing.T) {
 			players := testutil.Players(entry.MinPlayers)
 			l, err := m.CreateLobby(players[0], lobby.WithCardGame(entry.Slug), lobby.WithMaxPlayers(len(players)))
 			require.NoError(t, err)
-			t.Cleanup(func() { m.RemoveLobby(l.Code()) })
 			for _, p := range players[1:] {
 				_, err := m.JoinLobbyByCode(t.Context(), l.Code(), p)
 				require.NoError(t, err)
@@ -35,6 +34,7 @@ func TestGames_LobbyAndViewShareOneGameTypeLabel(t *testing.T) {
 			for _, p := range players {
 				require.NoError(t, m.ToggleReady(p))
 			}
+			t.Cleanup(l.ActiveGame().Close)
 			seat := l.Seat(players[0].ID)
 			require.NotNil(t, seat, "the game did not start")
 

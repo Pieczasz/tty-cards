@@ -73,7 +73,7 @@ func leaveSeat(t *testing.T, manager *lobby.Manager, table *lobby.Lobby, players
 	t.Helper()
 	p := playerByID(t, players, id)
 	manager.LeaveLobby(p)
-	require.False(t, table.HasPlayer(p), "leaving must drop %s from the roster", id)
+	require.False(t, seatedAt(table, p), "leaving must drop %s from the roster", id)
 }
 
 func requireSettled(t *testing.T, engine *game.Engine, before uint, players []*game.Player) {
@@ -356,7 +356,7 @@ func TestPokerE2E_WrongSeatAndLeaveRace(t *testing.T) {
 	}
 	require.Empty(t, recovered)
 	for _, p := range leavers {
-		require.False(t, table.HasPlayer(p))
+		require.False(t, seatedAt(table, p))
 	}
 
 	if !engine.IsFinished() {
