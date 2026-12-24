@@ -60,12 +60,7 @@ func (m *model) togglePassSelection() {
 
 func (m *model) handleEnter() {
 	if m.handPhase == logic.PhaseHandOver && !m.matchComplete {
-		if m.Base.MyTurn {
-			m.submit(logic.ActionNextHand{})
-		}
-		return
-	}
-	if !m.Base.MyTurn {
+		m.submit(logic.ActionNextHand{})
 		return
 	}
 	if m.handPhase == logic.PhasePassing {
@@ -80,7 +75,7 @@ func (m *model) handleEnter() {
 var errNeedThreeCards = fmt.Errorf("select exactly %d cards (space to toggle)", logic.CardsToPass)
 
 func (m *model) submitPass() {
-	if len(m.passSelected) != logic.CardsToPass {
+	if m.Base.MyTurn && len(m.passSelected) != logic.CardsToPass {
 		m.Refuse(errNeedThreeCards)
 		return
 	}
@@ -88,7 +83,7 @@ func (m *model) submitPass() {
 }
 
 func (m *model) submit(action game.Action) {
-	if m.Submit(action) == nil {
+	if m.SubmitOnTurn(action) {
 		m.clearPassSelection()
 	}
 }
