@@ -140,7 +140,7 @@ func HandRows(width, height int) int {
 
 func handRowsBeside(width, height, table int) int {
 	if !IsCompact(width, height) {
-		return 0
+		return unlimitedRows
 	}
 	top := opponentRows
 	if isSuperCompact(width, height) {
