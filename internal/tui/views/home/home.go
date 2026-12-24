@@ -94,7 +94,7 @@ func noticeRows(notice string) int {
 	return lg.Height(notice) + 1
 }
 
-// A player chooses their name, so its banner stays out of the shared, uncapped figure cache.
+// A player chooses their name, so its banner stays out of the shared figure cache, which drops everything once it is full.
 func (m *model) nameBannerFor(name string, width, height int) string {
 	key := nameBannerKey{name: name, width: width, height: height}
 	if key != m.nameKey || m.nameBanner == "" {
