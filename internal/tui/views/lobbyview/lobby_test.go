@@ -155,7 +155,7 @@ func TestHandleKey_CursorStaysInBounds(t *testing.T) {
 	assert.Equal(t, cursorMode, m.cursor, "with no guests the last row is the mode row")
 }
 
-func TestAdjustSetting_MaxPlayersRespectsRulesBounds(t *testing.T) {
+func TestAdjustSetting_MaxPlayersCyclesThroughTheGamesSeatCounts(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
 
@@ -164,16 +164,14 @@ func TestAdjustSetting_MaxPlayersRespectsRulesBounds(t *testing.T) {
 	require.Equal(t, 6, rulesMax)
 
 	m.cursor = cursorMaxPlayers
-	for range 10 {
-		press(m, "l")
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"l", 5}, {"l", rulesMax}, {"l", rulesMin}, {"h", rulesMax}} {
+		press(m, step.key)
+		assert.Equal(t, step.want, m.snap.Limit)
+		assert.Equal(t, step.want, l.Snapshot().Limit, "the lobby is updated, not just the view")
 	}
-	assert.Equal(t, rulesMax, m.snap.Limit)
-	assert.Equal(t, rulesMax, l.Snapshot().Limit, "the lobby is updated, not just the view")
-
-	for range 10 {
-		press(m, "h")
-	}
-	assert.Equal(t, rulesMin, m.snap.Limit)
 }
 
 func TestAdjustSetting_TogglesVisibilityAndMode(t *testing.T) {
@@ -734,7 +732,7 @@ func TestAdjustSetting_RevertsWhenTheLobbyRejects(t *testing.T) {
 	}
 }
 
-func TestAdjustSetting_MaxPlayersStopsAtTheSeatedRoster(t *testing.T) {
+func TestAdjustSetting_MaxPlayersNeverGoesBelowTheSeatedRoster(t *testing.T) {
 	t.Parallel()
 	m, l := leaderView(t)
 	t.Cleanup(m.Close)
@@ -743,12 +741,31 @@ func TestAdjustSetting_MaxPlayersStopsAtTheSeatedRoster(t *testing.T) {
 	require.Equal(t, 3, l.Snapshot().Players())
 
 	m.cursor = cursorMaxPlayers
-	for range 5 {
+	for _, want := range []int{3, m.snap.GameMaxPlayers} {
 		press(m, "h")
+		assert.Equal(t, want, m.snap.Limit, "the fewest is the roster, not the rules minimum")
+		assert.Equal(t, want, l.Snapshot().Limit)
 	}
+}
 
-	assert.Equal(t, 3, m.snap.Limit, "the floor is the roster, not the rules minimum")
-	assert.Equal(t, 3, l.Snapshot().Limit)
+func TestAdjustSetting_AFullTableKeepsItsReadyMarks(t *testing.T) {
+	t.Parallel()
+	m, l := leaderView(t)
+	t.Cleanup(m.Close)
+	require.NoError(t, l.SetMaxPlayers(m.global.Player, m.snap.GameMaxPlayers))
+	for i, name := range []string{"bob", "carol", "dave", "erin", "frank"} {
+		addGuest(t, m, l, uint64(i)+2, name)
+	}
+	require.Equal(t, m.snap.GameMaxPlayers, l.Snapshot().Players())
+	press(m, "r")
+	require.True(t, l.Snapshot().Leader.Ready)
+
+	m.cursor = cursorMaxPlayers
+	press(m, "l")
+	press(m, "h")
+
+	assert.Equal(t, m.snap.GameMaxPlayers, l.Snapshot().Limit)
+	assert.True(t, l.Snapshot().Leader.Ready, "there is no other seat count, so nothing changed")
 }
 
 func TestUpdate_HandlesResizesAndIgnoresTheRest(t *testing.T) {

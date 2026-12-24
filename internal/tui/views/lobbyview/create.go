@@ -81,19 +81,15 @@ func (m *createModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *createModel) adjustSetting(delta int) {
 	switch m.cursor {
 	case createCursorGame:
-		if next := m.gameIndex + delta; next >= 0 && next < len(m.gameOptions) {
-			m.gameIndex = next
-			m.clampMaxPlayers()
-		}
+		m.gameIndex = components.CycleIndex(m.gameIndex, delta, len(m.gameOptions))
+		m.clampMaxPlayers()
 	case createCursorVisibility:
 		m.isPrivate = !m.isPrivate
 	case createCursorMode:
 		m.isRanked = !m.isRanked
 	case createCursorPlayers:
 		minP, maxP := m.playerBounds()
-		if next := m.maxPlayers + delta; next >= minP && next <= maxP {
-			m.maxPlayers = next
-		}
+		m.maxPlayers = cycleSeats(m.maxPlayers, delta, minP, maxP)
 	case createCursorSubmit:
 	}
 }
@@ -140,6 +136,10 @@ func (m *createModel) playerBounds() (minP, maxP int) {
 		return fallbackMinPlayers, fallbackMaxPlayers
 	}
 	return mod.MinPlayers, mod.MaxPlayers
+}
+
+func cycleSeats(seats, delta, fewest, most int) int {
+	return fewest + components.CycleIndex(seats-fewest, delta, most-fewest+1)
 }
 
 func (m *createModel) clampMaxPlayers() {

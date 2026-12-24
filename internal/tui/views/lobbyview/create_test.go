@@ -95,18 +95,17 @@ func TestNewCreate_OpensAtASeatCountTheFirstGameAccepts(t *testing.T) {
 	}
 }
 
-func TestCreate_StepDownStopsAtTheGamesMinimum(t *testing.T) {
+func TestCreate_AGameWithOneSeatCountKeepsIt(t *testing.T) {
 	t.Parallel()
 	heartsOnly := []game.Module{{Name: "Hearts", Slug: "hearts", MinPlayers: hearts.MinPlayers, MaxPlayers: hearts.MaxPlayers}}
 	m, ok := NewCreate(router.GlobalContext{Player: lobby.NewPlayer(testUser(1, "alice")), Games: heartsOnly}).(*createModel)
 	require.True(t, ok)
 	m.cursor = createCursorPlayers
 
-	for range 3 {
-		m.adjustSetting(-1)
+	for _, delta := range []int{-1, 1} {
+		m.adjustSetting(delta)
+		assert.Equal(t, 4, m.maxPlayers, "hearts seats exactly four")
 	}
-
-	assert.Equal(t, 4, m.maxPlayers, "hearts cannot go below four")
 }
 
 func TestCreate_ClampRaisesBelowMinimum(t *testing.T) {
@@ -211,23 +210,22 @@ func TestCreate_AdjustSettingPerRow(t *testing.T) {
 			},
 		},
 		{
-			name: "game will not step past the last option", cursor: createCursorGame,
-			keys: []string{"l", "l", "l", "l"},
-			check: func(t *testing.T, m *createModel) {
-				t.Helper()
-				assert.Equal(t, len(m.gameOptions)-1, m.gameIndex)
-			},
-		},
-		{
-			name: "game will not step below the first", cursor: createCursorGame, keys: []string{"h"},
+			name: "game goes from the last option to the first", cursor: createCursorGame, keys: []string{"h", "l"},
 			check: func(t *testing.T, m *createModel) {
 				t.Helper()
 				assert.Zero(t, m.gameIndex)
 			},
 		},
 		{
-			name: "max players climbs to the game's ceiling", cursor: createCursorPlayers,
-			keys: []string{"l", "l", "l", "l", "l", "l", "l", "l"},
+			name: "game goes from the first option to the last", cursor: createCursorGame, keys: []string{"h"},
+			check: func(t *testing.T, m *createModel) {
+				t.Helper()
+				assert.Equal(t, len(m.gameOptions)-1, m.gameIndex)
+			},
+		},
+		{
+			name: "max players goes from the fewest to the most", cursor: createCursorPlayers,
+			keys: []string{"h", "h", "h"},
 			check: func(t *testing.T, m *createModel) {
 				t.Helper()
 				_, maxP := m.playerBounds()
@@ -235,8 +233,8 @@ func TestCreate_AdjustSettingPerRow(t *testing.T) {
 			},
 		},
 		{
-			name: "max players stops at two", cursor: createCursorPlayers,
-			keys: []string{"h", "h", "h", "h", "h"},
+			name: "max players goes from the most to the fewest", cursor: createCursorPlayers,
+			keys: []string{"h", "h", "h", "l"},
 			check: func(t *testing.T, m *createModel) {
 				t.Helper()
 				assert.Equal(t, 2, m.maxPlayers)
