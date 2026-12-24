@@ -192,7 +192,7 @@ func TestView_DrawsUnoCardsNotPlayingCards(t *testing.T) {
 		assert.NotRegexp(t, "[♠♥♦♣]", out, "%dx%d: an Uno table has no suits", size.Width, size.Height)
 		assert.Contains(t, out, "Color: Red", "%dx%d", size.Width, size.Height)
 		if strings.Contains(hand, ">0<") {
-			assert.Contains(t, hand, "WILD", "%dx%d: the fanned hand shows the wild's face", size.Width, size.Height)
+			assert.Contains(t, hand, "W I", "%dx%d: the fanned hand shows the wild's face", size.Width, size.Height)
 		} else {
 			assert.Contains(t, hand, ">R1", "%dx%d: the strip names colour and number", size.Width, size.Height)
 		}

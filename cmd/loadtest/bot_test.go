@@ -27,10 +27,10 @@ type recorder struct {
 	errs      []error
 }
 
-func (r *recorder) moved(time.Duration) { r.mu.Lock(); r.moves++; r.mu.Unlock() }
-func (r *recorder) notApplied()         { r.mu.Lock(); r.unapplied++; r.mu.Unlock() }
-func (r *recorder) gameOver()           { r.mu.Lock(); r.games++; r.mu.Unlock() }
-func (r *recorder) fail(err error)      { r.mu.Lock(); r.errs = append(r.errs, err); r.mu.Unlock() }
+func (r *recorder) recordMove(time.Duration) { r.mu.Lock(); r.moves++; r.mu.Unlock() }
+func (r *recorder) recordUnappliedMove()     { r.mu.Lock(); r.unapplied++; r.mu.Unlock() }
+func (r *recorder) recordGame()              { r.mu.Lock(); r.games++; r.mu.Unlock() }
+func (r *recorder) fail(err error)           { r.mu.Lock(); r.errs = append(r.errs, err); r.mu.Unlock() }
 
 func (r *recorder) snapshot() *recorder {
 	r.mu.Lock()
@@ -105,7 +105,7 @@ func TestBot_ReportsALostSeat(t *testing.T) {
 	stats := &recorder{}
 	b := &bot{seated: true, stats: stats}
 
-	_, err := b.step([]string{"n new game · f join game · p profile"})
+	err := b.step([]string{"n new game · f join game · p profile"})
 
 	require.Error(t, err)
 	require.NotErrorIs(t, err, errParked)
@@ -121,7 +121,7 @@ func TestBot_TimesThePickerConfirmFromTheKeypress(t *testing.T) {
 	frame := []string{"Pick a suit:", "> YOUR TURN <", gameKeys + " · enter play · esc back"}
 
 	before := time.Now()
-	_, err := b.step(frame)
+	err := b.step(frame)
 
 	require.NoError(t, err)
 	require.NotNil(t, b.pending, "the confirm is a move in flight")
@@ -136,7 +136,7 @@ func TestBot_TheGameOverScreenSettlesTheWinningMove(t *testing.T) {
 		pending: &pendingMove{at: time.Now(), hand: 1},
 	}
 
-	_, err := b.step([]string{"MATCH COMPLETE - load_0001 wins", "enter back to lobby"})
+	err := b.step([]string{"MATCH COMPLETE - load_0001 wins", "enter back to lobby"})
 
 	require.NoError(t, err)
 	assert.Nil(t, b.pending)

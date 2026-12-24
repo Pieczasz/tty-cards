@@ -176,6 +176,18 @@ func TestDisconnectPlayer_APanicWhenTheGraceRunsOutDoesNotEndTheProcess(t *testi
 	})
 }
 
+func TestGraceHold_ClaimedAfterItsTimerFinishedItIsFinishedAgain(t *testing.T) {
+	t.Parallel()
+	timers := newGraceTimers()
+	timers.armLocked("p1", time.Nanosecond, func(uint64) {})
+	<-timers.pending["p1"].done
+
+	h := timers.claimExpiredLocked("p1", timers.pending["p1"].gen)
+
+	require.NotNil(t, h)
+	assert.NotPanics(t, h.finish)
+}
+
 func TestSubscriptions_EndWithTheSeat(t *testing.T) {
 	t.Parallel()
 

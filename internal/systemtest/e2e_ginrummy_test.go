@@ -149,7 +149,7 @@ func TestGinRummyLeaveMidHandForfeit(t *testing.T) {
 
 	require.True(t, engine.IsFinished())
 	require.Equal(t, game.EndReasonForfeit, engine.EndReason())
-	assert.False(t, l.HasPlayer(leaver))
+	assert.False(t, seatedAt(l, leaver))
 
 	var standings []game.Standing
 	require.NotPanics(t, func() { standings = engine.Standings() })

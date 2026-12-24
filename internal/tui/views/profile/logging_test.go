@@ -24,7 +24,7 @@ func TestDatabaseErrors_AreLoggedUnderTheSessionTrace(t *testing.T) {
 	traced := tuitest.TracedContext(t)
 
 	global := router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 40, SessionCtx: traced}
-	m, ok := New(global).(*model)
+	m, ok := New(global, nil).(*model)
 	require.True(t, ok)
 	m.Update(profileLoadedMsg{err: errQuery, historyErr: errQuery})
 	m.Update(deleteAccount(traced, failingDelete(errQuery), testutil.UID(1))())
@@ -41,7 +41,7 @@ func TestUserNotFound_IsLoggedAtInfo(t *testing.T) {
 	logs := tuitest.CaptureLogs(t)
 
 	global := router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 40}
-	m, ok := New(global).(*model)
+	m, ok := New(global, nil).(*model)
 	require.True(t, ok)
 	m.Update(profileLoadedMsg{err: fmt.Errorf("wrapped: %w", db.ErrUserNotFound)})
 	m.Update(deleteAccount(t.Context(), failingDelete(db.ErrUserNotFound), testutil.UID(1))())

@@ -19,7 +19,7 @@ func ValidatePlay(state *game.State, card deck.Card, match func(top deck.Card) e
 		return errors.New("no cards in discard pile")
 	}
 	if !slices.Contains(state.Players[state.CurrentTurn].Cards, card) {
-		return errors.New("you don't have that card")
+		return game.ErrCardNotHeld
 	}
 	return match(top)
 }
@@ -121,7 +121,7 @@ func returnHandToStock(state *game.State, playerID string) {
 	state.Deck.Shuffle()
 }
 
-func Standings(state *game.State) []game.Standing {
+func Standings(state *game.State) []game.Placement {
 	return game.RankByLowestScore(state, cardsHeld)
 }
 

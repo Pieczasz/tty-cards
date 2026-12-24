@@ -245,11 +245,11 @@ func TestPublicLobbies_StaleScanDoesNotReplaceANewerOne(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, nil)
 	fresh := openTable(t, m, "p1", testutil.UID(1), "poker", 0)
-	require.Equal(t, []*Lobby{fresh}, m.publicLobbies())
+	require.Equal(t, []*Lobby{fresh}, m.browse.onOffer(m.tables))
 
-	stale := m.browse.epoch.Load()
-	m.browse.epoch.Add(1)
-	m.publishPublicLobbies(stale, nil)
+	stale := m.browse.startScan()
+	m.browse.publish(m.browse.startScan(), []*Lobby{fresh})
+	m.browse.publish(stale, nil)
 	require.Equal(t, []*Lobby{fresh}, m.browse.lobbies,
 		"an older scan must not replace the list a newer scan already published")
 }

@@ -48,7 +48,8 @@ func (e Event) Seat(playerID string) *game.BoundEngine {
 type EventType uint8
 
 const (
-	EventPlayersUpdated EventType = iota + 1
+	EventUnknown EventType = iota
+	EventPlayersUpdated
 	EventSettingsUpdated
 	EventLobbyClosed
 	EventGameStarted
@@ -187,7 +188,7 @@ type departure struct {
 }
 
 func (d departure) announce() {
-	if d.bc != nil && d.event != 0 {
+	if d.bc != nil && d.event != EventUnknown {
 		d.bc.Broadcast(Event{Type: d.event})
 	}
 }
@@ -198,7 +199,7 @@ func (l *Lobby) detachPlayer(p *game.Player) departure {
 	defer l.mu.Unlock()
 	l.unsubscribePlayerLocked(p.ID)
 	left := l.removeFromRosterLocked(p)
-	if left.event != 0 && l.activeEngine != nil {
+	if left.event != EventUnknown && l.activeEngine != nil {
 		l.activeEngine.RemovePlayer(p.ID)
 	}
 	return left
@@ -345,16 +346,12 @@ func (l *Lobby) Seat(playerID string) *game.BoundEngine {
 	return game.Bind(engine, playerID)
 }
 
+func (l *Lobby) InGame() bool { return l.currentState() == inGame }
+
 func (l *Lobby) currentState() state {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	return l.state
-}
-
-func (l *Lobby) HasPlayer(p *game.Player) bool {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
-	return l.hasPlayerLocked(p)
 }
 
 func ratingFor(ratings map[string]uint32, slug string) uint32 {
@@ -480,7 +477,7 @@ func (l *Lobby) kickableGuestLocked(host, target *game.Player) (int, error) {
 	}
 	idx := l.guestIndexLocked(target)
 	if idx == -1 {
-		return -1, errNotInLobby
+		return -1, errGuestGone
 	}
 	return idx, nil
 }

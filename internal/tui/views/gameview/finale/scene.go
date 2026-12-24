@@ -1,214 +1,112 @@
 package finale
 
-import (
-	"strings"
-
-	"github.com/Pieczasz/tty-cards/internal/tui/styles"
-)
+import "github.com/Pieczasz/tty-cards/internal/tui/styles"
 
 type rect struct {
 	x, y, w, h int
 }
 
 const (
-	boxBorder  = 1
-	boxPadX    = 2
-	boxPadY    = 1
+	boxChromeX = 3
+	boxChromeY = 2
 	footerRows = 2
-	maxBanner  = 6
-	minColumn  = 3
-	maxColumn  = 10
-	trophyRows = 9
-	trophyCols = 11
-	labelRows  = 2
 )
 
 type scene struct {
-	screen  rect
-	box     rect
-	inner   rect
-	banner  banner
-	lines   []textLine
-	podium  podium
-	rest    restGrid
-	footerY int
+	box, inner rect
+	banner     banner
+	lines      []textLine
+	linesY     int
+	podium     podium
+	rest       restGrid
 }
 
-type textLine struct {
-	y    int
-	text string
-	pen  func(pens) string
-}
+func newScene(o outcome, width, height int) scene {
+	boxW, boxH := styles.BoxSize(width, height)
+	box := rect{x: (width - boxW) / 2, y: (height - boxH) / 2, w: boxW, h: boxH}
+	inner := rect{x: box.x + boxChromeX, y: box.y + boxChromeY, w: boxW - 2*boxChromeX, h: boxH - 2*boxChromeY}
+	room := inner.h - footerRows
+	a := arrange(o, inner.w, room)
 
-type plan struct {
-	gaps, trophy bool
-	lines        int
-	restCols     int
-}
-
-func frameBox(w, h int) rect {
-	bw := styles.InnerWidth(w) + 2*(boxBorder+boxPadX)
-	_, bh := styles.BoxSize(w, h)
-	return rect{x: max(w-bw, 0) / 2, y: max(h-bh, 0) / 2, w: bw, h: bh}
-}
-
-func innerOf(box rect) rect {
-	return rect{
-		x: box.x + boxBorder + boxPadX, y: box.y + boxBorder + boxPadY,
-		w: max(box.w-2*(boxBorder+boxPadX), 0), h: max(box.h-2*(boxBorder+boxPadY), 0),
-	}
-}
-
-func layout(tb table, w, h int) scene {
-	s := scene{screen: rect{w: w, h: h}, box: frameBox(w, h)}
-	s.inner = innerOf(s.box)
-	s.footerY = s.inner.y + s.inner.h - 1
-	room := s.inner.h - footerRows
-
-	grid := newRestGrid(tb, s.inner.w)
-	base := choosePlan(tb, grid, s.inner.w, room)
-	arranged := s.arrange(tb, base, grid, room)
-	if tight := base.tight(); !arranged.banner.figure && tight != base {
-		if retry := s.arrange(tb, tight, grid, room); retry.banner.figure {
-			return retry
-		}
-	}
-	return arranged
-}
-
-func (p plan) tight() plan {
-	return plan{lines: p.lines, restCols: p.restCols}
-}
-
-func (s scene) arrange(tb table, p plan, grid restGrid, room int) scene {
-	guess := p.lineGuess(tb)
-	aroundTheGrid := parts{banner: 1, lines: guess, column: minColumn, grid: grid.withoutRows()}
-	grid = grid.withCols(p.restCols).fit(room - p.height(aroundTheGrid))
-
-	aroundTheBanner := parts{lines: guess, column: minColumn, grid: grid}
-	s.banner = chooseBanner(tb, s.inner.w, room-p.height(aroundTheBanner))
-	lines := subtitleLines(tb, s.banner.figure, p.lines, s.inner.w)
-	drawn := parts{banner: s.banner.height(), lines: len(lines), grid: grid}
-	drawn.column = min(max(room-p.height(drawn), minColumn), maxColumn)
-
-	return s.stack(tb, p, lines, drawn.column, grid, s.inner.y+max(room-p.height(drawn), 0)/2)
-}
-
-func (s scene) stack(tb table, p plan, lines []textLine, column int, grid restGrid, y int) scene {
-	gap := p.gap()
-	s.banner.x, s.banner.y = s.inner.x+(s.inner.w-s.banner.width())/2, y
-	y += s.banner.height() + gap
-	for i := range lines {
-		lines[i].y = y + i
-	}
-	s.lines = lines
-	y += len(lines) + gap
-	s.podium = newPodium(tb, s.inner, p.trophy, column, y)
-	y = s.podium.bottom() + gap
-	grid.x, grid.y = s.inner.x+(s.inner.w-grid.width())/2, y
-	s.rest = grid
+	s := scene{box: box, inner: inner, banner: a.banner, lines: a.lines, rest: a.rest}
+	s.banner.x, s.banner.y = inner.x+(inner.w-a.banner.width())/2, inner.y+(room-a.height())/2
+	s.linesY = s.banner.y + a.banner.height() + a.gap
+	s.podium = newPodium(o, a, inner, s.linesY+len(a.lines)+a.gap)
+	s.rest.x, s.rest.y = inner.x+(inner.w-a.rest.width())/2, s.podium.floorY+1+a.gap
 	return s
 }
 
-func (p plan) gap() int {
-	if p.gaps {
-		return 1
-	}
-	return 0
+type arrangement struct {
+	banner    banner
+	lines     []textLine
+	trophy    bool
+	extraRows int
+	rest      restGrid
+	gap       int
 }
 
-func (p plan) lineGuess(tb table) int {
-	return min(p.lines, len(tb.allLines()))
+func (a arrangement) winnerRows() int {
+	return minWinnerRows + a.extraRows
 }
 
-type parts struct {
-	banner, lines, column int
-	grid                  restGrid
-}
-
-func (p plan) height(of parts) int {
-	gap := p.gap()
-	rows := of.banner + gap + of.lines + gap + podiumHeight(p.trophy, of.column)
-	if of.grid.count() > 0 {
-		rows += gap + of.grid.height()
+func (a arrangement) podiumRows() int {
+	rows := labelRows + a.winnerRows() + 1
+	if a.trophy {
+		rows += trophyRows
 	}
 	return rows
 }
 
-func plans(grid restGrid) []plan {
-	preferred := grid.preferredCols()
-	return []plan{
-		{gaps: true, trophy: true, lines: 3, restCols: preferred},
-		{gaps: true, lines: 3, restCols: preferred},
-		{gaps: true, lines: 1, restCols: preferred},
-		{lines: 1, restCols: preferred},
-		{lines: 1, restCols: grid.maxCols},
+func (a arrangement) height() int {
+	rows := a.banner.height() + a.gap + len(a.lines) + a.gap + a.podiumRows()
+	if a.rest.height() > 0 {
+		rows += a.gap + a.rest.height()
 	}
+	return rows
 }
 
-func choosePlan(tb table, grid restGrid, width, room int) plan {
-	all := plans(grid)
-	for _, p := range all {
-		if p.trophy && width < podiumSlots*trophyCols {
-			continue
-		}
-		column := minColumn
-		if p.trophy {
-			column = minColumn + 1
-		}
-		smallest := parts{banner: 1, lines: p.lineGuess(tb), column: column, grid: grid.withCols(p.restCols)}
-		if p.height(smallest) <= room {
-			return p
-		}
-	}
-	return all[len(all)-1]
+func arrange(o outcome, width, room int) arrangement {
+	a := withBestBanner(o, roomiest(o, width, room), width, room)
+	a.extraRows = min(room-a.height(), maxWinnerRows-minWinnerRows)
+	return a
 }
 
-func (tb table) allLines() []string {
-	return nonEmpty(tb.leadLine(), tb.viewerLine(), tb.leaverLine())
-}
+func roomiest(o outcome, width, room int) arrangement {
+	lead := textBanner(o.leadLine(), width)
+	texts := append([]textLine{o.lead()}, o.notes()...)
+	everyLine, oneLine := subtitle(texts, len(texts), width), subtitle(texts, 1, width)
+	grid := newRestGrid(o)
+	airy, dense := grid.inColumns(grid.preferredColumns(width)), grid.inColumns(grid.maxColumns(width))
 
-func nonEmpty(lines ...string) []string {
-	out := lines[:0:0]
-	for _, l := range lines {
-		if l != "" {
-			out = append(out, l)
+	for _, a := range []arrangement{
+		{banner: lead, gap: 1, lines: everyLine, rest: airy, trophy: true},
+		{banner: lead, gap: 1, lines: everyLine, rest: airy},
+		{banner: lead, gap: 1, lines: oneLine, rest: airy},
+		{banner: lead, lines: oneLine, rest: airy},
+	} {
+		needed := a.height()
+		if a.trophy {
+			needed += trophyHeadroom
+		}
+		if needed <= room {
+			return a
 		}
 	}
-	return out
+	last := arrangement{banner: lead, lines: oneLine, rest: dense}
+	last.rest = dense.clipped(last.height() - room)
+	return last
 }
 
-func subtitleLines(tb table, figure bool, limit, width int) []textLine {
-	lines := make([]textLine, 0, 3)
-	if figure {
-		lines = append(lines, textLine{text: tb.leadLine(), pen: func(p pens) string { return p.bold }})
-	}
-	if v := tb.viewerLine(); v != "" {
-		lines = append(lines, textLine{text: v, pen: func(p pens) string { return p.muted }})
-	}
-	if l := tb.leaverLine(); l != "" {
-		lines = append(lines, textLine{text: l, pen: func(p pens) string { return p.alarm }})
-	}
-	if len(lines) > limit {
-		lines = squeeze(lines, limit, width)
-	}
-	return clipLines(lines, width)
-}
-
-func squeeze(lines []textLine, limit, width int) []textLine {
-	joined := lines[0]
-	for _, l := range lines[1:] {
-		if len(joined.text)+len(" · ")+len(l.text) <= width {
-			joined.text += " · " + l.text
+func withBestBanner(o outcome, a arrangement, width, room int) arrangement {
+	tight := a
+	tight.gap, tight.trophy = 0, false
+	for _, candidate := range []arrangement{a, tight} {
+		budget := room - candidate.height() + candidate.banner.height()
+		if big, ok := bigBanner(o.bannerText(), width, budget); ok {
+			candidate.banner = big
+			return candidate
 		}
 	}
-	return []textLine{joined}[:min(limit, 1)]
-}
-
-func clipLines(lines []textLine, width int) []textLine {
-	for i := range lines {
-		lines[i].text = styles.PadTruncate(lines[i].text, width)
-		lines[i].text = strings.TrimRight(lines[i].text, " ")
-	}
-	return lines
+	a.lines = subtitle(o.notes(), len(a.lines), width)
+	return a
 }

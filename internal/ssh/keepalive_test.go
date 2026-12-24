@@ -96,7 +96,7 @@ func TestSessionProgram_ClosesASilentConnectionBeforeItCostsTheSeat(t *testing.T
 
 		assert.Positive(t, time.Since(died), "a client that answers was hung up on")
 		assert.Less(t, time.Since(died), thirdMissedTurnAtTheEarliest)
-		w.manager.RemoveLobby(table.Code())
+		table.ActiveGame().Close()
 	})
 }
 

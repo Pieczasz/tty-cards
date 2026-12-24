@@ -44,7 +44,7 @@ func TestGallery(t *testing.T) {
 				Player: lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"}),
 				Games:  catalog.Modules(catalog.Games),
 				Theme:  theme, Width: width, Height: height,
-			})
+			}, nil)
 			for _, k := range keys {
 				m, _ = m.Update(tuitest.Key(k))
 			}
@@ -57,10 +57,10 @@ func TestGallery(t *testing.T) {
 		})
 	}
 	shoot("loading", nil)
-	shoot("load-failed", &loadedMsg{err: errors.New("db down"), limit: maxRowsPerPage})
-	shoot("empty", &loadedMsg{limit: maxRowsPerPage})
-	shoot("empty-filtered", &loadedMsg{limit: maxRowsPerPage}, "g", "g")
-	shoot("one-player", &loadedMsg{rankings: galleryRankings(1), limit: maxRowsPerPage})
-	shoot("full-page", &loadedMsg{rankings: galleryRankings(20), limit: maxRowsPerPage})
-	shoot("filtered-uno", &loadedMsg{rankings: galleryRankings(20), limit: maxRowsPerPage}, "g", "g", "g")
+	shoot("load-failed", &loadedMsg{err: errors.New("db down")})
+	shoot("empty", &loadedMsg{})
+	shoot("empty-filtered", &loadedMsg{}, "g", "g")
+	shoot("one-player", &loadedMsg{rankings: galleryRankings(1)})
+	shoot("full-page", &loadedMsg{rankings: galleryRankings(20), more: true})
+	shoot("filtered-uno", &loadedMsg{rankings: galleryRankings(20)}, "g", "g", "g")
 }

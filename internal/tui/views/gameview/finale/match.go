@@ -10,6 +10,7 @@ import (
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/views"
 )
 
 type Player struct {
@@ -45,28 +46,25 @@ type standing struct {
 	viewer bool
 }
 
-type table struct {
-	game   string
-	ranked []standing
-	viewer int
-	seed   uint64
-	Flavour
+func (s standing) label(width int) string {
+	return views.SeatName(s.Name, s.viewer, width)
 }
 
-func newTable(m Match) table {
+type outcome struct {
+	Flavour
+	game   string
+	ranked []standing
+	seed   uint64
+}
+
+func newOutcome(m Match) outcome {
 	ranked := make([]standing, len(m.Players))
 	for i, p := range m.Players {
 		p.Name = printable(p.Name)
 		ranked[i] = standing{Player: p, viewer: i == m.Viewer}
 	}
 	slices.SortStableFunc(ranked, func(a, b standing) int { return cmp.Compare(a.Place, b.Place) })
-	return table{
-		game:    printable(m.Game),
-		ranked:  ranked,
-		viewer:  slices.IndexFunc(ranked, func(s standing) bool { return s.viewer }),
-		seed:    m.Seed,
-		Flavour: m.Flavour,
-	}
+	return outcome{Flavour: m.Flavour, game: printable(m.Game), ranked: ranked, seed: m.Seed}
 }
 
 func printable(s string) string {
@@ -78,36 +76,30 @@ func printable(s string) string {
 	}, s)
 }
 
-func (tb table) winners() []standing {
-	var out []standing
-	for _, s := range tb.ranked {
-		if s.Place == tb.ranked[0].Place && !s.Left {
-			out = append(out, s)
-		}
-	}
-	return out
+func (o outcome) won(s standing) bool {
+	return !s.Left && s.Place == o.ranked[0].Place
 }
 
-func (tb table) viewerStanding() (standing, bool) {
-	if tb.viewer < 0 {
-		return standing{}, false
-	}
-	return tb.ranked[tb.viewer], true
+func (o outcome) filter(wanted func(standing) bool) []standing {
+	return slices.DeleteFunc(slices.Clone(o.ranked), func(s standing) bool { return !wanted(s) })
 }
 
-func (tb table) viewerWon() bool {
-	s, ok := tb.viewerStanding()
-	return ok && !s.Left && s.Place == tb.ranked[0].Place
+func (o outcome) winners() []standing {
+	return o.filter(o.won)
+}
+
+func isViewer(s standing) bool {
+	return s.viewer
 }
 
 const maxBannerName = 16
 
-func (tb table) bannerText() string {
-	winners := tb.winners()
+func (o outcome) bannerText() string {
+	winners := o.winners()
 	switch {
 	case len(winners) == 0:
 		return "GAME OVER"
-	case len(winners) > 1 && tb.viewerWon():
+	case len(winners) > 1 && slices.ContainsFunc(winners, isViewer):
 		return "YOU TIED"
 	case len(winners) > 1:
 		return "SHARED WIN"
@@ -119,42 +111,37 @@ func (tb table) bannerText() string {
 	return "WINNER"
 }
 
-func (tb table) leadLine() string {
-	winners := tb.winners()
-	about := tb.game + " · " + plural(len(tb.ranked), "player", "players")
+func (o outcome) leadLine() string {
+	winners := o.winners()
+	about := fmt.Sprintf("%s · %d players", o.game, len(o.ranked))
 	switch {
 	case len(winners) == 0:
 		return about
 	case len(winners) > 1:
-		return listNames(winners) + " share first · " + tb.game
+		return listNames(winners) + " share first · " + o.game
 	case winners[0].viewer:
 		return "You won " + about
 	}
 	return winners[0].Name + " won " + about
 }
 
-func (tb table) viewerLine() string {
-	s, ok := tb.viewerStanding()
+func (o outcome) viewerLine() string {
+	i := slices.IndexFunc(o.ranked, isViewer)
 	switch {
-	case !ok || tb.viewerWon():
+	case i < 0 || o.won(o.ranked[i]):
 		return ""
-	case s.Left:
+	case o.ranked[i].Left:
 		return "You left the table"
 	}
-	return fmt.Sprintf("You finished %s of %d", styles.Ordinal(s.Place), len(tb.ranked))
+	return fmt.Sprintf("You finished %s of %d", styles.Ordinal(o.ranked[i].Place), len(o.ranked))
 }
 
-func (tb table) leaverLine() string {
-	var names []standing
-	for _, s := range tb.ranked {
-		if s.Left && !s.viewer {
-			names = append(names, s)
-		}
-	}
-	if len(names) == 0 {
+func (o outcome) leaverLine() string {
+	leavers := o.filter(func(s standing) bool { return s.Left && !s.viewer })
+	if len(leavers) == 0 {
 		return ""
 	}
-	return listNames(names) + " left the table"
+	return listNames(leavers) + " left the table"
 }
 
 func listNames(ss []standing) string {
@@ -165,38 +152,23 @@ func listNames(ss []standing) string {
 			names[i] = "you"
 		}
 	}
-	if len(names) == 1 {
-		return names[0]
-	}
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	return views.WordList(names, "and")
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %s", n, many)
+func (o outcome) result(s standing) string {
+	return o.resultCountedTo(s, s.Result)
 }
 
-func grouped(n int) string {
-	sign := ""
-	if n < 0 {
-		sign, n = "-", -n
-	}
-	digits := strconv.Itoa(n)
-	var sb strings.Builder
-	for i, d := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			sb.WriteByte(',')
-		}
-		sb.WriteRune(d)
-	}
-	return sign + sb.String()
-}
-
-func (tb table) value(s standing, n int) string {
+func (o outcome) resultCountedTo(s standing, n int) string {
 	if s.Left {
 		return "left"
 	}
-	return grouped(n) + " " + tb.Unit.of(s.Result)
+	return grouped(n) + " " + o.Unit.of(s.Result)
+}
+
+func grouped(n int) string {
+	if n < 1000 {
+		return strconv.Itoa(n)
+	}
+	return fmt.Sprintf("%s,%03d", grouped(n/1000), n%1000)
 }

@@ -21,7 +21,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.5'
+        go-version-file: go.mod
         cache: true
 
     - name: Download dependencies
@@ -40,7 +40,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.5'
+        go-version-file: go.mod
         cache: true
 
     - name: Download dependencies
@@ -73,7 +73,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.5'
+        go-version-file: go.mod
         cache: false
 
     - name: golangci-lint
@@ -106,7 +106,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.5'
+        go-version-file: go.mod
 
     - name: govulncheck
       run: make vulncheck
@@ -179,6 +179,9 @@ jobs:
         docker run --rm --entrypoint amtool -v "$PWD/internal/config/alertmanager:/etc/alertmanager:ro" \
           "$alertmanager_image" check-config /etc/alertmanager/alertmanager.yml
 
+    - name: The proxy holds its limits against idle and half-sent connections
+      run: ./scripts/check-proxy.sh
+
     - name: Grafana stays on loopback
       env:
         DB_PASSWORD: ci
@@ -209,6 +212,10 @@ jobs:
         # Every image pinned by digest (backend is built, so it has none).
         unpinned=$(jq -r '.services | to_entries[] | select(.value.image != null and (.value.image | test("@sha256:[0-9a-f]{64}$") | not)) | .key' <<<"$cfg")
         [ -z "$unpinned" ] || fail "images not pinned by digest: $unpinned"
+        # What ships is built by the Go that CI tests with.
+        go_version=$(sed -n 's/^go //p' go.mod)
+        grep -q "^FROM .*golang:$go_version-alpine@" cmd/server/Dockerfile \
+          || fail "cmd/server/Dockerfile must build with go.mod's Go $go_version"
         # Integration tests run the database compose deploys, digest and all: a bump of
         # one without the other fails here.
         grep -qF "const postgresImage = \"$(jq -r .services.db.image <<<"$cfg")\"" internal/testutil/db.go \
@@ -243,6 +250,7 @@ jobs:
         [ "$trusted" = "$subnets" ] || fail "PROXY_TRUSTED_CIDRS ($trusted) must equal the edge subnets ($subnets)"
         grep -q 'listen \[::\]:22 ' internal/config/nginx.conf || fail "nginx must listen on [::]:22"
         grep -q 'listen \[::\]:80;' internal/config/nginx.conf || fail "nginx must listen on [::]:80"
+        grep -q 'listen \[::\]:443;' internal/config/nginx.conf || fail "nginx must listen on [::]:443"
 
         # Grafana answers only to localhost (DNS rebinding).
         jq -e '.services.grafana.environment.GF_SERVER_ENFORCE_DOMAIN == "true"' <<<"$cfg" >/dev/null \
@@ -313,12 +321,12 @@ jobs:
         jq -e '.services.migrate.environment.PGPASSWORD == "pw-canary-7141"' <<<"$canary" >/dev/null \
           || fail "migrate must get the password as PGPASSWORD"
 
-        # TLS on the apex: 22, 80 and 443 published and nothing else, nginx on 443 in
-        # both families with TLS 1.2+ and HSTS, the ACME challenge answered on plain
-        # http, and certbot keeping the certificate current.
+        # TLS on the apex: 22, 80 and 443 published and nothing else, TLS 1.2+ and HSTS
+        # on 443, the ACME challenge answered on plain http, and certbot keeping the
+        # certificate current.
         jq -e '[.services.proxy.ports[].published | tonumber] | sort == [22,80,443]' <<<"$cfg" >/dev/null \
           || fail "proxy must publish exactly 22, 80 and 443"
-        for d in 'listen 443 ssl;' 'listen [::]:443 ssl;' 'ssl_protocols TLSv1.2 TLSv1.3;' 'ssl_session_tickets off;' \
+        for d in 'listen unix:/run/web-443.sock ssl proxy_protocol;' 'ssl_protocols TLSv1.2 TLSv1.3;' 'ssl_session_tickets off;' \
                  'add_header Strict-Transport-Security "max-age=' 'location ^~ /.well-known/acme-challenge/' \
                  'return 301 https://$host$request_uri;'; do
           # Comments stripped: the 443 server used to sit here commented out.
@@ -329,11 +337,12 @@ jobs:
           || fail "certbot must run renew.sh, and nginx must wait for its placeholder certificate"
 
         # The per-network keys nginx limits on, computed by nginx itself from the
-        # http context's maps: a regex that stops matching would silently turn a
+        # stream context's maps: a regex that stops matching would silently turn a
         # limit off. X-Addr stands in for $remote_addr.
         t=$(mktemp -d)
-        awk '/^http \{/ { h = 1 } h && /map \$remote_addr/ { m = 1 } m { print } m && /^    \}/ { m = 0 }' \
-          internal/config/nginx.conf | sed 's/map \$remote_addr/map $http_x_addr/' > "$t/maps.conf"
+        maps() { sed -n "/^$1 {/,/^}/p" internal/config/nginx.conf | sed -n "/map \$remote_addr \$$2 {/,/^    }/p"; }
+        [ "$(maps stream client_net)" = "$(maps http client_net)" ] || fail "nginx.conf's two \$client_net maps differ"
+        { maps stream client_net; maps stream client_net48; } | sed 's/map \$remote_addr/map $http_x_addr/' > "$t/maps.conf"
         printf 'events {}\nhttp { include /t/maps.conf; server { listen 8080; return 200 "$client_net|$client_net48"; } }\n' > "$t/nginx.conf"
         docker run -d --name maps -p 127.0.0.1:18080:8080 -v "$t:/t:ro" "$(jq -r .services.proxy.image <<<"$cfg")" \
           nginx -c /t/nginx.conf -g 'daemon off;' >/dev/null
@@ -350,7 +359,7 @@ jobs:
         EOF
 
         # Backups: the scripts exist, are executable and pass shellcheck, and the host key
-        # is in the set - backup.sh copies the backend's /data/ssh, which must be the
+        # is in the set: backup.sh copies the backend's /data/ssh, which must be the
         # ssh-keys volume and where SSH_KEY_PATH points.
         # init-app-role.sh too: the postgres image sources an init script that is
         # not executable, and its `exit` would then end the entrypoint.

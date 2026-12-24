@@ -39,7 +39,7 @@ func (m *pacedModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.Model, m.stale = inner, true
 
 	wait := time.Until(m.built.Add(frameInterval))
-	m.held = wait > 0 && !m.mustFit(msg)
+	m.held = wait > 0 && !m.takeUnpacedResize(msg)
 	if !m.held || m.redrawScheduled {
 		return m, cmd
 	}
@@ -48,7 +48,7 @@ func (m *pacedModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // The renderer draws whatever view follows a resize, so an old one would be drawn at the wrong size.
-func (m *pacedModel) mustFit(msg tea.Msg) bool {
+func (m *pacedModel) takeUnpacedResize(msg tea.Msg) bool {
 	_, resized := msg.(tea.WindowSizeMsg)
 	return resized && m.unpaced.take(1, time.Now())
 }

@@ -58,14 +58,14 @@ func (m *MockRules) TimeoutAction(state *game.State) game.Action {
 	return action
 }
 
-func (m *MockRules) Standings(state *game.State) []game.Standing {
+func (m *MockRules) Standings(state *game.State) []game.Placement {
 	return ranked(m.Called(state).Get(0).([]*game.Player))
 }
 
-func ranked(players []*game.Player) []game.Standing {
-	out := make([]game.Standing, len(players))
+func ranked(players []*game.Player) []game.Placement {
+	out := make([]game.Placement, len(players))
 	for i, p := range players {
-		out[i] = game.Standing{Player: p, Place: i + 1}
+		out[i] = game.Placement{Player: p, Place: i + 1}
 	}
 	return out
 }
@@ -128,7 +128,7 @@ func newTestManager(tb testing.TB, repo db.MatchRepository) *Manager {
 	return newManagerFor(tb, repo, testGames)
 }
 
-// Only RemoveLobby ends a started game's watcher; without this teardown goleak trips.
+// A game nobody finishes keeps its watcher; without this teardown goleak trips.
 func newManagerFor(tb testing.TB, repo db.MatchRepository, games *game.Registry) *Manager {
 	tb.Helper()
 	m := NewManager(tb.Context(), repo, games)
@@ -169,7 +169,7 @@ func TestLobby_ToggleReady(t *testing.T) {
 	err = m.ToggleReady(guest)
 	require.NoError(t, err)
 
-	assert.Equal(t, inGame, l.state)
+	assert.True(t, l.InGame())
 	assert.NotNil(t, l.activeEngine)
 
 	mockRules.AssertExpectations(t)
@@ -227,6 +227,7 @@ func TestLobby_BasicGetters(t *testing.T) {
 	require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), mockPlayer("guest", testutil.UID(2)))))
 	assert.Len(t, l.Snapshot().Guests, 1)
 	assert.Nil(t, l.ActiveGame(), "a waiting table has no game to land in")
+	assert.False(t, l.InGame())
 }
 
 func TestLobby_StartGameAndBroadcasterEvents(t *testing.T) {
@@ -622,9 +623,8 @@ func TestLobby_RecordFinishedMatch(t *testing.T) {
 			t.Parallel()
 			repo := new(MockMatchRepo)
 			tt.setup(repo)
-			m := newTestManager(t, repo)
 
-			_, err := m.recordFinishedMatch(t.Context(), matchResult{
+			_, err := matchRecorder{repo}.write(t.Context(), matchResult{
 				ref:         gameRef("Mock"),
 				seats:       testutil.FinishOrder(testutil.UID(1)),
 				interrupted: tt.reason == game.EndReasonInterrupted,
@@ -710,7 +710,7 @@ type stubRules struct{}
 func (stubRules) OnGameStart(*game.State) error                 { return nil }
 func (stubRules) ValidateAction(*game.State, game.Action) error { return nil }
 func (stubRules) CheckWinCondition(s *game.State) bool          { return s.Extra == stubWin }
-func (stubRules) Standings(s *game.State) []game.Standing {
+func (stubRules) Standings(s *game.State) []game.Placement {
 	left := slices.Clone(s.LeftPlayers)
 	slices.Reverse(left)
 	return ranked(slices.Concat(s.Players, left))

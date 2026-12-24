@@ -12,9 +12,8 @@ import (
 
 type ShedTable struct {
 	Session
-	Picker    ChoicePicker
-	Pack      components.Pack
-	standings []game.Standing
+	Picker ChoicePicker
+	Pack   components.Pack
 }
 
 type ShedMoves struct {
@@ -27,9 +26,6 @@ func (t *ShedTable) Sync(fn func(*game.State)) {
 	t.Session.Sync(fn)
 	if !t.Base.MyTurn {
 		t.Picker.Open = false
-	}
-	if t.Base.Phase == game.Finished {
-		t.standings = t.Bound.Standings()
 	}
 }
 
@@ -53,8 +49,8 @@ func (t *ShedTable) handleKey(key string, moves ShedMoves) tea.Cmd {
 	switch {
 	case key == components.KeyEnter:
 		t.play(moves)
-	case key == "d" && t.Base.MyTurn && !t.Picker.Open:
-		_ = t.Submit(moves.Draw)
+	case key == "d" && !t.Picker.Open:
+		t.SubmitOnTurn(moves.Draw)
 	case !t.Picker.Open:
 		t.selectDigit(key)
 	}
@@ -62,9 +58,11 @@ func (t *ShedTable) handleKey(key string, moves ShedMoves) tea.Cmd {
 }
 
 func (t *ShedTable) step(dx, dy int) {
-	if !t.Picker.Step(dx, dy) {
-		t.moveCursor(dx)
+	if t.Picker.Step(dx, dy) {
+		t.releaseEnter()
+		return
 	}
+	t.moveCursor(dx)
 }
 
 func (t *ShedTable) play(moves ShedMoves) {
@@ -75,16 +73,17 @@ func (t *ShedTable) play(moves ShedMoves) {
 
 	if t.Picker.Open {
 		if choice, picked := t.Picker.Pick(); picked {
-			_ = t.Submit(moves.Play(card, choice))
+			t.SubmitOnTurn(moves.Play(card, choice))
 		}
 		return
 	}
 
 	if moves.Wild(card) {
 		t.Picker.Show()
+		t.holdEnter()
 		return
 	}
-	_ = t.Submit(moves.Play(card, deck.NoSuit))
+	t.SubmitOnTurn(moves.Play(card, deck.NoSuit))
 }
 
 func (t *ShedTable) handLayout() (rows int, miniPiles bool) {
@@ -97,7 +96,7 @@ func (t *ShedTable) handLayout() (rows int, miniPiles bool) {
 
 func stripRowsBesidePicker(width, height int) int {
 	if !IsCompact(width, height) {
-		return 0
+		return unlimitedRows
 	}
 	return min(HandRows(width, height), components.FanRows)
 }
@@ -126,25 +125,28 @@ func (t *ShedTable) RenderTable(center string) tea.View {
 	if screen, ok := t.Overlay(); ok {
 		return tea.NewView(screen)
 	}
-	g := t.Global
 	if t.Base.Phase != game.Playing {
 		return tea.NewView(t.renderOffTable())
 	}
-
-	minimalSeats := IsCompact(g.Width, g.Height)
-	top := RenderOpponentTop(g.Palette(), t.Base, g.Width, minimalSeats)
 	if t.Picker.Open {
-		center = t.Picker.Render(g.Palette())
+		center = t.Picker.Render(t.Global.Palette())
 	}
 
-	pickerNeedsTheRow := t.Picker.Open && !t.fitsBetweenTheSides(styles.Width(center))
-	return tea.NewView(RenderBands(g, top, t.renderHero(), t.keyHints(), func(height int) string {
-		left, right := FitOpponentSides(g.Palette(), t.Base, SideRoom(g.Width, styles.Width(center)), height, minimalSeats)
-		if pickerNeedsTheRow {
-			left, right = "", ""
-		}
-		return RenderTableRow(g.Width, height, left, styles.MarginTop(1, center), right)
+	term := t.Global.Terminal
+	top := RenderOpponentTop(term.Palette(), t.Base, term.Width, IsCompact(term.Width, term.Height))
+	return tea.NewView(RenderBands(term, top, t.renderHero(), t.keyHints(), func(height int) string {
+		left, right := t.renderSides(styles.Width(center), height)
+		return RenderTableRow(term.Width, height, left, styles.MarginTop(1, center), right)
 	}))
+}
+
+func (t *ShedTable) renderSides(centerWidth, height int) (left, right string) {
+	pickerNeedsTheRow := t.Picker.Open && !t.fitsBetweenTheSides(centerWidth)
+	if pickerNeedsTheRow {
+		return "", ""
+	}
+	term := t.Global.Terminal
+	return FitOpponentSides(term.Palette(), t.Base, SideRoom(term.Width, centerWidth), height, IsCompact(term.Width, term.Height))
 }
 
 func (t *ShedTable) keyHints() []styles.Hint {
@@ -160,13 +162,13 @@ func (t *ShedTable) keyHints() []styles.Hint {
 func (t *ShedTable) renderOffTable() string {
 	switch {
 	case t.Base.Phase != game.Finished:
-		return RenderWaitingScreen(t.Global)
+		return RenderWaitingScreen(t.Global.Terminal)
 	case finale.Wanted(t.Base.EndReason):
-		return renderShedResult(t.Global, t.Base, t.standings, t.HeroID())
+		return t.renderResult()
 	}
 	var h HandOver
 	h.ApplyMatchEnd(t.Base, true)
-	return RenderHandOver(t.Global, h)
+	return RenderHandOver(t.Global.Terminal, h)
 }
 
 func (t *ShedTable) renderHero() string {

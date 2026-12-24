@@ -11,6 +11,28 @@ const (
 	minTurnRemaining   = 10 * time.Second
 )
 
+type turnClock struct {
+	defaultLength time.Duration
+	generation    uint64
+	timer         *time.Timer
+	deadline      time.Time
+	missed        map[string]int
+	held          map[string]bool
+	idleSinceHold map[string]bool
+	playerID      string
+	length        time.Duration
+	missCharged   bool
+}
+
+func newTurnClock(seats int) turnClock {
+	return turnClock{
+		defaultLength: DefaultTurnTimeout,
+		missed:        make(map[string]int, seats),
+		held:          make(map[string]bool, seats),
+		idleSinceHold: make(map[string]bool, seats),
+	}
+}
+
 func (e *Engine) armTurnTimerLocked() {
 	previous := e.clock
 	e.stopTurnTimerLocked()
@@ -164,23 +186,4 @@ func (e *Engine) takeIdleSeatLocked(playerID string) {
 		"player_id", playerID, "missed_turns", e.clock.missed[playerID])
 	e.broadcaster.Broadcast(Event{Type: EventPlayerIdle, PlayerID: playerID})
 	e.removePlayerLocked(playerID)
-}
-
-// Must be deferred directly under the lock: recover returns nil when called any deeper.
-func (e *Engine) recoverRulesPanic(err *error) {
-	r := recover()
-	if r == nil {
-		return
-	}
-	e.logRulesPanic(r)
-	e.endGameLocked(nil, EndReasonRulesError)
-	if err != nil {
-		*err = errRulesPanicked
-	}
-}
-
-// Called from the deferred recover itself: once that returns, the stack no longer shows the rules' frames.
-func (e *Engine) logRulesPanic(r any) {
-	e.state.Logger().Error("rules panicked; ending the table as a rules error",
-		"panic", r, "stack", string(debug.Stack()))
 }

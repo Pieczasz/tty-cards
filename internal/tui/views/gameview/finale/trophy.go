@@ -2,90 +2,74 @@ package finale
 
 import (
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
+	"github.com/Pieczasz/tty-cards/internal/tui/memo"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
 )
 
 const (
-	flipLead   = 100 * time.Millisecond
-	flipLength = 250 * time.Millisecond
+	trophyRows     = 9
+	trophyCols     = 11
+	trophyHeadroom = 1
 )
 
 var flipWidths = []int{7, 3, 3, 7}
 
 type artKey struct {
-	pack components.Pack
-	card deck.Card
-	back bool
-	dark bool
+	pack   components.Pack
+	card   deck.Card
+	faceUp bool
+	dark   bool
 }
 
-var artCache sync.Map
+var cardArts memo.Memo[artKey, [][]cell]
 
-func cardArt(t *styles.Theme, f Flavour, back bool) [][]cell {
-	key := artKey{pack: f.Pack, card: f.Trophy, back: back, dark: t.Dark}
-	if cached, ok := artCache.Load(key); ok {
-		rows, _ := cached.([][]cell)
-		return rows
-	}
-	rendered := components.RenderPackCard(t, f.Pack, f.Trophy)
-	if back {
-		rendered = components.FaceDownCard(t)
-	}
-	rows := dropBlankRows(parseStyled(rendered))
-	artCache.Store(key, rows)
-	return rows
-}
-
-func dropBlankRows(rows [][]cell) [][]cell {
-	for len(rows) > 0 && blankRow(rows[0]) {
-		rows = rows[1:]
-	}
-	return rows
-}
-
-func blankRow(row []cell) bool {
-	for _, c := range row {
-		if strings.TrimSpace(c.glyph) != "" {
-			return false
+func cardArt(t *styles.Theme, f Flavour, faceUp bool) [][]cell {
+	key := artKey{pack: f.Pack, card: f.Trophy, faceUp: faceUp, dark: t.Dark}
+	return cardArts.Get(key, func() [][]cell {
+		rendered := components.FaceDownCard(t)
+		if faceUp {
+			rendered = components.RenderPackCard(t, f.Pack, f.Trophy)
 		}
-	}
-	return true
+		_, withoutMargin, _ := strings.Cut(rendered, "\n")
+		return parseStyled(withoutMargin)
+	})
 }
 
-func squash(rows [][]cell, width int) [][]cell {
+func flipAt(now time.Duration) (faceUp bool, width int) {
+	progress := flipBeat.progress(now)
+	if progress <= 0 || progress >= 1 {
+		return progress >= 1, trophyCols
+	}
+	return progress >= 0.5, flipWidths[int(progress*float64(len(flipWidths)))]
+}
+
+func squashed(rows [][]cell, width int) [][]cell {
 	out := make([][]cell, len(rows))
 	for i, row := range rows {
-		if len(row) <= width {
-			out[i] = row
-			continue
-		}
-		from := (len(row) - width + 2) / 2
-		squashed := append([]cell{row[0]}, row[from:from+width-2]...)
-		out[i] = append(squashed, row[len(row)-1])
+		out[i] = squashedRow(row, width)
 	}
 	return out
 }
 
-func trophyFrame(tl timeline, t time.Duration) (back bool, width int) {
-	flip := beat{tl.impact() - flipLead, flipLength}
-	switch p := flip.progress(t); {
-	case p <= 0:
-		return true, trophyCols
-	case p >= 1:
-		return false, trophyCols
-	default:
-		step := min(int(p*float64(len(flipWidths))), len(flipWidths)-1)
-		return step < len(flipWidths)/2, flipWidths[step]
+func squashedRow(row []cell, width int) []cell {
+	last := len(row) - 1
+	if last < width {
+		return row
 	}
+	face := width - 2
+	from := (len(row) - face) / 2
+	out := make([]cell, 0, width)
+	out = append(out, row[0])
+	out = append(out, row[from:from+face]...)
+	return append(out, row[last])
 }
 
-func drawTrophy(st *stage, x, y int) {
-	back, width := trophyFrame(st.tl, st.t)
-	rows := squash(cardArt(st.theme, st.tb.Flavour, back), width)
-	st.c.blit(x+(trophyCols-width)/2, y, rows)
+func (st *stage) drawTrophy(x, y int) {
+	faceUp, width := flipAt(st.now)
+	art := squashed(cardArt(st.theme, st.outcome.Flavour, faceUp), width)
+	st.canvas.blit(x+(trophyCols-width)/2, y, art)
 }

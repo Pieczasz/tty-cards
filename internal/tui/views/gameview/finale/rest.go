@@ -7,150 +7,83 @@ import (
 )
 
 const (
-	restGap     = 4
-	fieldGap    = 2
-	placeWidth  = 4
-	maxNameW    = 16
-	minNameW    = 4
-	maxRestCols = 3
-	youTag      = " (you)"
+	restGap        = 4
+	maxNameWidth   = 16
+	maxRestColumns = 3
 )
 
 type restGrid struct {
-	entries          []standing
-	cols, rows, more int
-	maxCols          int
-	nameW, valueW    int
-	x, y             int
+	entries        []standing
+	hidden         int
+	nameW, resultW int
+	columns, rows  int
+	x, y           int
 }
 
-func newRestGrid(tb table, width int) restGrid {
-	g := restGrid{entries: tb.ranked[min(podiumSlots, len(tb.ranked)):]}
+func newRestGrid(o outcome) restGrid {
+	g := restGrid{entries: o.ranked[min(podiumSlots, len(o.ranked)):]}
 	for _, s := range g.entries {
-		g.nameW = max(g.nameW, len(nameLabel(s)))
-		g.valueW = max(g.valueW, len(tb.value(s, s.Result)))
+		g.nameW = max(g.nameW, len(s.label(maxNameWidth)))
+		g.resultW = max(g.resultW, len(o.result(s)))
 	}
-	g.nameW = min(g.nameW, maxNameW)
-	if over := g.rowWidth() - width; over > 0 {
-		g.nameW = max(g.nameW-over, minNameW)
-	}
-	g.maxCols = min(max((width+restGap)/(g.rowWidth()+restGap), 1), maxRestCols)
-	return g.withCols(1)
+	return g
 }
 
-func nameLabel(s standing) string {
-	if s.viewer {
-		return s.Name + youTag
-	}
-	return s.Name
-}
-
-func fitName(s standing, width int) string {
-	if !s.viewer {
-		return styles.PadTruncate(s.Name, width)
-	}
-	if width <= len(youTag) {
-		return styles.PadTruncate("you", width)
-	}
-	name := styles.PadTruncate(s.Name, min(len(s.Name), width-len(youTag)))
-	return styles.PadTruncate(name+youTag, width)
-}
-
-func (g restGrid) rowWidth() int {
-	return placeWidth + fieldGap + g.nameW + fieldGap + g.valueW
-}
-
-func (g restGrid) count() int {
-	return len(g.entries)
-}
-
-func (g restGrid) preferredCols() int {
-	if g.count() <= 3 {
+func (g restGrid) preferredColumns(width int) int {
+	if len(g.entries) <= 3 {
 		return 1
 	}
-	return min(2, g.maxCols)
+	return min(2, g.maxColumns(width))
 }
 
-func (g restGrid) withCols(cols int) restGrid {
-	g.cols = min(max(cols, 1), g.maxCols)
-	g.rows = (g.count() + g.cols - 1) / g.cols
-	g.more = 0
+func (g restGrid) maxColumns(width int) int {
+	return min((width+restGap)/(g.columnWidth()+restGap), maxRestColumns)
+}
+
+func (g restGrid) inColumns(columns int) restGrid {
+	g.columns = columns
+	g.rows = (len(g.entries) + columns - 1) / columns
 	return g
 }
 
-func (g restGrid) withoutRows() restGrid {
-	g.rows, g.more = 0, 0
-	return g
-}
-
-func (g restGrid) fit(rows int) restGrid {
-	if g.rows <= rows {
+func (g restGrid) clipped(surplusRows int) restGrid {
+	if surplusRows <= 0 {
 		return g
 	}
-	g.rows = max(rows-1, 0)
-	g.more = g.count() - g.rows*g.cols
+	g.rows -= surplusRows + 1
+	shown := g.rows * g.columns
+	g.entries, g.hidden = g.entries[:shown], len(g.entries)-shown
 	return g
 }
 
 func (g restGrid) height() int {
-	if g.more > 0 {
+	if g.hidden > 0 {
 		return g.rows + 1
 	}
 	return g.rows
 }
 
+func (g restGrid) columnWidth() int {
+	return len("10th  ") + g.nameW + len("  ") + g.resultW
+}
+
 func (g restGrid) width() int {
-	if g.count() == 0 {
-		return 0
-	}
-	return g.cols*g.rowWidth() + (g.cols-1)*restGap
+	return g.columns*(g.columnWidth()+restGap) - restGap
 }
 
-func (g restGrid) cellAt(i int) (x, y int) {
-	col, row := i/max(g.rows, 1), i%max(g.rows, 1)
-	return g.x + col*(g.rowWidth()+restGap), g.y + row
-}
-
-func (g restGrid) shown() int {
-	return min(g.rows*g.cols, g.count())
-}
-
-func (g restGrid) row(tb table, s standing) string {
-	return fmt.Sprintf("%*s%*s%s%*s%*s",
-		placeWidth, styles.Ordinal(s.Place), fieldGap, "", fitName(s, g.nameW), fieldGap, "", g.valueW, tb.value(s, s.Result))
-}
-
-func drawRest(st *stage) {
-	c, g, tb, tl, pn, t := st.c, st.s.rest, st.tb, st.tl, st.pn, st.t
-	for i := range g.shown() {
-		pen, ok := pn.textFade.at(tl.restRow(i).progress(t))
-		if !ok {
-			continue
+func (st *stage) drawRest() {
+	g := st.scene.rest
+	for i, s := range g.entries {
+		if pen, visible := st.pens.fadeIn(st.pens.nameOf(s, st.pens.text), restRowBeat(i).progress(st.now)); visible {
+			column, row := i/g.rows, i%g.rows
+			text := fmt.Sprintf("%4s  %-*s  %*s", styles.Ordinal(s.Place), g.nameW, s.label(g.nameW), g.resultW, st.outcome.result(s))
+			st.canvas.text(g.x+column*(g.columnWidth()+restGap), g.y+row, text, pen)
 		}
-		s := g.entries[i]
-		x, y := g.cellAt(i)
-		c.text(x, y, g.row(tb, s), restPen(pn, s, pen))
 	}
-	if g.more > 0 {
-		drawMore(st)
+	if g.hidden == 0 {
+		return
 	}
-}
-
-func drawMore(st *stage) {
-	g := st.s.rest
-	if pen, ok := st.pn.textFade.at(st.tl.restRow(g.shown()).progress(st.t)); ok {
-		st.c.text(g.x, g.y+g.rows, fmt.Sprintf("%*s%*s+%d more", placeWidth, "", fieldGap, "", g.more), pen)
+	if pen, visible := st.pens.fadeIn(st.pens.text, restRowBeat(len(g.entries)).progress(st.now)); visible {
+		st.canvas.text(g.x, g.y+g.rows, fmt.Sprintf("%4s  +%d more", "", g.hidden), pen)
 	}
-}
-
-func restPen(pn pens, s standing, faded string) string {
-	switch {
-	case faded != pn.textFade[fadeSteps-1]:
-		return faded
-	case s.Left:
-		return pn.dim
-	case s.viewer:
-		return pn.you
-	}
-	return pn.text
 }

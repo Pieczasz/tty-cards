@@ -116,7 +116,7 @@ func TestCrazyEights_RankedMidGameLeaveFinalizes(t *testing.T) {
 	leaver := players[1]
 	require.False(t, l.Snapshot().IsLeader(leaver))
 	manager.LeaveLobby(leaver)
-	assert.False(t, l.HasPlayer(leaver))
+	assert.False(t, seatedAt(l, leaver))
 	assertCrazyEightsDeck(t, engine)
 	require.False(t, engine.IsFinished(), "the remaining seats still have a hand")
 
@@ -205,13 +205,13 @@ func TestCrazyEights_DisconnectAndLeaveConservesDeck(t *testing.T) {
 		p := players[idx]
 		if point%2 == 0 {
 			manager.DisconnectPlayer(t.Context(), p)
-			require.Truef(t, l.HasPlayer(p), "point %d: a dropped session keeps the seat", point)
+			require.Truef(t, seatedAt(l, p), "point %d: a dropped session keeps the seat", point)
 			assertCrazyEightsDeck(t, engine)
 			clockSteps(t, engine, 1)
-			require.True(t, l.HasPlayer(p), "grace has not given the seat up")
+			require.True(t, seatedAt(l, p), "grace has not given the seat up")
 		}
 		manager.LeaveLobby(p)
-		require.Falsef(t, l.HasPlayer(p), "point %d: leaving drops the seat", point)
+		require.Falsef(t, seatedAt(l, p), "point %d: leaving drops the seat", point)
 		assertCrazyEightsDeck(t, engine)
 		require.False(t, engine.IsFinished())
 		gone[p.ID] = true

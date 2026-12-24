@@ -32,7 +32,7 @@ func TestView_HandOverShowsScores(t *testing.T) {
 			{ID: "1", Name: "alice"}, {ID: "2", Name: "bob"},
 			{ID: "3", Name: "carol"}, {ID: "4", Name: "dave"},
 		}},
-		phase:            logic.PhaseHandOver,
+		handPhase:        logic.PhaseHandOver,
 		handNumber:       2,
 		chargedPoints:    map[string]int{"1": 5, "2": 8, "3": 3, "4": 10},
 		cumulativeScores: map[string]int{"1": 25, "2": 8, "3": 18, "4": 17},
@@ -48,16 +48,16 @@ func TestView_HandOverShowsScores(t *testing.T) {
 func TestView_NextHandHintOnlyWhenOnTurn(t *testing.T) {
 	t.Parallel()
 	m := &model{
-		Global: router.GlobalContext{Theme: styles.NewTheme(true), Width: 80, Height: 24},
-		Base:   gameview.BaseState{Phase: game.Playing, Seats: []game.PlayerSnapshot{{ID: "1", Name: "alice"}}},
-		phase:  logic.PhaseHandOver,
+		Global:    router.GlobalContext{Theme: styles.NewTheme(true), Width: 80, Height: 24},
+		Base:      gameview.BaseState{Phase: game.Playing, Seats: []game.PlayerSnapshot{{ID: "1", Name: "alice"}}, CurrentPlayerName: "bob"},
+		handPhase: logic.PhaseHandOver, handNumber: 1,
 	}
 
-	assert.NotContains(t, tuitest.StripANSI(m.View().Content), "enter next hand")
-	assert.Contains(t, tuitest.StripANSI(m.View().Content), "waiting for the next hand")
+	assert.NotContains(t, tuitest.StripANSI(m.View().Content), "enter deal hand 2")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "waiting for bob to deal hand 2")
 
 	m.Base.MyTurn = true
-	assert.Contains(t, tuitest.StripANSI(m.View().Content), "enter next hand")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "enter deal hand 2")
 }
 
 func TestView_HeartsBrokenIndicator(t *testing.T) {
@@ -192,7 +192,7 @@ func fourHanded(width, height int) *model {
 			CurrentPlayerID:   "1",
 			TurnRemaining:     11 * time.Second,
 		},
-		phase:            logic.PhaseTrickPlay,
+		handPhase:        logic.PhaseTrickPlay,
 		trickCards:       map[string]deck.Card{"2": {Rank: deck.Queen, Suit: deck.Spades}},
 		chargedPoints:    map[string]int{"1": 0, "2": 13, "3": 0, "4": 0},
 		cumulativeScores: map[string]int{"1": 12, "2": 40, "3": 7, "4": 0},
@@ -208,17 +208,17 @@ func TestView_EveryScreenFitsTheTerminal(t *testing.T) {
 	screens := map[string]func(*model){
 		"trick play": func(*model) {},
 		"the pass phase": func(m *model) {
-			m.phase = logic.PhasePassing
+			m.handPhase = logic.PhasePassing
 			m.passSelected = map[deck.Card]struct{}{m.Base.Hand[0]: {}, m.Base.Hand[3]: {}}
 		},
-		"the hand summary": func(m *model) { m.phase = logic.PhaseHandOver },
+		"the hand summary": func(m *model) { m.handPhase = logic.PhaseHandOver },
 		"the match over": func(m *model) {
 			m.matchComplete = true
 			m.Base.Phase = game.Finished
 			m.Base.WinnerName = "carol"
 		},
 		"a moon shot with the last trick": func(m *model) {
-			m.phase = logic.PhaseHandOver
+			m.handPhase = logic.PhaseHandOver
 			m.Base.Seats[1].Name = "b_sixteen_letter"
 			m.moonShooter, m.trickTaker = "2", "2"
 			m.trickCards = map[string]deck.Card{
@@ -254,7 +254,7 @@ func TestKeyHints_FollowTheStage(t *testing.T) {
 	m := fourHanded(100, 40)
 	assert.Equal(t, keyHintsPlay, m.keyHints())
 
-	m.phase = logic.PhasePassing
+	m.handPhase = logic.PhasePassing
 	assert.Equal(t, keyHintsPass, m.keyHints())
 }
 
@@ -263,13 +263,13 @@ func TestView_OffTurnHintsOfferNoPlayKeys(t *testing.T) {
 
 	for _, phase := range []logic.Phase{logic.PhasePassing, logic.PhaseTrickPlay} {
 		m := fourHanded(80, 40)
-		m.phase = phase
+		m.handPhase = phase
 		m.Base.MyTurn = false
 
 		out := tuitest.StripANSI(m.View().Content)
-		assert.NotContains(t, out, "space choose", "phase %v", phase)
+		assert.NotContains(t, out, "space pick", "phase %v", phase)
 		assert.NotContains(t, out, "enter ", "phase %v", phase)
-		assert.Contains(t, out, "←/→ pick", "phase %v: the cursor still moves", phase)
+		assert.Contains(t, out, "←/→ select", "phase %v: the cursor still moves", phase)
 	}
 }
 
@@ -279,7 +279,7 @@ func TestRenderPassDirection_ShowsOnlyDuringThePass(t *testing.T) {
 	m := fourHanded(100, 40)
 	assert.Empty(t, m.renderPassDirection(), "trick play has no pass direction")
 
-	m.phase = logic.PhasePassing
+	m.handPhase = logic.PhasePassing
 	assert.Contains(t, m.renderPassDirection(), "Pass: ")
 }
 
@@ -301,7 +301,7 @@ func TestScoreboard_ShowsEverySeatsHandAndTotal(t *testing.T) {
 	t.Parallel()
 
 	m := fourHanded(120, 50)
-	m.phase = logic.PhaseHandOver
+	m.handPhase = logic.PhaseHandOver
 
 	out := m.View().Content
 	for _, name := range []string{"alice", "bob", "carol", "dave"} {
@@ -363,18 +363,18 @@ func TestView_ThePassHintFollowsTheSelection(t *testing.T) {
 
 	for _, size := range tuitest.FitSizes {
 		m := fourHanded(size.Width, size.Height)
-		m.phase = logic.PhasePassing
+		m.handPhase = logic.PhasePassing
 		at := fmt.Sprintf("%dx%d", size.Width, size.Height)
 
 		m.Update(tuitest.Key("enter"))
 		require.ErrorIs(t, m.ActionErr, errNeedThreeCards, at)
 
-		for i, want := range []string{"1/3 chosen", "2/3 chosen", "enter pass 3"} {
+		for i, want := range []string{"1/3 picked", "2/3 picked", "enter pass 3"} {
 			m.Selected = i
 			m.Update(tuitest.Key("space"))
 			out := tuitest.StripANSI(m.View().Content)
 			assert.Contains(t, out, want, "%s after %d cards", at, i+1)
-			assert.NotContains(t, out, "select exactly", "%s: the refusal outlived the selection it was about", at)
+			assert.NotContains(t, out, "pick exactly", "%s: the refusal outlived the selection it was about", at)
 			assert.LessOrEqual(t, lg.Height(out), size.Height, at)
 		}
 	}
@@ -385,7 +385,7 @@ func TestView_ACompactHandShowsTheCursorOnAStagedCard(t *testing.T) {
 
 	for _, size := range []tuitest.Size{{Width: 64, Height: 20}, {Width: 80, Height: 24}} {
 		m := fourHanded(size.Width, size.Height)
-		m.phase = logic.PhasePassing
+		m.handPhase = logic.PhasePassing
 		m.passSelected = map[deck.Card]struct{}{m.Base.Hand[2]: {}, m.Base.Hand[3]: {}}
 		m.Selected = 2
 
@@ -398,7 +398,7 @@ func TestView_ACompactHandShowsTheCursorOnAStagedCard(t *testing.T) {
 func TestView_ChoosingThePassNeverPushesTheHandOffTheEdge(t *testing.T) {
 	t.Parallel()
 	_, m := tableOnTurn(t)
-	require.Equal(t, logic.PhasePassing, m.phase)
+	require.Equal(t, logic.PhasePassing, m.handPhase)
 	m.Global.Height = 40
 	for _, c := range m.Base.Hand[:logic.CardsToPass] {
 		m.passSelected[c] = struct{}{}

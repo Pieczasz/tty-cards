@@ -237,7 +237,7 @@ func TestShedTable_OffTurnHintsOfferNoPlayKeys(t *testing.T) {
 
 	tbl.Base.MyTurn = false
 	out := tuitest.StripANSI(tbl.RenderTable("").Content)
-	assert.Contains(t, out, "←/→ pick · 0-9 jump · esc leave")
+	assert.Contains(t, out, "←/→ select · 0-9 jump · esc leave")
 	assert.NotContains(t, out, "d draw")
 	assert.NotContains(t, out, "enter ")
 }
@@ -250,7 +250,7 @@ func TestShedTable_OpenPickerHintsOfferOnlyThePickersKeys(t *testing.T) {
 
 		out := tuitest.StripANSI(tbl.RenderTable("").Content)
 		assert.NotContains(t, out, "d draw", "%dx%d", size[0], size[1])
-		assert.Contains(t, out, "←/→/↑/↓ choose · enter pick · esc back", "%dx%d", size[0], size[1])
+		assert.Contains(t, out, "←/→/↑/↓ select · enter pick · esc back", "%dx%d", size[0], size[1])
 	}
 }
 

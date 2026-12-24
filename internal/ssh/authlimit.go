@@ -42,7 +42,7 @@ func rateLimitAuth(perNetwork, wide, warned *ratelimit.SlidingWindow, next ssh.P
 }
 
 func refuseUnkeyableAuth(ctx ssh.Context) {
-	if !firstAuthRefusal(ctx) {
+	if first := markAuthRefused(ctx); !first {
 		return
 	}
 	observability.SSHAuthReject(ctx, "unkeyable")
@@ -52,7 +52,7 @@ func refuseUnkeyableAuth(ctx ssh.Context) {
 
 func refuseRateLimitedAuth(ctx ssh.Context, warned *ratelimit.SlidingWindow, host string) {
 	observability.RateLimitReject(ctx, "ssh")
-	if firstAuthRefusal(ctx) {
+	if first := markAuthRefused(ctx); first {
 		observability.SSHAuthReject(ctx, "ratelimit")
 	}
 	slog.Log(ctx, refusalLogLevel(warned, host), "rate limited ssh connection",
@@ -89,7 +89,7 @@ func refundAll(spends []budgetSpend) {
 	}
 }
 
-func firstAuthRefusal(ctx ssh.Context) bool {
+func markAuthRefused(ctx ssh.Context) (first bool) {
 	if ctx.Value(ctxKeyAuthRefused) != nil {
 		return false
 	}

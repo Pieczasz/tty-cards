@@ -84,16 +84,22 @@ func Place(width, height int, hPos, vPos lg.Position, s string) string {
 	return padVertical(height, vPos, padHorizontal(width, hPos, s))
 }
 
+const Unlimited = 0
+
 func Clamp(width, height int, s string) string {
-	if width > 0 && Width(s) > width {
+	if width > Unlimited && Width(s) > width {
 		s = lg.NewStyle().MaxWidth(width).Render(s)
 	}
-	if height <= 0 {
-		return s
+	if height > Unlimited {
+		s = bottomRows(height, s)
 	}
+	return s
+}
+
+func bottomRows(n int, s string) string {
 	lines := strings.Split(s, "\n")
-	if len(lines) <= height {
+	if len(lines) <= n {
 		return s
 	}
-	return strings.Join(lines[len(lines)-height:], "\n")
+	return strings.Join(lines[len(lines)-n:], "\n")
 }

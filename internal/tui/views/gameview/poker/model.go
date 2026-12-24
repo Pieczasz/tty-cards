@@ -19,7 +19,7 @@ import (
 
 type seat = logic.SeatView
 
-type table struct {
+type tableState struct {
 	seats         []seat
 	board         []deck.Card
 	pot           uint
@@ -45,7 +45,7 @@ type table struct {
 
 type model struct {
 	gameview.Session
-	table
+	tableState
 
 	raising      bool
 	raiseAmount  uint
@@ -80,11 +80,14 @@ func (m *model) chipCounts() map[string]int {
 func (m *model) syncState() {
 	heroID := m.HeroID()
 
-	var t table
+	var t tableState
 	m.Sync(func(state *game.State) { t = readTable(state, heroID) })
 	sameDecision := m.Base.MyTurn && t.handNumber == m.handNumber && t.street == m.street && t.handComplete == m.handComplete
-	m.table = t
+	m.tableState = t
 	m.PlayedOut = m.heroPlayedOut()
+	if m.handComplete {
+		m.NoteResult(m.handNumber)
+	}
 
 	if !sameDecision {
 		m.raising = false
@@ -95,13 +98,13 @@ func (m *model) syncState() {
 	}
 }
 
-func readTable(state *game.State, heroID string) table {
+func readTable(state *game.State, heroID string) tableState {
 	finished := state.Phase == game.Finished
 	e, isPoker := state.Extra.(*logic.State)
 	if !isPoker {
-		return table{matchComplete: finished, handComplete: finished}
+		return tableState{matchComplete: finished, handComplete: finished}
 	}
-	t := table{
+	t := tableState{
 		seats:         logic.SeatsFor(state, heroID),
 		board:         slices.Clone(e.Table),
 		pot:           e.Pool,

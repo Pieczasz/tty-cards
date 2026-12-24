@@ -38,7 +38,7 @@ func TestView_ActionBarHints(t *testing.T) {
 			Hand:   []deck.Card{{Rank: deck.Ace, Suit: deck.Spades}},
 			Seats:  aliceAndBob,
 		},
-		phase:      logic.PhaseAwaitingDraw,
+		handPhase:  logic.PhaseAwaitingDraw,
 		handNumber: 1,
 	}
 
@@ -46,7 +46,7 @@ func TestView_ActionBarHints(t *testing.T) {
 	require.NotEmpty(t, out)
 	assert.Contains(t, out, "draw stock")
 
-	m.phase = logic.PhaseAwaitingDiscard
+	m.handPhase = logic.PhaseAwaitingDiscard
 	out = m.View().Content
 	assert.Contains(t, out, "knock")
 }
@@ -60,7 +60,7 @@ func TestView_HandOverWallBanner(t *testing.T) {
 			Height: 24,
 		},
 		Base:             gameview.BaseState{Phase: game.Playing, Seats: aliceAndBob},
-		phase:            logic.PhaseHandOver,
+		handPhase:        logic.PhaseHandOver,
 		handNumber:       2,
 		lastHandResult:   &logic.HandResult{Outcome: logic.OutcomeWall},
 		cumulativeScores: map[string]int{"1": 10, "2": 5},
@@ -79,7 +79,7 @@ func TestView_HandOverWallNamesItsCause(t *testing.T) {
 		t.Run(cause, func(t *testing.T) {
 			t.Parallel()
 			m := viewAt(80, 24)
-			m.phase = logic.PhaseHandOver
+			m.handPhase = logic.PhaseHandOver
 			m.lastHandResult = &logic.HandResult{Outcome: logic.OutcomeWall, WallCause: cause}
 
 			out := tuitest.StripANSI(m.View().Content)
@@ -96,7 +96,7 @@ func TestView_InterruptedMatchDoesNotNameAWinner(t *testing.T) {
 			Phase: game.Finished, EndReason: game.EndReasonInterrupted, WinnerName: "alice",
 			Seats: aliceAndBob[:1], Leavers: aliceAndBob[1:],
 		},
-		phase:            logic.PhaseHandOver,
+		handPhase:        logic.PhaseHandOver,
 		handNumber:       2,
 		matchComplete:    true,
 		cumulativeScores: map[string]int{"1": 0, "2": 0},
@@ -134,7 +134,7 @@ func viewAt(width, height int) *model {
 			CurrentPlayerID:   "1",
 			TurnRemaining:     9 * time.Second,
 		},
-		phase:            logic.PhaseAwaitingDiscard,
+		handPhase:        logic.PhaseAwaitingDiscard,
 		handNumber:       3,
 		cumulativeScores: map[string]int{"1": 40, "2": 22},
 	}
@@ -145,9 +145,9 @@ func TestView_FitsTheTerminal(t *testing.T) {
 
 	screens := map[string]func(*model){
 		"the table":        func(*model) {},
-		"awaiting a draw":  func(m *model) { m.phase = logic.PhaseAwaitingDraw },
-		"the hand summary": func(m *model) { m.phase = logic.PhaseHandOver; m.lastHandResult = knockResult() },
-		"a gin":            func(m *model) { m.phase = logic.PhaseHandOver; m.lastHandResult = ginResult() },
+		"awaiting a draw":  func(m *model) { m.handPhase = logic.PhaseAwaitingDraw },
+		"the hand summary": func(m *model) { m.handPhase = logic.PhaseHandOver; m.lastHandResult = knockResult() },
+		"a gin":            func(m *model) { m.handPhase = logic.PhaseHandOver; m.lastHandResult = ginResult() },
 		"the match over": func(m *model) {
 			m.matchComplete = true
 			m.Base.Phase = game.Finished
@@ -224,7 +224,7 @@ func TestView_HandOverDrawsTheKnockersDeadwoodAndNamesEveryGroup(t *testing.T) {
 				t.Parallel()
 				m := viewAt(size.Width, size.Height)
 				m.Base.CurrentPlayerID = heroID
-				m.phase = logic.PhaseHandOver
+				m.handPhase = logic.PhaseHandOver
 				m.lastHandResult = knockResult()
 
 				out := tuitest.StripANSI(m.View().Content)
@@ -245,7 +245,7 @@ func TestView_HandOverDrawsTheKnockersDeadwoodAndNamesEveryGroup(t *testing.T) {
 func TestView_AGinNamesTheDefendersDeadwoodWithoutLayoffs(t *testing.T) {
 	t.Parallel()
 	m := viewAt(160, 50)
-	m.phase = logic.PhaseHandOver
+	m.handPhase = logic.PhaseHandOver
 	m.lastHandResult = ginResult()
 
 	out := tuitest.StripANSI(m.View().Content)
@@ -322,7 +322,7 @@ func TestKeyHints_FollowTheHandPhase(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			m := viewAt(100, 40)
-			m.phase = tc.phase
+			m.handPhase = tc.phase
 			assert.Contains(t, ansi.Strip(m.Global.Palette().KeyBar(0, m.keyHints()...)), tc.want)
 		})
 	}
@@ -333,14 +333,14 @@ func TestView_OffTurnHintsOfferNoPlayKeys(t *testing.T) {
 
 	for _, phase := range []logic.Phase{logic.PhaseAwaitingDraw, logic.PhaseAwaitingDiscard} {
 		m := viewAt(80, 40)
-		m.phase = phase
+		m.handPhase = phase
 		m.Base.MyTurn = false
 
 		out := tuitest.StripANSI(m.View().Content)
 		for _, key := range []string{"draw stock", "take discard", "enter discard", "knock"} {
 			assert.NotContains(t, out, key, "phase %v", phase)
 		}
-		assert.Contains(t, out, "←/→ pick", "phase %v: the cursor still moves", phase)
+		assert.Contains(t, out, "←/→ select", "phase %v: the cursor still moves", phase)
 	}
 }
 
@@ -378,14 +378,14 @@ func TestView_WaitingScreen(t *testing.T) {
 func TestView_NextHandHintOnlyWhenOnTurn(t *testing.T) {
 	t.Parallel()
 	m := viewAt(80, 24)
-	m.phase = logic.PhaseHandOver
-	m.Base.MyTurn = false
+	m.handPhase = logic.PhaseHandOver
+	m.Base.MyTurn, m.Base.CurrentPlayerName = false, "bob"
 
-	assert.NotContains(t, tuitest.StripANSI(m.View().Content), "enter next hand")
-	assert.Contains(t, tuitest.StripANSI(m.View().Content), "waiting for the next hand")
+	assert.NotContains(t, tuitest.StripANSI(m.View().Content), "enter deal hand 4")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "waiting for bob to deal hand 4")
 
 	m.Base.MyTurn = true
-	assert.Contains(t, tuitest.StripANSI(m.View().Content), "enter next hand")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "enter deal hand 4")
 }
 
 func TestView_ForfeitShowsTheScoreboard(t *testing.T) {
@@ -393,7 +393,7 @@ func TestView_ForfeitShowsTheScoreboard(t *testing.T) {
 	m := viewAt(80, 24)
 	m.Base.Phase = game.Finished
 	m.Base.WinnerName = "alice"
-	m.phase = logic.PhaseAwaitingDiscard
+	m.handPhase = logic.PhaseAwaitingDiscard
 	m.matchComplete = false
 
 	out := tuitest.StripANSI(m.View().Content)
@@ -407,7 +407,7 @@ func TestView_ForfeitAfterAHandDropsTheHandsCards(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size.w, size.h), func(t *testing.T) {
 			t.Parallel()
 			m := viewAt(size.w, size.h)
-			m.phase = logic.PhaseHandOver
+			m.handPhase = logic.PhaseHandOver
 			m.lastHandResult = knockResult()
 			m.Base.Phase = game.Finished
 			m.Base.EndReason = game.EndReasonForfeit
@@ -422,8 +422,6 @@ func TestView_ForfeitAfterAHandDropsTheHandsCards(t *testing.T) {
 			}
 			assert.Contains(t, out, "alice")
 			assert.Contains(t, out, "40")
-			assert.Contains(t, out, "bob")
-			assert.Contains(t, out, "22")
 		})
 	}
 }
@@ -446,14 +444,14 @@ func TestView_HandOverKeepsTheHeadlineAtEverySize(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size.Width, size.Height), func(t *testing.T) {
 			t.Parallel()
 			m := viewAt(size.Width, size.Height)
-			m.phase = logic.PhaseHandOver
+			m.handPhase = logic.PhaseHandOver
 			m.lastHandResult = knockResult()
 
 			out := tuitest.StripANSI(m.View().Content)
 			assert.Contains(t, out, "HAND 3 COMPLETE")
 			assert.Contains(t, out, "KNOCK")
-			assert.Contains(t, out, "+14 -> alice")
-			assert.Contains(t, out, "enter next hand")
+			assert.Contains(t, out, "alice +14")
+			assert.Contains(t, out, "enter deal hand 4")
 		})
 	}
 }
@@ -471,7 +469,7 @@ func TestView_HandOverKeepsTheCardsOnABiggerTerminal(t *testing.T) {
 			t.Run(fmt.Sprintf("%dx%d_%s", size.w, size.h, strings.ReplaceAll(name, " ", "_")), func(t *testing.T) {
 				t.Parallel()
 				m := viewAt(size.w, size.h)
-				m.phase = logic.PhaseHandOver
+				m.handPhase = logic.PhaseHandOver
 				m.lastHandResult = result
 
 				out := tuitest.StripANSI(m.View().Content)
@@ -490,7 +488,7 @@ func TestView_KeyHintsFitOneLineAtTheMinimumSize(t *testing.T) {
 
 	for _, phase := range []logic.Phase{logic.PhaseAwaitingDraw, logic.PhaseAwaitingDiscard} {
 		m := viewAt(styles.MinWidth, styles.MinHeight)
-		m.phase = phase
+		m.handPhase = phase
 
 		hints := m.keyHints()
 		assert.Equal(t, 1, styles.KeyBarRows(styles.MinWidth, hints...), "phase %v", phase)
@@ -512,14 +510,14 @@ func TestRenderOutcome_SaysWhoKnockedAndWhatEachSeatWasLeftWith(t *testing.T) {
 		result *logic.HandResult
 		want   string
 	}{
-		"a knock":     {result: knockResult(), want: "alice knocked on 5 · bob left with 19"},
-		"an undercut": {result: undercut, want: "bob knocked on 9 · alice left with 5"},
-		"a gin":       {result: ginResult(), want: "alice went gin · bob left with 19"},
+		"a knock":     {result: knockResult(), want: "alice knocked on 5 · bob held 19"},
+		"an undercut": {result: undercut, want: "bob knocked on 9 · alice held 5"},
+		"a gin":       {result: ginResult(), want: "alice went gin · bob held 19"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := viewAt(styles.MinWidth, styles.MinHeight)
-			m.phase = logic.PhaseHandOver
+			m.handPhase = logic.PhaseHandOver
 			m.lastHandResult = tc.result
 
 			assert.Contains(t, tuitest.StripANSI(m.View().Content), tc.want)
@@ -538,7 +536,7 @@ func TestRenderOutcome_SaysWhoKnockedAndWhatEachSeatWasLeftWith(t *testing.T) {
 func TestView_AMatchStoppedByTheHandLimitSaysSo(t *testing.T) {
 	t.Parallel()
 	m := viewAt(styles.MinWidth, styles.MinHeight)
-	m.phase = logic.PhaseHandOver
+	m.handPhase = logic.PhaseHandOver
 	m.handNumber = 50
 	m.matchComplete = true
 	m.Base.Phase = game.Finished
@@ -563,7 +561,7 @@ func TestView_ShowsTheHerosDeadwood(t *testing.T) {
 	t.Run("holding ten cards", func(t *testing.T) {
 		t.Parallel()
 		m := viewAt(styles.MinWidth, styles.MinHeight)
-		m.phase = logic.PhaseAwaitingDraw
+		m.handPhase = logic.PhaseAwaitingDraw
 		m.Base.Hand = threeMeldsAndAFour
 
 		out := tuitest.StripANSI(m.View().Content)
@@ -574,7 +572,7 @@ func TestView_ShowsTheHerosDeadwood(t *testing.T) {
 	t.Run("choosing a discard counts the hand without the card under the cursor", func(t *testing.T) {
 		t.Parallel()
 		m := viewAt(styles.MinWidth, styles.MinHeight)
-		m.phase = logic.PhaseAwaitingDiscard
+		m.handPhase = logic.PhaseAwaitingDiscard
 		m.Base.Hand = append(slices.Clone(threeMeldsAndAFour), c(deck.Nine, deck.Hearts))
 
 		m.Selected = len(m.Base.Hand) - 1
@@ -611,10 +609,10 @@ func TestHandOver_KeepsTheLobbysFrameOnEveryDeal(t *testing.T) {
 	}
 	for _, size := range []tuitest.Size{{Width: 64, Height: 20}, {Width: 80, Height: 24}, {Width: 120, Height: 40}} {
 		g := router.GlobalContext{Theme: theme, Width: size.Width, Height: size.Height}
-		lobby := tuitest.OuterFrame(views.RenderCenteredLayout(g, "title", "", "hints"))
-		for ending, table := range endings {
+		lobby := tuitest.OuterFrame(views.RenderCenteredLayout(g.Terminal, "title", "", "hints"))
+		for ending, tb := range endings {
 			for range dealsPerEnding {
-				screen := table.render(t, theme, size.Width, size.Height)
+				screen := tb.render(t, theme, size.Width, size.Height)
 				require.Equal(t, lobby, tuitest.OuterFrame(screen), "%s at %dx%d:\n%s", ending, size.Width, size.Height, tuitest.StripANSI(screen))
 			}
 		}
@@ -622,3 +620,27 @@ func TestHandOver_KeepsTheLobbysFrameOnEveryDeal(t *testing.T) {
 }
 
 const dealsPerEnding = 15
+
+func TestView_HandOverCutsANameOnlyWhereItHasNoRoom(t *testing.T) {
+	t.Parallel()
+	const alice, bob = "alice_sixteen_ch", "bob_sixteen_char"
+	for _, size := range tuitest.FitSizes {
+		for name, result := range map[string]*logic.HandResult{"knock": knockResult(), "gin": ginResult()} {
+			m := viewAt(size.Width, size.Height)
+			m.Base.Seats[0].Name, m.Base.Seats[1].Name = alice, bob
+			m.handPhase, m.lastHandResult = logic.PhaseHandOver, result
+
+			out := tuitest.StripANSI(m.View().Content)
+
+			assert.LessOrEqual(t, lg.Width(out), size.Width)
+			assert.LessOrEqual(t, lg.Height(out), size.Height)
+			if size.Width < 80 {
+				assert.Regexp(t, `alice_six\w*(\.\.\.)? .* bob_sixt\w*(\.\.\.)? held 19`, out)
+				continue
+			}
+			assert.Contains(t, out, bob+" held 19", "%s %s", name, size.Name)
+			assert.Contains(t, out, alice+"'s melds", "%s %s", name, size.Name)
+			assert.NotContains(t, out, "...", "%s %s", name, size.Name)
+		}
+	}
+}

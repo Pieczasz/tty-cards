@@ -105,7 +105,7 @@ func TestHandleCommonMsg(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{Width: 10, Height: 5}
 
-		handled, cmd := views.HandleCommonMsg(tea.WindowSizeMsg{Width: 120, Height: 50}, &g)
+		cmd, handled := views.HandleCommonMsg(tea.WindowSizeMsg{Width: 120, Height: 50}, &g)
 
 		assert.True(t, handled)
 		assert.Nil(t, cmd)
@@ -118,13 +118,13 @@ func TestHandleCommonMsg(t *testing.T) {
 		g := router.GlobalContext{Theme: styles.NewTheme(true)}
 		require.True(t, g.Palette().Dark)
 
-		handled, cmd := views.HandleCommonMsg(tea.BackgroundColorMsg{Color: color.White}, &g)
+		cmd, handled := views.HandleCommonMsg(tea.BackgroundColorMsg{Color: color.White}, &g)
 
 		assert.True(t, handled)
 		assert.Nil(t, cmd)
 		assert.False(t, g.Palette().Dark, "a light terminal must not keep the dark palette")
 
-		handled, _ = views.HandleCommonMsg(tea.BackgroundColorMsg{Color: color.Black}, &g)
+		_, handled = views.HandleCommonMsg(tea.BackgroundColorMsg{Color: color.Black}, &g)
 		assert.True(t, handled)
 		assert.True(t, g.Palette().Dark)
 	})
@@ -134,7 +134,7 @@ func TestHandleCommonMsg(t *testing.T) {
 		g := router.GlobalContext{Player: lobby.NewPlayer(&db.User{ID: testutil.UID(1), Username: "alice"})}
 		p := &game.Player{ID: testutil.UID(1).String(), UserID: testutil.UID(1), Name: "alice"}
 
-		handled, cmd := views.HandleCommonMsg(router.UpdatePlayer(p)(), &g)
+		cmd, handled := views.HandleCommonMsg(router.UpdatePlayer(p)(), &g)
 
 		assert.True(t, handled)
 		assert.Nil(t, cmd)
@@ -145,7 +145,7 @@ func TestHandleCommonMsg(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{}
 
-		handled, cmd := views.HandleCommonMsg(tuitest.Key("ctrl+c"), &g)
+		cmd, handled := views.HandleCommonMsg(tuitest.Key("ctrl+c"), &g)
 
 		assert.True(t, handled)
 		require.NotNil(t, cmd)
@@ -161,7 +161,7 @@ func TestHandleCommonMsg(t *testing.T) {
 			tuitest.Key("enter"),
 			{Code: 'c'},
 		} {
-			handled, cmd := views.HandleCommonMsg(key, &g)
+			cmd, handled := views.HandleCommonMsg(key, &g)
 			assert.False(t, handled, "%s must reach the view", key.String())
 			assert.Nil(t, cmd)
 		}
@@ -171,7 +171,7 @@ func TestHandleCommonMsg(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{}
 
-		handled, cmd := views.HandleCommonMsg("something else", &g)
+		cmd, handled := views.HandleCommonMsg("something else", &g)
 
 		assert.False(t, handled)
 		assert.Nil(t, cmd)
@@ -195,11 +195,11 @@ func TestRenderScreen_AgreesWithScreenContentHeight(t *testing.T) {
 			g := router.GlobalContext{Theme: styles.NewTheme(true), Width: size.w, Height: size.h}
 			actions := []styles.Hint{{Key: "g", Label: "filter"}, {Key: "↑/↓", Label: "page"}}
 
-			budget := views.ScreenContentHeight(g, "Leaderboard", actions)
+			budget := views.ScreenContentHeight(g.Terminal, "Leaderboard", actions)
 			require.Positive(t, budget, "a supported size must leave room for content")
 
 			var handed int
-			out := views.RenderScreen(g, "Leaderboard", actions, func(height int) string {
+			out := views.RenderScreen(g.Terminal, "Leaderboard", actions, func(height int) string {
 				handed = height
 				return strings.TrimRight(strings.Repeat("x\n", budget), "\n")
 			})
@@ -220,8 +220,8 @@ func TestRenderScreen_LeavesTheCallersHintsAlone(t *testing.T) {
 	local := backing[:2:3]
 	local[0], local[1] = styles.Hint{Key: "g", Label: "game"}, styles.Hint{Key: "r", Label: "result"}
 
-	views.RenderScreen(g, "Profile", local, func(int) string { return "" })
-	views.ScreenContentHeight(g, "Profile", local)
+	views.RenderScreen(g.Terminal, "Profile", local, func(int) string { return "" })
+	views.ScreenContentHeight(g.Terminal, "Profile", local)
 
 	assert.Equal(t, styles.Hint{}, backing[2], "the back hint must not be written into the caller's array")
 }
@@ -230,7 +230,7 @@ func TestRenderScreen_ShowsLocalActionsAndTheWayBack(t *testing.T) {
 	t.Parallel()
 
 	g := router.GlobalContext{Theme: styles.NewTheme(true), Width: 120, Height: 50}
-	out := tuitest.StripANSI(views.RenderScreen(g, "Profile", []styles.Hint{{Key: "g", Label: "game"}},
+	out := tuitest.StripANSI(views.RenderScreen(g.Terminal, "Profile", []styles.Hint{{Key: "g", Label: "game"}},
 		func(int) string { return "body" }))
 
 	assert.Contains(t, out, "g game · esc back")
@@ -242,7 +242,7 @@ func TestRenderSeatedScreen_OffersOnlyItsOwnHints(t *testing.T) {
 	t.Parallel()
 
 	g := router.GlobalContext{Theme: styles.NewTheme(true), Width: 120, Height: 50}
-	out := tuitest.StripANSI(views.RenderSeatedScreen(g, "Lobby", []styles.Hint{{Key: "r", Label: "ready"}},
+	out := tuitest.StripANSI(views.RenderSeatedScreen(g.Terminal, "Lobby", []styles.Hint{{Key: "r", Label: "ready"}},
 		func(int) string { return "body" }))
 
 	assert.Contains(t, out, "r ready")
@@ -257,7 +257,7 @@ func TestRenderCenteredLayout(t *testing.T) {
 		t.Parallel()
 		g := router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 30}
 
-		out := views.RenderCenteredLayout(g, "header", "content", "footer")
+		out := views.RenderCenteredLayout(g.Terminal, "header", "content", "footer")
 
 		assert.Contains(t, out, "content")
 		assert.LessOrEqual(t, lg.Height(out), 30)
@@ -269,7 +269,16 @@ func TestRenderCenteredLayout(t *testing.T) {
 		g := router.GlobalContext{Theme: styles.NewTheme(true)}
 
 		assert.NotPanics(t, func() {
-			views.RenderCenteredLayout(g, "header", "content", "footer")
+			views.RenderCenteredLayout(g.Terminal, "header", "content", "footer")
 		})
 	})
+}
+
+func TestWordList(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, views.WordList(nil, "or"))
+	assert.Equal(t, "o", views.WordList([]string{"o"}, "or"))
+	assert.Equal(t, "g or o", views.WordList([]string{"g", "o"}, "or"))
+	assert.Equal(t, "ann, bob and eve", views.WordList([]string{"ann", "bob", "eve"}, "and"))
 }

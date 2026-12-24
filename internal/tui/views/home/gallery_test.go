@@ -26,6 +26,6 @@ func TestGallery(t *testing.T) {
 	}
 	shoot("plain", "alice", "")
 	shoot("longest-name", "WWWWWWWWWWWWWWWW", "")
-	shoot("removed-notice", "abcdefghijklmnop", "You were removed from the table by WWWWWWWWWWWWWWWW.")
+	shoot("removed-notice", "abcdefghijklmnop", "You were removed from the lobby by WWWWWWWWWWWWWWWW.")
 	shoot("idle-seat-notice", "alice", "You missed three turns in a row and lost your seat.")
 }

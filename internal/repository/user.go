@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,8 +27,6 @@ const (
 	bestPlayersQueryTimeout = 5 * time.Second
 	firstKeyName            = "auto-generated key"
 
-	joinLiveUsers   = "JOIN users ON users.id = rankings.user_id AND users.deleted_at IS NULL"
-	joinLiveGames   = "JOIN games ON games.id = rankings.game_id AND games.deleted_at IS NULL"
 	byEloThenUserID = "rankings.elo desc, rankings.user_id"
 	// Through the join alone Postgres walks every game's ratings in Elo order until the page fills.
 	ofGameSlug = "rankings.game_id = (SELECT id FROM games WHERE slug = ? AND deleted_at IS NULL)"
@@ -216,7 +215,7 @@ func (q *UserRepository) fetchBestPlayers(ctx context.Context, gameSlug string, 
 
 	var rankings []db.Ranking
 	query := topRankings(q.db.WithContext(ctx), gameSlug, fetch)
-	if err := query.Preload("User").Preload("Game").Find(&rankings).Error; err != nil {
+	if err := query.Find(&rankings).Error; err != nil {
 		return nil, fmt.Errorf("query rankings: %w", err)
 	}
 	span.SetAttributes(attribute.Int("rows", len(rankings)))
@@ -224,7 +223,7 @@ func (q *UserRepository) fetchBestPlayers(ctx context.Context, gameSlug string, 
 }
 
 func topRankings(tx *gorm.DB, gameSlug string, fetch int) *gorm.DB {
-	query := tx.Joins(joinLiveUsers).Joins(joinLiveGames).Order(byEloThenUserID).Limit(fetch)
+	query := tx.InnerJoins("User").InnerJoins("Game").Order(byEloThenUserID).Limit(fetch)
 	if gameSlug != "" {
 		query = query.Where(ofGameSlug, gameSlug)
 	}
@@ -390,4 +389,8 @@ func anonymise(tx *gorm.DB, userID uuid.UUID) error {
 		return db.ErrUserNotFound
 	}
 	return nil
+}
+
+func likePrefix(prefix string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix) + "%"
 }

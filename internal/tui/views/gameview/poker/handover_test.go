@@ -133,15 +133,17 @@ func TestHandOver_ListsEverySeatInOneAlignedTable(t *testing.T) {
 
 func TestHandOver_ANameIsCutOnlyWhenTheRowHasNoRoom(t *testing.T) {
 	t.Parallel()
-	const name = "sixteen_chars_aa"
+	const hero, name = 0, "sixteen_chars_aa"
 	for _, size := range tuitest.GallerySizes {
 		for _, change := range []uint{1000, 9000} {
 			m := tableOf(size.Width, size.Height, 9)
-			m.seats[0].Name, m.seats[0].ChipsAtDeal, m.seats[0].Folded = name, change, true
+			m.seats[hero].Name, m.seats[hero].Hole = "sixteen_chars_me", nil
+			m.seats[1].Name, m.seats[1].ChipsAtDeal, m.seats[1].Folded = name, change, true
 			for i := range m.seats[1:] {
 				m.seats[i+1].Hand = "three of a kind"
 			}
 			assert.Contains(t, handOverText(m), name, "%dx%d", size.Width, size.Height)
+			assert.Contains(t, handOverText(m), "sixteen_chars_me (you)", "%dx%d", size.Width, size.Height)
 		}
 	}
 	cut, _ := resultTable{rows: []resultRow{{cells: resultCells{name, "", "", "folded -7915", "1085"}}}}.fit(30)
@@ -162,7 +164,7 @@ func TestHandOver_SitsInTheSameBoxAsTheLobby(t *testing.T) {
 	for _, size := range tuitest.GallerySizes {
 		for themeName, theme := range tuitest.GalleryThemes {
 			g := router.GlobalContext{Theme: theme, Width: size.Width, Height: size.Height}
-			lobby := tuitest.OuterFrame(views.RenderCenteredLayout(g, "title", "", "hints"))
+			lobby := tuitest.OuterFrame(views.RenderCenteredLayout(g.Terminal, "title", "", "hints"))
 			for seats := logic.MinPlayers; seats <= logic.MaxPlayers; seats++ {
 				for name, setup := range screens {
 					m := tableOf(size.Width, size.Height, seats)

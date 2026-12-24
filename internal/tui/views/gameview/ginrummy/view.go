@@ -2,7 +2,6 @@ package ginrummy
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
@@ -16,15 +15,10 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-const (
-	nameColumnWidth = 16
-	nameInTextWidth = 12
-)
-
 var (
 	keyHintsDraw    = []styles.Hint{{Key: "s", Label: "draw stock"}, {Key: "t", Label: "take discard"}, gameview.LeaveHint}
 	keyHintsDiscard = []styles.Hint{
-		gameview.PickHint, gameview.JumpHint, {Key: components.KeyEnter, Label: "discard"}, {Key: "k", Label: "knock"}, gameview.LeaveHint,
+		gameview.SelectHint, gameview.JumpHint, {Key: components.KeyEnter, Label: "discard"}, {Key: "k", Label: "knock"}, gameview.LeaveHint,
 	}
 	keyHintsLeave = []styles.Hint{gameview.LeaveHint}
 )
@@ -37,7 +31,7 @@ func (m *model) View() tea.View {
 		return tea.NewView(m.renderScoreboard())
 	}
 	if m.Base.Phase != game.Playing {
-		return tea.NewView(gameview.RenderWaitingScreen(m.Global))
+		return tea.NewView(gameview.RenderWaitingScreen(m.Global.Terminal))
 	}
 
 	minimalSeat := gameview.IsCompact(m.Global.Width, m.Global.Height)
@@ -46,18 +40,18 @@ func (m *model) View() tea.View {
 	rows, _ := m.handLayout()
 	hero := m.RenderHero(gameview.Hand{Pack: components.FrenchPack}, rows)
 
-	return tea.NewView(gameview.RenderBands(m.Global, top, hero, m.keyHints(), m.renderMiddleLayer))
+	return tea.NewView(gameview.RenderBands(m.Global.Terminal, top, hero, m.keyHints(), m.renderMiddleLayer))
 }
 
 func (m *model) showsScoreboard() bool {
-	return m.phase == logic.PhaseHandOver || m.matchComplete || m.Base.Phase == game.Finished
+	return m.handPhase == logic.PhaseHandOver || m.matchComplete || m.Base.Phase == game.Finished
 }
 
 func (m *model) keyHints() []styles.Hint {
 	if !m.Base.MyTurn {
 		return gameview.WaitingKeyHints
 	}
-	switch m.phase {
+	switch m.handPhase {
 	case logic.PhaseAwaitingDraw:
 		return keyHintsDraw
 	case logic.PhaseAwaitingDiscard:
@@ -108,29 +102,30 @@ func (m *model) renderScoreboard() string {
 	h := gameview.HandOver{
 		Title:    fmt.Sprintf("HAND %d COMPLETE", m.handNumber),
 		Subtitle: m.renderOutcome(),
-		Header:   fmt.Sprintf("%-*s  %9s", nameColumnWidth, "player", "total"),
-		Rows:     m.scoreRows(),
-		Hints:    m.NextHandHints(),
+		Hints:    m.DealHints(m.handNumber+1, gameview.LeaveHint),
 	}
-	h.ApplyMatchEnd(m.Base, m.matchComplete)
+	h.Header, h.Rows = m.scores()
+	m.ApplyMatchEnd(&h, m.matchComplete)
 	if m.Base.EndReason == game.EndReasonForfeit {
 		h.Subtitle = m.Global.Palette().WarningText.Render(m.Base.LeaverNames() + " left the table")
-		return gameview.RenderHandOver(m.Global, h)
+		return gameview.RenderHandOver(m.Global.Terminal, h)
 	}
-	return gameview.RenderHandOver(m.Global, h, m.handCardsLargestFirst()...)
+	return gameview.RenderHandOver(m.Global.Terminal, h, m.handCardsLargestFirst()...)
 }
 
-func (m *model) scoreRows() []string {
-	rows := make([]string, 0, len(m.Base.Seats)+len(m.Base.Leavers))
-	for _, seat := range slices.Concat(m.Base.Seats, m.Base.Leavers) {
-		rows = append(rows, m.scoreRow(seat))
+func (m *model) scores() (header string, rows []string) {
+	results := m.Results()
+	nameWidth := gameview.NameColumn(results)
+	for _, r := range results {
+		r.Won = r.Won || !r.Decided() && m.wonTheHand(r.ID)
+		name := styles.PadTruncate(r.Label(nameWidth), nameWidth)
+		rows = append(rows, r.Style(m.Global.Palette()).Render(fmt.Sprintf("%s  %9d", name, m.cumulativeScores[r.ID])))
 	}
-	return rows
+	return fmt.Sprintf("%-*s  %9s", nameWidth, gameview.NameHeading, "total"), rows
 }
 
-func (m *model) scoreRow(seat game.PlayerSnapshot) string {
-	return m.Global.Palette().Muted.Render(fmt.Sprintf("%s  %9d",
-		styles.PadTruncate(seat.Name, nameColumnWidth), m.cumulativeScores[seat.ID]))
+func (m *model) wonTheHand(playerID string) bool {
+	return m.lastHandResult != nil && m.lastHandResult.Winner == playerID
 }
 
 type cardArt func(cards []deck.Card, highlight bool) string
@@ -152,7 +147,7 @@ func (m *model) faceCards(cards []deck.Card, highlight bool) string {
 			picked[i] = struct{}{}
 		}
 	}
-	return components.RenderFan(m.Global.Palette(), components.FrenchPack, cards, picked, components.FanTuck(len(cards), 0, 0))
+	return components.RenderFan(m.Global.Palette(), components.FrenchPack, cards, picked, components.WidestTuck)
 }
 
 func (m *model) miniCards(cards []deck.Card, _ bool) string {
@@ -185,7 +180,7 @@ func (m *model) outcomeHeadline(result *logic.HandResult) string {
 	}
 	winner := m.Base.SeatNames()[result.Winner]
 	return m.outcomeBanner(result.Outcome) + "  " +
-		t.SuccessText.Render(fmt.Sprintf("+%d -> %s", result.ScoreDelta, winner))
+		t.SuccessText.Render(fmt.Sprintf("%s +%d", winner, result.ScoreDelta))
 }
 
 func (m *model) outcomeBanner(outcome logic.Outcome) string {
@@ -201,35 +196,44 @@ func (m *model) outcomeBanner(outcome logic.Outcome) string {
 }
 
 func (m *model) knockLine(result *logic.HandResult) string {
-	names := m.Base.SeatNames()
-	knocker, defender := shortName(names[result.Knocker]), shortName(names[result.Defender])
-	knocked := fmt.Sprintf("%s knocked on %d", knocker, result.KnockerDeadwoodPoints)
-	if result.Outcome == logic.OutcomeGin {
-		knocked = knocker + " went gin"
-	}
-	return m.Global.Palette().Dim.Render(
-		fmt.Sprintf("%s · %s left with %d", knocked, defender, result.DefenderDeadwoodPoints))
+	names := m.sidesOf(result)
+	return m.Global.Palette().Dim.Render(gameview.FirstFitting(gameview.HandOverWidth(m.Global.Terminal),
+		knockSentence(names, result), knockSentence(names.short(), result)))
 }
 
-func shortName(name string) string {
-	return strings.TrimSpace(styles.PadTruncate(name, nameInTextWidth))
+func knockSentence(names sides, result *logic.HandResult) string {
+	knocked := fmt.Sprintf("%s knocked on %d", names.knocker, result.KnockerDeadwoodPoints)
+	if result.Outcome == logic.OutcomeGin {
+		knocked = names.knocker + " went gin"
+	}
+	return fmt.Sprintf("%s · %s held %d", knocked, names.defender, result.DefenderDeadwoodPoints)
+}
+
+type sides struct{ knocker, defender string }
+
+func (m *model) sidesOf(result *logic.HandResult) sides {
+	names := m.Base.SeatNames()
+	return sides{knocker: names[result.Knocker], defender: names[result.Defender]}
+}
+
+func (s sides) short() sides {
+	names := gameview.ShortNames([]string{s.knocker, s.defender})
+	return sides{knocker: names[0], defender: names[1]}
 }
 
 type handLabels struct {
 	knockerMelds, knockerDeadwood, defenderDeadwood, laidOff string
 }
 
-func (m *model) handLabels(result *logic.HandResult) handLabels {
-	names := m.Base.SeatNames()
-	knocker, defender := shortName(names[result.Knocker]), shortName(names[result.Defender])
+func labelsFor(names sides, result *logic.HandResult) handLabels {
 	labels := handLabels{
-		knockerMelds:     knocker + "'s melds",
-		knockerDeadwood:  knocker + "'s deadwood",
-		defenderDeadwood: defender + "'s deadwood after layoffs",
-		laidOff:          "laid off by " + defender,
+		knockerMelds:     names.knocker + "'s melds",
+		knockerDeadwood:  names.knocker + "'s deadwood",
+		defenderDeadwood: names.defender + "'s deadwood after layoffs",
+		laidOff:          "laid off by " + names.defender,
 	}
 	if result.Outcome == logic.OutcomeGin {
-		labels.defenderDeadwood = defender + "'s deadwood"
+		labels.defenderDeadwood = names.defender + "'s deadwood"
 	}
 	return labels
 }
@@ -244,7 +248,7 @@ func (m *model) renderHandCards(art cardArt) string {
 	if !ok {
 		return ""
 	}
-	labels := m.handLabels(result)
+	labels := labelsFor(m.sidesOf(result), result)
 	rows := []string{
 		m.renderKnockerGroups(labels, result, art),
 		m.renderCardRow(labels.defenderDeadwood, result.DefenderDeadwood, false, art),
@@ -275,31 +279,34 @@ func (m *model) renderHandCardsInline() string {
 	if !ok {
 		return ""
 	}
-	labels := m.handLabels(result)
+	names := m.sidesOf(result)
+	whole, short := labelsFor(names, result), labelsFor(names.short(), result)
 	melds := make([]string, 0, len(result.KnockerMelds))
 	for _, meld := range result.KnockerMelds {
 		melds = append(melds, m.miniCards(meld, false))
 	}
-	lines := []string{m.inlineRow(labels.knockerMelds, strings.Join(melds, " "))}
+	lines := []string{m.inlineRow(strings.Join(melds, " "), whole.knockerMelds, short.knockerMelds)}
 	if len(result.KnockerDeadwood) > 0 {
-		lines = append(lines, m.inlineRow(labels.knockerDeadwood, m.miniCards(result.KnockerDeadwood, false)))
+		lines = append(lines, m.inlineRow(m.miniCards(result.KnockerDeadwood, false), whole.knockerDeadwood, short.knockerDeadwood))
 	}
-	lines = append(lines, m.inlineRow(labels.defenderDeadwood, m.miniCards(result.DefenderDeadwood, false)))
+	lines = append(lines, m.inlineRow(m.miniCards(result.DefenderDeadwood, false), whole.defenderDeadwood, short.defenderDeadwood))
 	if len(result.LaidOffCards) > 0 {
-		lines = append(lines, m.inlineRow(labels.laidOff, m.miniCards(result.LaidOffCards, false)))
+		lines = append(lines, m.inlineRow(m.miniCards(result.LaidOffCards, false), whole.laidOff, short.laidOff))
 	}
 	return styles.JoinVertical(lg.Left, lines...)
 }
 
-func (m *model) inlineRow(label, cards string) string {
+func (m *model) inlineRow(cards, whole, short string) string {
 	if cards == "" {
 		cards = "-"
 	}
-	labelled := m.Global.Palette().Muted.Render(label+": ") + cards
-	if styles.Width(labelled) <= gameview.HandOverWidth(m.Global) {
-		return labelled
+	muted, width := m.Global.Palette().Muted, gameview.HandOverWidth(m.Global.Terminal)
+	for _, label := range []string{whole, short} {
+		if row := muted.Render(label+": ") + cards; styles.Width(row) <= width {
+			return row
+		}
 	}
-	return m.Global.Palette().Muted.Render(label+":") + "\n" + cards
+	return muted.Render(whole+":") + "\n" + cards
 }
 
 func (m *model) renderMeldGroups(label string, melds [][]deck.Card, art cardArt) string {

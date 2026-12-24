@@ -15,15 +15,18 @@ const disconnectGrace = 90 * time.Second
 type graceHold struct {
 	gen     uint64
 	timer   *time.Timer
-	done    chan struct{}
-	once    sync.Once
+	done    <-chan struct{}
+	finish  func()
 	claimed atomic.Bool
 }
 
-func (h *graceHold) finish() {
-	h.once.Do(func() { close(h.done) })
+// Once: the timer's callback and a claim that passed the gate just before StopNewGames can both finish it.
+func newGraceHold(gen uint64) *graceHold {
+	done := make(chan struct{})
+	return &graceHold{gen: gen, done: done, finish: sync.OnceFunc(func() { close(done) })}
 }
 
+// Guarded by Manager.mu, which the caller of every method holds.
 type graceTimers struct {
 	seq      uint64
 	pending  map[string]*graceHold
@@ -37,7 +40,7 @@ func newGraceTimers() graceTimers {
 	}
 }
 
-func (d *graceTimers) clear(id string) {
+func (d *graceTimers) clearLocked(id string) {
 	if h, ok := d.pending[id]; ok {
 		// A failed Stop leaves the finish to the running callback, or a waiter resumes before the leave.
 		if h.timer.Stop() {
@@ -48,12 +51,12 @@ func (d *graceTimers) clear(id string) {
 	delete(d.expiring, id)
 }
 
-func (d *graceTimers) arm(id string, wait time.Duration, fire func(gen uint64)) {
+func (d *graceTimers) armLocked(id string, wait time.Duration, fire func(gen uint64)) {
 	if old, ok := d.pending[id]; ok && old.timer.Stop() {
 		old.finish()
 	}
 	d.seq++
-	h := &graceHold{gen: d.seq, done: make(chan struct{})}
+	h := newGraceHold(d.seq)
 	h.timer = time.AfterFunc(wait, func() {
 		fire(h.gen)
 		if !h.claimed.Load() {
@@ -63,7 +66,7 @@ func (d *graceTimers) arm(id string, wait time.Duration, fire func(gen uint64)) 
 	d.pending[id] = h
 }
 
-func (d *graceTimers) claimExpired(id string, gen uint64) *graceHold {
+func (d *graceTimers) claimExpiredLocked(id string, gen uint64) *graceHold {
 	h, ok := d.pending[id]
 	if !ok || h.gen != gen {
 		return nil
@@ -75,7 +78,7 @@ func (d *graceTimers) claimExpired(id string, gen uint64) *graceHold {
 	return h
 }
 
-func (d *graceTimers) tryCancel(id string) (cancelled bool, expiryDone <-chan struct{}) {
+func (d *graceTimers) tryCancelLocked(id string) (cancelled bool, expiryDone <-chan struct{}) {
 	if h, ok := d.expiring[id]; ok {
 		return false, h.done
 	}
@@ -95,8 +98,9 @@ func (m *Manager) DisconnectPlayer(ctx context.Context, p *game.Player) {
 	if p == nil {
 		return
 	}
-	switch m.seatAfterDrop(p) {
-	case seatGivenUp:
+	m.ratings.forget(p.ID)
+	switch m.tryHoldSeat(p) {
+	case holdRefused:
 		m.LeaveLobby(p)
 	case seatHeld:
 		slog.InfoContext(ctx, "session dropped mid-game, holding the seat",
@@ -105,21 +109,20 @@ func (m *Manager) DisconnectPlayer(ctx context.Context, p *game.Player) {
 	}
 }
 
-type dropOutcome uint8
+type holdOutcome uint8
 
 const (
-	notSeated dropOutcome = iota
-	seatGivenUp
+	notSeated holdOutcome = iota
+	holdRefused
 	seatHeld
 )
 
-func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
+func (m *Manager) tryHoldSeat(p *game.Player) holdOutcome {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.freshRatings, p.ID)
 	// Read under m.mu: BeginShutdown sets the flag, then takes m.mu to drain the holds.
 	if m.shuttingDown.Load() {
-		return seatGivenUp
+		return holdRefused
 	}
 	l := m.playerLobby[p.ID]
 	if l == nil {
@@ -130,11 +133,11 @@ func (m *Manager) seatAfterDrop(p *game.Player) dropOutcome {
 	if l.state != inGame {
 		// The leave runs after the locks drop: a standing ready flag could start the game with this seat in it.
 		delete(l.ready, p.ID)
-		return seatGivenUp
+		return holdRefused
 	}
 	l.unsubscribePlayerLocked(p.ID)
 	l.activeEngine.HoldSeat(p.ID)
-	m.grace.arm(p.ID, disconnectGrace, func(gen uint64) { m.expireHold(p, gen) })
+	m.grace.armLocked(p.ID, disconnectGrace, func(gen uint64) { m.expireHold(p, gen) })
 	return seatHeld
 }
 
@@ -145,7 +148,7 @@ func (m *Manager) expireHold(p *game.Player, gen uint64) {
 		return
 	}
 	m.mu.Lock()
-	h := m.grace.claimExpired(p.ID, gen)
+	h := m.grace.claimExpiredLocked(p.ID, gen)
 	m.mu.Unlock()
 	if h == nil {
 		return
@@ -159,8 +162,10 @@ func (m *Manager) ResumePlayer(ctx context.Context, p *game.Player) {
 	if p == nil {
 		return
 	}
+	// Before the wait below: the expiry it waits for can end a match and rate this player.
+	m.ratings.follow(p.ID)
 	m.mu.Lock()
-	cancelled, expiryDone := m.grace.tryCancel(p.ID)
+	cancelled, expiryDone := m.grace.tryCancelLocked(p.ID)
 	if l := m.playerLobby[p.ID]; cancelled && l != nil {
 		l.endHold(p.ID)
 	}

@@ -37,12 +37,10 @@ func renderChipStack(t *styles.Theme, amount uint) string {
 func renderChipRack(t *styles.Theme) string {
 	parts := make([]string, 0, len(chipDenoms))
 	for i, d := range chipDenoms {
-		parts = append(parts, fmt.Sprintf("%s %s",
-			chipStyle(t, i).Render(fmt.Sprintf("%s%d", d.Glyph, d.Value)),
-			t.Dim.Render(fmt.Sprintf("[%d]", i+1)),
-		))
+		parts = append(parts, t.HintKey.Render(strconv.Itoa(i+1))+" "+
+			chipStyle(t, i).Render(fmt.Sprintf("%s%d", d.Glyph, d.Value)))
 	}
-	return strings.Join(parts, "  ")
+	return strings.Join(parts, t.Muted.Render(factSeparator))
 }
 
 func chipStyle(t *styles.Theme, denomIndex int) lg.Style {

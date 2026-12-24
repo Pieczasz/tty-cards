@@ -12,23 +12,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type table interface {
+type tableView interface {
 	tea.Model
 	Listen() tea.Cmd
 	FinaleShowing() bool
 }
 
 type Seat struct {
-	table
+	tableView
 
 	tick tea.Cmd
 }
 
 func Sit(tb testing.TB, m tea.Model) *Seat {
 	tb.Helper()
-	view, ok := m.(table)
+	view, ok := m.(tableView)
 	require.True(tb, ok, "%T is not a table view", m)
-	return &Seat{table: view}
+	return &Seat{tableView: view}
 }
 
 func (s *Seat) Watch(happen func()) {

@@ -18,12 +18,12 @@ type Pool struct {
 }
 
 func Connect(dsn string, pool Pool) (*gorm.DB, error) {
-	conn, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
-		Logger: newGormLogger(slog.Default(), pool.Verbose),
-	})
+	// Open logs the failure it also returns, and the caller logs that.
+	conn, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		return nil, fmt.Errorf("connect to the database: %w", err)
 	}
+	conn.Logger = newGormLogger(slog.Default(), pool.Verbose)
 
 	sqlDB, err := conn.DB()
 	if err != nil {
@@ -63,11 +63,6 @@ func (l gormLogger) LogMode(level logger.LogLevel) logger.Interface {
 	l.Interface = l.Interface.LogMode(level)
 	l.verbose = level >= logger.Info
 	return l
-}
-
-// As text: a pgx error handed over as a value holds a func, which the JSON handler cannot encode.
-func (l gormLogger) Error(ctx context.Context, msg string, args ...any) {
-	l.log.ErrorContext(ctx, fmt.Sprintf(msg, args...))
 }
 
 func (l gormLogger) Trace(ctx context.Context, begin time.Time, fc func() (sql string, rowsAffected int64), err error) {

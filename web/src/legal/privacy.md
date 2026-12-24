@@ -31,7 +31,7 @@ will be provided.
 | Match history: game, ranked or casual, your placement, your Elo change, timestamps | Database | Your profile, and recomputing ratings if something goes wrong | Kept after deletion, anonymised (section 10) |
 | Your IP address | In memory only | Rate limiting, so one network cannot flood the server | One window: 1 second for SSH logins and sessions, 1 hour for new-account registration, 60 seconds for the API |
 | Which accounts have a live session right now | In memory only | The connection cap, and letting you reconnect to your seat | Until you disconnect |
-| Server logs and traces (your network on every connect and disconnect - an IPv4 address in full, an IPv6 address reduced to its /64 prefix, and the full address in either case when a connection is refused - SSH client version, player id (a random UUID), lobby codes; traces carry the player id, not the address or the username) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours; the newest 30 MB of each service's raw output stays on the server until newer output replaces it (section 4.4) |
+| Server logs and traces (your network on every connect and disconnect: an IPv4 address in full, an IPv6 address reduced to its /64 prefix, and the full address in either case when a connection is refused; SSH client version, player id (a random UUID), lobby codes; traces carry the player id, not the address or the username) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours; the newest 30 MB of each service's raw output stays on the server until newer output replaces it (section 4.4) |
 | Backups of the database (everything above stored in it) | Archive files on the server, and an encrypted copy stored in the EU by Cloudflare (section 7) | Restoring the service after a disk failure or a mistake | 14 days |
 
 We do not store your email address, your real name, your SSH private key, your
@@ -46,7 +46,7 @@ The website is a set of static pages served by GitHub Pages behind Cloudflare.
 
 - **It sets no cookies.** None, first- or third-party. It also uses no
   `localStorage`, no `sessionStorage`, no analytics, no tag manager, no advertising
-  pixels, no social embeds, and no web fonts fetched from a third party - the page
+  pixels, no social embeds, and no web fonts fetched from a third party: the page
   asks for whatever monospace font your device already has.
 - The "who is on right now" panel calls `https://tty.cards/api/v1/stats` and
   `https://tty.cards/api/v1/leaderboard` from your browser, once when the panel
@@ -70,7 +70,7 @@ There is no sign-up form. Your SSH key is your account.
 On your first connection the server stores the **SHA256 fingerprint** of the public
 key your client offered, together with the **username** you connected as. The
 username must be 2-16 characters from `A-Z`, `a-z`, `0-9` and `_`; you choose it, and
-nothing checks whether it resembles your real name - a pseudonym is fine and
+nothing checks whether it resembles your real name. A pseudonym is fine and
 recommended. Your private key never leaves your machine, and the public key itself is
 not stored either: only its fingerprint, which is what later connections are matched
 against.
@@ -94,8 +94,8 @@ game.
   and everything is lost on restart.
 - **Who is connected**: a map of which account IDs currently have a live session. It
   exists so the server can enforce its connection cap and so that a reconnect finds
-  your seat instead of forfeiting your match. It stores nothing besides that - no
-  history, no addresses - and it is empty again after a restart.
+  your seat instead of forfeiting your match. It stores nothing besides that (no
+  history or addresses) and it is empty again after a restart.
 - **The live game itself**: the table, the hands, the chips. Discarded when the match
   ends; only the result described in 4.2 is written down.
 
@@ -135,10 +135,10 @@ the newest 30 MB per service. When few people play, lines in it can be older tha
   traces and metrics. The interest is keeping a free service available and abuse-free
   for everyone playing on it. The data involved is minimal, short-lived and never
   used to build a profile of you, which is why we consider it balanced against your
-  interests. You can object - see section 10.
+  interests. You can object: see section 10.
 
 We do not rely on consent for anything, because nothing here is optional
-tracking - which is also why there is no cookie banner: there is nothing to consent
+tracking, which is also why there is no cookie banner: there is nothing to consent
 to.
 
 ---
@@ -162,15 +162,15 @@ Pick a username you are happy to be seen under. Changing it later means contacti
 
 We do not sell personal data, and we do not share it for advertising. It reaches:
 
-- **Contabo GmbH** (Germany) - hosts the virtual server that runs the game, its
+- **Contabo GmbH** (Germany): hosts the virtual server that runs the game, its
   database, and the log, trace and metric stores, in a data centre in Germany, inside
   the EU. Acting as a processor under Contabo's data processing agreement.
-- **GitHub, Inc.** - hosts the static website (GitHub Pages) and the source code.
-- **Cloudflare, Inc.** - DNS and CDN in front of the website; forwards the email you
+- **GitHub, Inc.**: hosts the static website (GitHub Pages) and the source code.
+- **Cloudflare, Inc.**: DNS and CDN in front of the website; forwards the email you
   send to `privacy@tty.cards`; and stores the off-site database backups described in
   section 9, in a storage bucket restricted to the EU. The archives are encrypted on the
   server before upload, and Cloudflare does not hold the key.
-- **Google** - hosts the mailbox that email is forwarded to, under its own privacy policy.
+- **Google**: hosts the mailbox that email is forwarded to, under its own privacy policy.
 
 The database, the logs and the traces all run on that one server. No third-party
 analytics or monitoring service receives them.
@@ -182,8 +182,8 @@ analytics or monitoring service receives them.
 GitHub and Cloudflare are US companies and may process the request data described in
 section 3 outside the EEA. Both offer data processing terms incorporating the European
 Commission's **Standard Contractual Clauses**, which is the transfer mechanism we rely
-on, alongside their own supplementary measures. Game data - accounts, matches, ratings,
-logs - stays in the EU: on the server in Germany, and as backups in Cloudflare's EU
+on, alongside their own supplementary measures. Game data (accounts, matches, ratings,
+logs) stays in the EU: on the server in Germany, and as backups in Cloudflare's EU
 storage, which Cloudflare holds only in encrypted form.
 
 ---
@@ -224,7 +224,7 @@ seated at first. The deletion runs there and then, and ends your SSH session.
 It removes, permanently:
 
 - **every SSH key fingerprint registered to the account.** Connecting again with the
-  same key does not reopen it - it registers a brand-new account, from zero.
+  same key does not reopen it: it registers a brand-new account, from zero.
 - **every rating**: the Elo and matches-played row for each game, so the account
   leaves the leaderboard immediately rather than at the next refresh.
 - **your username and your last-seen timestamp.** The account row is renamed to
@@ -234,8 +234,8 @@ What stays is the **matches and their participation rows**, including yours. Tho
 same rows are the other players' match history and the record of the Elo they have
 already won or lost, which is their data, not yours to erase. Your row is anonymised
 instead of deleted: it stays attached to the renamed `deleted_<hex>` account, and
-that is what those players' profiles show from then on. Nothing left in it names you
-- no username, no key fingerprint, no rating.
+that is what those players' profiles show from then on. Nothing left in it names you:
+the username, the key fingerprint and the rating are gone.
 
 **Backups.** A deletion does not reach the backups taken before it: your account
 stays in those until they rotate out: one is taken a day and the newest 14 are kept
@@ -247,11 +247,11 @@ deletions is lost with it: an account deleted after the backup was taken is then
 it was in the backup, and we cannot tell which accounts those are. If that happens to
 yours, delete it again or write to us.
 
-**If you can no longer log in** - key lost, account already unreachable - email
+**If you can no longer log in** because the key is lost or the account is unreachable, email
 **privacy@tty.cards** and say what you want done. The same address is the
 route for every other right in this section: access, rectification, restriction,
 portability, objection. To prove that an account is yours, sign a short message we
-send you with the same SSH key - that is the only credential the account has.
+send you with the same SSH key. That is the only credential the account has.
 Requests are answered within one month, as Article 12(3) requires.
 
 ---
@@ -301,7 +301,7 @@ Everything between your terminal and the server goes over SSH, encrypted and
 authenticated with your own key. There are no passwords to leak. The database and the
 observability stack are not reachable from the internet; only the SSH port and the
 read-only JSON API are exposed. Being a hobby project run by one person, this is a
-best-effort promise and not a warranty - see the [Terms of Service](https://www.tty.cards/terms/).
+best-effort promise and not a warranty: see the [Terms of Service](https://www.tty.cards/terms/).
 
 If you find a vulnerability, please report it privately through GitHub
 (<https://github.com/Pieczasz/tty-cards/security/advisories/new>), or by email to the

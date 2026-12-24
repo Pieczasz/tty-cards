@@ -49,7 +49,7 @@ func TestSystemRankedGameWithMidGameLeave(t *testing.T) {
 	require.True(t, actOnce(engine), "the first player to act should have a legal move")
 	leaver := guests[0]
 	manager.LeaveLobby(leaver)
-	assert.False(t, l.HasPlayer(leaver), "leaving removes the player from the lobby")
+	assert.False(t, seatedAt(l, leaver), "leaving removes the player from the lobby")
 	assert.Equal(t, startingChips, chipsInPlay(t, engine), "a mid-hand disconnect must not create or destroy chips")
 
 	playOutMatch(t, engine)

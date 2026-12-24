@@ -14,7 +14,7 @@ alerting:
         - targets: ["alertmanager:9093"]
 
 # Retention is a command-line flag, not a config key: see compose.yaml (30d, 8GB).
-# Thirty days is safe to state publicly because nothing here is personal data -
+# Thirty days is safe to state publicly because nothing here is personal data:
 # every attribute the application records is a bounded enum, which
 # internal/observability/metrics_test.go enforces.
 #

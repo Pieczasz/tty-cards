@@ -187,7 +187,10 @@ func TestRules_AfterPlayerRemoved_LeavesTheCursorAlone(t *testing.T) {
 	state := suite.Table(t, 3, 3, 3)
 	state.CurrentTurn = 1
 
-	assert.Equal(t, game.LeaveSettled, (&Rules{}).AfterPlayerRemoved(state, 0))
+	outcome, err := (&Rules{}).AfterPlayerRemoved(state, 0)
+
+	require.NoError(t, err)
+	assert.Equal(t, game.LeaveSettled, outcome)
 
 	assert.Equal(t, 1, state.CurrentTurn)
 	assert.Nil(t, state.OverrideNextTurn)

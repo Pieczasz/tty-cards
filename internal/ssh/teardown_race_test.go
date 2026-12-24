@@ -25,6 +25,11 @@ func startedTable(t *testing.T, manager *lobby.Manager, host, guest *game.Player
 	return table
 }
 
+func seatedAt(l *lobby.Lobby, p *game.Player) bool {
+	_, seated := l.Snapshot().SeatOf(p)
+	return seated
+}
+
 func TestReleaseSession_RacingReconnectNeverLeavesTheSeatOnATimer(t *testing.T) {
 	t.Parallel()
 
@@ -60,7 +65,7 @@ func TestReleaseSession_RacingReconnectNeverLeavesTheSeatOnATimer(t *testing.T) 
 		freshState.model.Close()
 
 		manager.BeginShutdown()
-		require.True(t, table.HasPlayer(player), "the reconnected player's seat was left on a grace timer")
+		require.True(t, seatedAt(table, player), "the reconnected player's seat was left on a grace timer")
 		manager.LeaveLobby(player)
 		manager.LeaveLobby(host)
 	}
@@ -87,6 +92,6 @@ func TestSessionModel_ARefusedReconnectLeavesTheGraceTimerArmed(t *testing.T) {
 	require.Nil(t, model, "the full server admitted the session")
 
 	manager.BeginShutdown()
-	require.False(t, table.HasPlayer(player), "the refused session cancelled the grace timer")
+	require.False(t, seatedAt(table, player), "the refused session cancelled the grace timer")
 	manager.LeaveLobby(host)
 }

@@ -2,9 +2,9 @@
 const apiBase = import.meta.env.PUBLIC_API_BASE ?? "https://tty.cards/api";
 
 const stats = [
-  ["players", "online"],
-  ["hands", "in play"],
-  ["tables", "open"],
+  ["players", "players online"],
+  ["hands", "hands in play"],
+  ["tables", "tables open"],
 ];
 const placeholderRows = [0, 1, 2, 3, 4];
 ---
@@ -28,30 +28,34 @@ const placeholderRows = [0, 1, 2, 3, 4];
     }
   </div>
 
-  <ol class="mt-panel" data-board>
-    {
-      placeholderRows.map((i) => (
-        <li
-          class:list={[
-            "flex items-baseline gap-gutter py-row",
-            i > 0 && "border-t border-dotted border-frame",
-          ]}
-        >
-          <span class="shrink-0 font-bold whitespace-pre text-dim">
-            {`${i + 1}`.padStart(2, " ")}.
-          </span>
-          <span class="min-w-0 flex-1 truncate text-dim">-</span>
-          <span class="min-w-[4ch] shrink-0 text-right tabular-nums text-dim">----</span>
-        </li>
-      ))
-    }
-  </ol>
-
-  <p class="mt-panel min-h-[3.2em] text-micro text-dim sm:min-h-[1.6em]" data-note>
-    <noscript>
-      Live numbers need JavaScript. The game does not: ssh tty.cards
-    </noscript>
-  </p>
+  <div class="mt-panel grid *:[grid-area:1/1]">
+    <p
+      class="peer z-1 max-w-[54ch] place-self-center text-center text-muted text-pretty empty:hidden"
+      data-note
+    >
+      <noscript>
+        Live numbers need JavaScript. The game does not: ssh tty.cards
+      </noscript>
+    </p>
+    <ol class="peer-[:not(:empty)]:invisible" data-board>
+      {
+        placeholderRows.map((i) => (
+          <li
+            class:list={[
+              "flex items-baseline gap-gutter py-row",
+              i > 0 && "border-t border-dotted border-frame",
+            ]}
+          >
+            <span class="shrink-0 font-bold whitespace-pre text-dim">
+              {`${i + 1}`.padStart(2, " ")}.
+            </span>
+            <span class="min-w-0 flex-1 truncate text-dim">-</span>
+            <span class="min-w-[4ch] shrink-0 text-right tabular-nums text-dim">----</span>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
 </div>
 
 <script>
@@ -71,10 +75,9 @@ const placeholderRows = [0, 1, 2, 3, 4];
   const COUNT_UP_STEPS = 14;
   const COUNT_UP_TICK_MS = 45;
 
-  const NOTE_CONNECTING = "connecting…";
-  const NOTE_LIVE = `<span class="text-ok">*</span> live from the server, refreshed every 30s`;
-  const NOTE_UNREACHABLE = `server unreachable - the numbers are shy right now. The game still works: <span class="text-accent">ssh tty.cards</span>`;
-  const EMPTY_BOARD = `<li class="py-row text-dim">No ranked games played yet. Be first.</li>`;
+  const NOTE_UNREACHABLE = `The server did not answer, so there are no numbers right now. The game may still work: <span class="text-accent">ssh tty.cards</span>`;
+  const NOTE_EMPTY_BOARD = "No ranked games played yet. Be first.";
+  const NO_COUNT = `<span class="text-dim">--</span>`;
 
   const countsMayAnimate = !matchMedia("(prefers-reduced-motion: reduce)")
     .matches;
@@ -111,12 +114,28 @@ const placeholderRows = [0, 1, 2, 3, 4];
     }
   }
 
+  function clearStats(root: HTMLElement) {
+    for (const el of root.querySelectorAll("[data-stat]")) {
+      el.innerHTML = NO_COUNT;
+    }
+  }
+
+  const separatorAbove = (index: number) =>
+    index > 0 ? "border-t border-dotted border-frame" : "";
+  const placeOf = (index: number) => String(index + 1).padStart(2, " ");
+
+  function emptyRow(index: number) {
+    return `<li class="flex items-baseline gap-gutter py-row text-dim ${separatorAbove(index)}" aria-hidden="true">
+            <span class="shrink-0 font-bold whitespace-pre">${placeOf(index)}.</span>
+            <span class="min-w-0 flex-1">-</span>
+            <span class="min-w-[4ch] shrink-0 text-right">----</span>
+          </li>`;
+  }
+
   function boardRow(entry: Entry, index: number) {
     const medal = MEDAL_CLASSES[index] ?? "text-dim";
-    const separator = index > 0 ? "border-t border-dotted border-frame" : "";
-    const place = String(index + 1).padStart(2, " ");
-    return `<li class="flex items-baseline gap-gutter py-row ${separator}">
-            <span class="shrink-0 font-bold whitespace-pre ${medal}">${place}.</span>
+    return `<li class="flex items-baseline gap-gutter py-row ${separatorAbove(index)}">
+            <span class="shrink-0 font-bold whitespace-pre ${medal}">${placeOf(index)}.</span>
             <span class="min-w-0 flex-1 truncate" title="${escapeHtml(entry.username)}">${escapeHtml(entry.username)}</span>
             <span class="shrink-0 text-[0.85em] text-dim lowercase">${escapeHtml(entry.game)}</span>
             <span class="min-w-[4ch] shrink-0 text-right tabular-nums text-dim">${Number(entry.elo) || 0}</span>
@@ -126,9 +145,10 @@ const placeholderRows = [0, 1, 2, 3, 4];
   function paintBoard(root: HTMLElement, entries: Entry[]) {
     const board = root.querySelector<HTMLElement>("[data-board]");
     if (!board) return;
-    board.innerHTML = entries.length
-      ? entries.slice(0, BOARD_SIZE).map(boardRow).join("")
-      : EMPTY_BOARD;
+    board.innerHTML = Array.from({ length: BOARD_SIZE }, (_, i) => {
+      const entry = entries[i];
+      return entry ? boardRow(entry, i) : emptyRow(i);
+    }).join("");
   }
 
   function setNote(root: HTMLElement, html: string) {
@@ -159,8 +179,9 @@ const placeholderRows = [0, 1, 2, 3, 4];
       const { stats, entries } = await fetchLiveState(api, abort.signal);
       paintStats(root, stats);
       paintBoard(root, entries);
-      setNote(root, NOTE_LIVE);
+      setNote(root, entries.length ? "" : NOTE_EMPTY_BOARD);
     } catch {
+      clearStats(root);
       setNote(root, NOTE_UNREACHABLE);
     } finally {
       clearTimeout(timeout);
@@ -186,7 +207,7 @@ const placeholderRows = [0, 1, 2, 3, 4];
   for (const root of document.querySelectorAll<HTMLElement>(
     "[data-live-stats]",
   )) {
-    setNote(root, NOTE_CONNECTING);
+    setNote(root, "");
     startOnceScrolledIntoView(root);
   }
 </script>

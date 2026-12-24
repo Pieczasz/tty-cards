@@ -2,6 +2,8 @@ package ginrummy
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 	"uuid"
 
 	"github.com/Pieczasz/tty-cards/internal/db"
@@ -12,6 +14,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 	"github.com/Pieczasz/tty-cards/internal/tui/views"
+	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview/finale"
 
 	"github.com/Pieczasz/tty-cards/internal/testutil"
 	"github.com/stretchr/testify/assert"
@@ -44,7 +47,7 @@ func TestSyncState_LoadsGinExtra(t *testing.T) {
 	_, m := startedTable(t)
 
 	assert.Equal(t, 1, m.handNumber)
-	assert.Equal(t, logic.PhaseAwaitingDraw, m.phase)
+	assert.Equal(t, logic.PhaseAwaitingDraw, m.handPhase)
 	assert.Len(t, m.Base.Hand, 10)
 	assert.Len(t, m.Base.Seats, 2)
 	assert.Equal(t, "alice", m.Base.SeatNames()[testutil.SeatID(1)])
@@ -105,7 +108,7 @@ func TestHandleKnock_OnlyFiresWhenAKnockIsLegal(t *testing.T) {
 			t.Parallel()
 			_, m := startedTable(t)
 			m.Base.MyTurn = tc.myTurn
-			m.phase = tc.phase
+			m.handPhase = tc.phase
 			m.Selected = 0
 
 			_, _ = m.Update(tuitest.Key("k"))
@@ -132,10 +135,10 @@ func TestDrawKeys_OnlyActOnYourOwnTurn(t *testing.T) {
 			require.NoError(t, m.ActionErr, "an off-turn draw never reaches the engine")
 
 			m.Base.MyTurn = true
-			m.phase = logic.PhaseAwaitingDraw
+			m.handPhase = logic.PhaseAwaitingDraw
 			_, _ = m.Update(tuitest.Key(key))
 			m.syncState()
-			assert.True(t, m.phase == logic.PhaseAwaitingDiscard || m.ActionErr != nil,
+			assert.True(t, m.handPhase == logic.PhaseAwaitingDiscard || m.ActionErr != nil,
 				"on turn the draw either lands or is rejected, but it is not swallowed")
 		})
 	}
@@ -156,7 +159,7 @@ func TestHandleEnter_MeansWhateverTheScreenSays(t *testing.T) {
 	t.Run("between hands only the dealer deals", func(t *testing.T) {
 		t.Parallel()
 		_, m := startedTable(t)
-		m.phase = logic.PhaseHandOver
+		m.handPhase = logic.PhaseHandOver
 		m.Base.MyTurn = false
 
 		_, cmd := m.Update(tuitest.Key("enter"))
@@ -168,7 +171,7 @@ func TestHandleEnter_MeansWhateverTheScreenSays(t *testing.T) {
 		t.Parallel()
 		_, m := startedTable(t)
 		m.Base.MyTurn = true
-		m.phase = logic.PhaseAwaitingDraw
+		m.handPhase = logic.PhaseAwaitingDraw
 
 		_, _ = m.Update(tuitest.Key("enter"))
 		assert.NoError(t, m.ActionErr, "the discard never reaches the engine")
@@ -211,7 +214,7 @@ func TestHandleEnter_DiscardsTheCardUnderTheCursor(t *testing.T) {
 	_, _ = m.Update(tuitest.Key("s"))
 	m.syncState()
 	require.NoError(t, m.ActionErr)
-	require.Equal(t, logic.PhaseAwaitingDiscard, m.phase)
+	require.Equal(t, logic.PhaseAwaitingDiscard, m.handPhase)
 	require.Len(t, m.Base.Hand, 11)
 
 	m.Selected = 0
@@ -229,7 +232,7 @@ func TestHandleEnter_DiscardsTheCardUnderTheCursor(t *testing.T) {
 func TestHandleEnter_TheSeatOnTurnDealsTheNextHand(t *testing.T) {
 	t.Parallel()
 	_, m := tableOnTurn(t)
-	m.phase = logic.PhaseHandOver
+	m.handPhase = logic.PhaseHandOver
 
 	_, _ = m.Update(tuitest.Key("enter"))
 
@@ -238,23 +241,27 @@ func TestHandleEnter_TheSeatOnTurnDealsTheNextHand(t *testing.T) {
 
 func TestHandleEnter_ASecondEnterDoesNotDealAgain(t *testing.T) {
 	t.Parallel()
-	engine, m := tableOnTurn(t)
-	engine.WithState(func(state *game.State) {
-		s, ok := state.Extra.(*logic.State)
-		require.True(t, ok)
-		s.Phase = logic.PhaseHandOver
-		s.FirstActor = state.CurrentTurn
+	synctest.Test(t, func(t *testing.T) {
+		engine, m := tableOnTurn(t)
+		engine.WithState(func(state *game.State) {
+			s, ok := state.Extra.(*logic.State)
+			require.True(t, ok)
+			s.Phase = logic.PhaseHandOver
+			s.FirstActor = state.CurrentTurn
+		})
+		m.syncState()
+		require.Equal(t, logic.PhaseHandOver, m.handPhase)
+
+		time.Sleep(finale.CarryOverGuard)
+		_, _ = m.Update(tuitest.Key("enter"))
+		require.NoError(t, m.ActionErr, "the first enter deals")
+		_, _ = m.Update(tuitest.Key("enter"))
+		_, _ = m.Update(m.Listen()())
+
+		require.NoError(t, m.ActionErr, "the second enter arrived before the new hand was on screen")
+		assert.Equal(t, logic.PhaseAwaitingDraw, m.handPhase)
+		assert.Equal(t, 2, m.handNumber)
 	})
-	m.syncState()
-	require.Equal(t, logic.PhaseHandOver, m.phase)
-
-	_, _ = m.Update(tuitest.Key("enter"))
-	require.NoError(t, m.ActionErr, "the first enter deals")
-	_, _ = m.Update(tuitest.Key("enter"))
-
-	require.NoError(t, m.ActionErr, "the second enter is a no-op in the new hand's draw phase")
-	assert.Equal(t, logic.PhaseAwaitingDraw, m.phase)
-	assert.Equal(t, 2, m.handNumber)
 }
 
 func TestView_AForfeitKeepsTheLeaverOnTheScoreboard(t *testing.T) {
@@ -274,6 +281,6 @@ func TestView_AForfeitKeepsTheLeaverOnTheScoreboard(t *testing.T) {
 	out := tuitest.StripANSI(m.View().Content)
 	assert.Contains(t, out, "MATCH COMPLETE - alice wins")
 	assert.Contains(t, out, "bob left the table", "the screen says why the match ended")
-	assert.Regexp(t, `alice\s+0`, out)
-	assert.Regexp(t, `bob\s+8`, out, "the leaver keeps their row and their total")
+	assert.Regexp(t, `1\. alice \(you\)\s+0`, out)
+	assert.Regexp(t, `2\. bob\s+8`, out, "the leaver keeps their row and their total")
 }

@@ -276,6 +276,51 @@ func TestLoad_ReportsEveryInvalidVariable(t *testing.T) {
 	}
 }
 
+func TestLoad_ReportsUnparsableAndOutOfRangeVariablesTogether(t *testing.T) {
+	t.Setenv("ENV", "production")
+	t.Setenv("DB_PASSWORD", "")
+	t.Setenv("DB_SSLMODE", "disable")
+	t.Setenv("SERVER_PORT", "x")
+	t.Setenv("API_PORT", "99999")
+	t.Setenv("MAX_CONNECTIONS", "0")
+	t.Setenv("PROXY_TRUSTED_CIDRS", "10.0.0.0/33,::/0,nonsense")
+
+	_, err := config.Load()
+	require.Error(t, err)
+	for _, want := range []string{
+		"DB_PASSWORD is required",
+		"DB_SSLMODE=disable",
+		"invalid SERVER_PORT",
+		"API_PORT must be between 1 and 65535",
+		"MAX_CONNECTIONS must be at least 1",
+		"10.0.0.0/33",
+		"PROXY_TRUSTED_CIDRS must not contain ::/0",
+		"nonsense",
+	} {
+		require.ErrorContains(t, err, want)
+	}
+	assert.NotContains(t, err.Error(), "SERVER_PORT must be between", "one mistake is reported once")
+	assert.NotContains(t, err.Error(), "PROXY_TRUSTED_CIDRS is required", "a malformed list is not a missing one")
+}
+
+func TestLoad_PortsAreInRange(t *testing.T) {
+	for _, key := range []string{"SERVER_PORT", "API_PORT", "DB_PORT"} {
+		for value, valid := range map[string]bool{"-5": false, "0": false, "1": true, "65535": true, "65536": false} {
+			t.Run(key+"="+value, func(t *testing.T) {
+				t.Setenv("ENV", "development")
+				t.Setenv(key, value)
+
+				_, err := config.Load()
+				if valid {
+					require.NoError(t, err)
+					return
+				}
+				require.ErrorContains(t, err, key+" must be between 1 and 65535")
+			})
+		}
+	}
+}
+
 func TestLoad_ExplicitSSLModeIsHonored(t *testing.T) {
 	t.Setenv("ENV", "production")
 	t.Setenv("DB_PASSWORD", "secret")
@@ -307,7 +352,7 @@ func TestResolveEnv_DotEnvLoadedOutsideProductionOnly(t *testing.T) {
 			t.Setenv("ENV", tt.env)
 			t.Setenv("DB_PASSWORD", "secret")
 			t.Setenv("PROXY_PROTOCOL", "false")
-			// godotenv never overrides a variable already present, so this one has to be genuinely absent.
+			// godotenv never overrides a variable already present, so this one has to be absent.
 			t.Setenv("DB_NAME", "")
 			require.NoError(t, os.Unsetenv("DB_NAME"))
 
@@ -346,6 +391,76 @@ func TestResolveEnv_MalformedDotEnvFailsTheBoot(t *testing.T) {
 	require.ErrorContains(t, err, ".env")
 }
 
+func TestResolveEnv_DotEnvErrorNamesTheLineAndNoSecret(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		line    string
+	}{
+		{
+			name:    "a bad name, whose tail the parser would quote",
+			content: "DB_NAME=x\nDB-PORT=1\nDB_PASSWORD=hunter2-db\nGRAFANA_ADMIN_PASSWORD=hunter2-grafana\n",
+			line:    "line 2",
+		},
+		{
+			name:    "an unclosed quote around the secret itself",
+			content: "# comment\n\nDB_PASSWORD=\"hunter2-db\n",
+			line:    "line 3",
+		},
+		{
+			name:    "a name without a value, after a quoted value of two lines",
+			content: "MOTD=\"one\ntwo\"\nDB_PASSWORD hunter2-db\nDB_NAME=x\n",
+			line:    "line 3",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte(tt.content), 0o600))
+			t.Chdir(dir)
+			t.Setenv("ENV", "development")
+
+			_, err := config.Load()
+			require.ErrorContains(t, err, "load .env: "+tt.line)
+			assert.NotContains(t, err.Error(), "hunter2")
+		})
+	}
+}
+
+func TestResolveEnv_DotEnvValueWithoutANameFailsTheBoot(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("=hunter2\n"), 0o600))
+	t.Chdir(dir)
+	t.Setenv("ENV", "development")
+
+	_, err := config.Load()
+	require.ErrorContains(t, err, "load .env: a value has no name")
+	assert.NotContains(t, err.Error(), "hunter2")
+}
+
+func TestResolveEnv_UnreadableDotEnvFailsTheBoot(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".env"), 0o700))
+	t.Chdir(dir)
+	t.Setenv("ENV", "development")
+
+	_, err := config.Load()
+	require.ErrorContains(t, err, "load .env: ")
+}
+
+func TestResolveEnv_ProcessEnvironmentWinsOverDotEnv(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("DB_NAME=from_dotenv\n"), 0o600))
+	t.Chdir(dir)
+	t.Setenv("ENV", "development")
+	t.Setenv("DB_NAME", "from_process")
+
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "from_process", cfg.DBName)
+}
+
 func TestResolveEnv_UnknownIsAnError(t *testing.T) {
 	for _, env := range []string{"wat", "prod", "Production"} {
 		t.Run(env, func(t *testing.T) {
@@ -363,6 +478,7 @@ func TestValidate_OnlyDevelopmentMayUsePlaintext(t *testing.T) {
 	base := func(env, mode, host string) *config.Config {
 		return &config.Config{
 			Env: env, DBPassword: "secret", DBHost: host, DBSSLMode: mode,
+			ServerPort: 6969, APIPort: 6970, DBPort: 5432,
 			RateLimitCount: 5, RateLimitWindow: time.Second, DBMaxOpenConns: 25,
 			MaxConnections: 1, APIRequestsPerMinute: 1,
 			RegistrationLimit: 1, RegistrationWindow: time.Hour,
@@ -548,6 +664,9 @@ func TestValidate_LowestAllowedValuesAreValid(t *testing.T) {
 	base := func() *config.Config {
 		return &config.Config{
 			Env:                     "development",
+			ServerPort:              1,
+			APIPort:                 1,
+			DBPort:                  1,
 			RateLimitCount:          1,
 			RateLimitWindow:         time.Millisecond,
 			DBMaxOpenConns:          1,

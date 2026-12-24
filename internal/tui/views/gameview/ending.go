@@ -72,6 +72,7 @@ func (s *Session) cardsLeft() map[string]int {
 func (s *Session) routeToFinale(msg tea.Msg) (tea.Cmd, bool) {
 	if _, over := msg.(finale.ContinueMsg); over {
 		s.ending.showing = false
+		s.holdEnter()
 		return nil, true
 	}
 	if !s.ending.showing {

@@ -40,7 +40,7 @@ func TestUserRefusals_AreShownNotLoggedAsErrors(t *testing.T) {
 		m, l := leaderView(t)
 		addGuest(t, m, l, 2, "bob")
 		m.cursor = cursorFirstGuest
-		m.global.LobbyManager.RemoveLobby(l.Code())
+		everyoneLeaves(m.global.LobbyManager, l)
 
 		press(m, "enter")
 
@@ -82,7 +82,7 @@ func TestNew_SubscriptionFailureIsLoggedUnderTheSessionTraceAndCounted(t *testin
 	logs := tuitest.CaptureLogs(t)
 	m, l := leaderView(t)
 	m.Close()
-	m.global.LobbyManager.RemoveLobby(l.Code())
+	everyoneLeaves(m.global.LobbyManager, l)
 	global := router.GlobalContext{
 		Player: m.global.Player, LobbyManager: m.global.LobbyManager, Games: m.global.Games,
 		SessionCtx: tuitest.TracedContext(t),

@@ -1,6 +1,7 @@
 package styles_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -59,4 +60,18 @@ func TestKeyBar_IsStableAndPerPalette(t *testing.T) {
 	assert.NotEqual(t, first, light.KeyBar(80, joinHints...), "the two modes get their own entry")
 	assert.Empty(t, dark.KeyBar(80), "no hints, no bar")
 	assert.Equal(t, 1, styles.KeyBarRows(80, joinHints...))
+}
+
+//nolint:paralleltest // AllocsPerRun refuses to run beside other tests
+func TestKeyBar_IsStillCachedAfterThousandsOfLabels(t *testing.T) {
+	theme := styles.NewTheme(true)
+	draw := func(label string) { _ = theme.KeyBar(80, styles.Hint{Key: "c", Label: label}) }
+	draw("call")
+	hit := testing.AllocsPerRun(20, func() { draw("call") })
+
+	for chips := range 5000 {
+		draw("call " + strconv.Itoa(chips))
+	}
+	draw("raise")
+	assert.LessOrEqual(t, testing.AllocsPerRun(20, func() { draw("raise") }), hit, "a new label is rendered on every frame")
 }

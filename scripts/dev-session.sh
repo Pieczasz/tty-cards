@@ -66,7 +66,7 @@ for _ in $(seq 30); do
 	sleep 1
 done || true
 (exec 3<>"/dev/tcp/$HOST/$PORT") 2>/dev/null || {
-	echo "nothing listening on $HOST:$PORT - start the server (docker compose up -d) first" >&2
+	echo "nothing listening on $HOST:$PORT; start the server (docker compose up -d) first" >&2
 	exit 1
 }
 

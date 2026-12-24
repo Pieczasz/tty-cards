@@ -32,6 +32,7 @@ func readParsed[T any](r *envReader, key string, fallback T, parse func(string) 
 	value, err := parse(raw)
 	if err != nil {
 		r.fail(key, err)
+		return fallback
 	}
 	return value
 }
@@ -88,8 +89,8 @@ func (r *envReader) prefixes(key string) []netip.Prefix {
 		}
 		if err != nil {
 			r.fail(key, err)
-			return nil
 		}
+		// A refused entry stays in the list, so Validate does not also call the variable missing.
 		prefixes = append(prefixes, prefix.Masked())
 	}
 	return prefixes
@@ -110,18 +111,45 @@ func resolveEnvironment() (string, error) {
 }
 
 func loadDotEnv() error {
-	vars, err := godotenv.Read()
+	content, err := os.ReadFile(".env")
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("load .env: %w", err)
 	}
+	// godotenv's own error is dropped: it quotes the rest of the file, secrets included.
+	vars, err := godotenv.UnmarshalBytes(content)
+	if err != nil {
+		return fmt.Errorf("load .env: line %d is not KEY=value, or opens a quote that is never closed",
+			firstUnparsableLine(string(content)))
+	}
 	if _, ok := vars["ENV"]; ok {
 		return errors.New("ENV in .env is never read: remove it and set ENV in the process environment")
 	}
-	if err := godotenv.Load(); err != nil {
-		return fmt.Errorf("load .env: %w", err)
+	return setMissingEnv(vars)
+}
+
+func firstUnparsableLine(content string) int {
+	parsed, lastGood, line := "", 0, 0
+	for text := range strings.Lines(content) {
+		line++
+		parsed += text
+		if _, err := godotenv.Unmarshal(parsed); err == nil {
+			lastGood = line
+		}
+	}
+	return lastGood + 1
+}
+
+func setMissingEnv(vars map[string]string) error {
+	for key, value := range vars {
+		if _, present := os.LookupEnv(key); present {
+			continue
+		}
+		if err := os.Setenv(key, value); err != nil {
+			return fmt.Errorf("load .env: a value has no name or holds a NUL byte: %w", err)
+		}
 	}
 	return nil
 }

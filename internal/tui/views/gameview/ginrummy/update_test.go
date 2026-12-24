@@ -24,7 +24,7 @@ func TestUpdate_Navigation(t *testing.T) {
 			MyTurn: true,
 			Phase:  game.Playing,
 		},
-		phase: logic.PhaseAwaitingDiscard,
+		handPhase: logic.PhaseAwaitingDiscard,
 	}
 
 	msg := tuitest.Key("l")

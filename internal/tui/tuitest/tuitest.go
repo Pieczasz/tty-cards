@@ -51,5 +51,7 @@ type Size struct {
 var FitSizes = []Size{
 	{Name: "the declared minimum", Width: styles.MinWidth, Height: styles.MinHeight},
 	{Name: "a stock terminal", Width: 80, Height: 24},
+	{Name: "a roomy terminal", Width: 100, Height: 30},
+	{Name: "a large terminal", Width: 120, Height: 40},
 	{Name: "a tall terminal", Width: 120, Height: 50},
 }

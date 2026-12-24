@@ -11,6 +11,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/tuitest"
 
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
@@ -19,8 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func testContext(width, height int) router.GlobalContext {
-	return router.GlobalContext{Theme: styles.NewTheme(true), Width: width, Height: height}
+func terminal(width, height int) router.Terminal {
+	return router.Terminal{Theme: styles.NewTheme(true), Width: width, Height: height}
 }
 
 func TestRenderBands_StaysInsideTheTerminal(t *testing.T) {
@@ -36,8 +37,8 @@ func TestRenderBands_StaysInsideTheTerminal(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			g := testContext(80, 24)
-			out := RenderBands(g, tc.top, tc.player, WaitingKeyHints, func(int) string { return tc.mid })
+			term := terminal(80, 24)
+			out := RenderBands(term, tc.top, tc.player, WaitingKeyHints, func(int) string { return tc.mid })
 
 			assert.LessOrEqual(t, lg.Width(out), 80)
 			assert.LessOrEqual(t, lg.Height(out), 24)
@@ -48,8 +49,8 @@ func TestRenderBands_StaysInsideTheTerminal(t *testing.T) {
 func TestRenderBands_KeepsTheHeroBand(t *testing.T) {
 	t.Parallel()
 
-	g := testContext(80, 24)
-	out := RenderBands(g, strings.Repeat("top\n", 40), "MY HAND", WaitingKeyHints, func(int) string { return "" })
+	term := terminal(80, 24)
+	out := RenderBands(term, strings.Repeat("top\n", 40), "MY HAND", WaitingKeyHints, func(int) string { return "" })
 
 	assert.Contains(t, out, "MY HAND")
 }
@@ -187,7 +188,7 @@ func TestRenderBands_TheKeyLineIsOneRowAtEverySupportedWidth(t *testing.T) {
 		for _, width := range []int{styles.MinWidth, 70, 80} {
 			t.Run(fmt.Sprintf("%d_%s", width, hints[len(hints)-2].Label), func(t *testing.T) {
 				t.Parallel()
-				out := ansi.Strip(RenderBands(testContext(width, 24), "", "", hints, func(int) string { return "" }))
+				out := ansi.Strip(RenderBands(terminal(width, 24), "", "", hints, func(int) string { return "" }))
 
 				var shown []string
 				for line := range strings.Lines(out) {
@@ -202,4 +203,23 @@ func TestRenderBands_TheKeyLineIsOneRowAtEverySupportedWidth(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestDealHints_SayWhoDealsWhichHandAndFit(t *testing.T) {
+	t.Parallel()
+
+	s := Session{Base: BaseState{CurrentPlayerName: "sixteen_chars_aa"}}
+	for _, size := range tuitest.FitSizes {
+		width := HandOverWidth(terminal(size.Width, size.Height))
+		bar := tuitest.StripANSI(styles.NewTheme(true).KeyBar(width, s.DealHints(50, LeaveHint)...))
+		assert.Contains(t, bar, "waiting for sixteen_chars_aa to deal hand 50", size.Name)
+		assert.Contains(t, bar, "esc leave", size.Name)
+		assert.LessOrEqual(t, lg.Width(bar), width, size.Name)
+	}
+
+	s.Base.MyTurn = true
+	assert.Equal(t, styles.Hint{Key: "enter", Label: "deal hand 2"}, s.DealHints(2, LeaveHint)[0])
+
+	s.Base = BaseState{}
+	assert.Equal(t, "waiting for the next hand", s.DealHints(2, LeaveHint)[0].Label)
 }

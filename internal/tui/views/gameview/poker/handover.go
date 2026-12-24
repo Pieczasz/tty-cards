@@ -3,7 +3,6 @@ package poker
 import (
 	"fmt"
 	"slices"
-	"strconv"
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
@@ -17,19 +16,11 @@ func (m *model) renderHandOver() string {
 	h := gameview.HandOver{Hints: m.handOverHints()}
 	h.ApplyMatchEnd(m.Base, m.matchComplete)
 	if m.Base.EndReason == game.EndReasonWin && len(m.coWinners) > 1 {
-		h.Title = m.tieTitle()
+		h.Title = gameview.TieTitle(m.Global.Terminal, m.coWinners)
 	}
-	h.Header, h.Rows = m.resultTable().render(m.Global.Palette(), gameview.HandOverWidth(m.Global))
+	h.Header, h.Rows = m.resultTable().render(m.Global.Palette(), gameview.HandOverWidth(m.Global.Terminal))
 	h = m.withHeadline(h)
-	return gameview.RenderHandOver(m.Global, h, m.boardsLargestFirst()...)
-}
-
-func (m *model) tieTitle() string {
-	title := gameview.MatchOverTitle("") + " - "
-	return firstFitting(gameview.HandOverWidth(m.Global),
-		title+listNames(m.coWinners)+" tie for first",
-		title+listShortNames(m.coWinners)+" tie for first",
-		title+"tie for first")
+	return gameview.RenderHandOver(m.Global.Terminal, h, m.boardsLargestFirst()...)
 }
 
 func (m *model) withHeadline(h gameview.HandOver) gameview.HandOver {
@@ -37,14 +28,13 @@ func (m *model) withHeadline(h gameview.HandOver) gameview.HandOver {
 		return h
 	}
 	handLabel := fmt.Sprintf("HAND %d/%d COMPLETE", m.handNumber, m.handsTotal)
-	var worded gameview.HandOver
-	for _, line := range m.headlines() {
-		worded = line.on(h, handLabel)
-		if gameview.HandOverFits(m.Global, worded) {
-			break
+	mostDetailedFirst := m.headlines()
+	for _, line := range mostDetailedFirst {
+		if titled := line.on(h, handLabel); gameview.HandOverFits(m.Global.Terminal, titled) {
+			return titled
 		}
 	}
-	return worded
+	return mostDetailedFirst[len(mostDetailedFirst)-1].on(h, handLabel)
 }
 
 type headline struct {
@@ -101,21 +91,17 @@ func (m *model) boardsLargestFirst() []gameview.HandOverBody {
 
 var (
 	forfeitChipsHint = styles.Hint{Key: components.KeyEsc, Label: "forfeit chips and leave"}
-	keepPlaceHint    = styles.Hint{Key: components.KeyEsc, Label: "leave and keep your place"}
+	bustedHints      = []styles.Hint{
+		{Label: "out of chips, watching until the match ends"}, {Key: components.KeyEsc, Label: "leave and keep your place"},
+	}
 )
 
 func (m *model) handOverHints() []styles.Hint {
 	if m.matchComplete {
 		return gameview.LobbyHints
 	}
-	next, leave := styles.Hint{Label: "waiting for the next hand"}, forfeitChipsHint
-	switch {
-	case m.heroBusted():
-		next.Label, leave = "out of chips, watching until the match ends", keepPlaceHint
-	case m.canDeal():
-		next = styles.Hint{Key: components.KeyEnter, Label: "deal hand " + strconv.Itoa(m.handNumber+1)}
-	case m.Base.CurrentPlayerName != "":
-		next.Label = "waiting for " + m.Base.CurrentPlayerName + " to deal hand " + strconv.Itoa(m.handNumber+1)
+	if m.heroBusted() {
+		return bustedHints
 	}
-	return []styles.Hint{next, leave}
+	return m.DealHints(m.handNumber+1, forfeitChipsHint)
 }

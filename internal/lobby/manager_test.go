@@ -174,14 +174,14 @@ func TestManager_Kick(t *testing.T) {
 	require.NoError(t, joinErr(m.JoinLobbyByCode(t.Context(), l.Code(), guest2)))
 
 	require.ErrorIs(t, m.Kick(guest, leader), errNotLeader)
-	require.ErrorIs(t, m.Kick(intruder, guest), errHostNotInLobby)
+	require.ErrorIs(t, m.Kick(intruder, guest), errNotInLobby)
 	require.ErrorIs(t, m.Kick(leader, leader), errKickSelf)
 	require.ErrorContains(t, m.Kick(nil, guest), "required")
 	require.NoError(t, m.Kick(leader, guest))
 	assert.False(t, l.HasPlayer(guest))
 	assert.Nil(t, m.FindLobbyByPlayer(guest))
 	assert.True(t, l.HasPlayer(guest2))
-	require.ErrorIs(t, m.Kick(leader, guest), errNotInLobby)
+	require.ErrorIs(t, m.Kick(leader, guest), errGuestGone)
 }
 
 func TestKick_KeepsTheKickedPlayerOutOfThatLobbyOnly(t *testing.T) {
@@ -370,14 +370,13 @@ func TestFinalize_WriteOutlivesACancelledAppContext(t *testing.T) {
 	}), gameRef("Mock"), seatsOf(testutil.UID(1), testutil.UID(2))).Return(nil).Once()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	m := NewManager(ctx, repo, testGames)
 	cancel()
 	engine := game.NewEngine(&stubRules{}, seats)
 	t.Cleanup(engine.Close)
 
-	m.finalize(finishedGame{finalizeRequest{
+	matchRecorder{repo}.record(ctx, finishedGame{finalizeRequest{
 		lobbyCode: "FFFFFFFF", game: gameRef("Mock"), startedAt: time.Now(),
-	}, engine, game.EndReasonWin})
+	}, engine, game.EndReasonWin}, false)
 
 	repo.AssertExpectations(t)
 }
@@ -390,14 +389,10 @@ func TestManager_BrowseLobbiesReuseTheScanUntilSomethingChanges(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1)
 
-	m.mu.RLock()
-	scannedAt := m.browse.scannedAt
-	m.mu.RUnlock()
+	before := m.browse.epoch
 
 	require.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1)
-	m.mu.RLock()
-	assert.Equal(t, scannedAt, m.browse.scannedAt, "a second browse with nothing changed reuses the scan")
-	m.mu.RUnlock()
+	assert.Equal(t, before, m.browse.epoch, "a second browse with nothing changed reuses the scan")
 }
 
 func TestManager_BrowseLobbiesKeepTheScanWhenTheOfferedSetIsUnchanged(t *testing.T) {
@@ -409,7 +404,7 @@ func TestManager_BrowseLobbiesKeepTheScanWhenTheOfferedSetIsUnchanged(t *testing
 	priv, err := m.CreateLobby(leader, WithCardGame("mockgame"))
 	require.NoError(t, err)
 	require.Len(t, m.BrowseLobbies(nil, BrowseFilter{}), 1)
-	before := m.browse.epoch.Load()
+	before := m.browse.epoch
 
 	require.NoError(t, m.ToggleReady(leader))
 	require.NotNil(t, priv.ActiveGame())
@@ -420,7 +415,7 @@ func TestManager_BrowseLobbiesKeepTheScanWhenTheOfferedSetIsUnchanged(t *testing
 	require.Len(t, entries, 1)
 	assert.True(t, entries[0].Ranked, "settings are read live")
 	assert.Equal(t, 3, entries[0].MaxPlayers)
-	assert.Equal(t, before, m.browse.epoch.Load(), "an unchanged offered set rescanned")
+	assert.Equal(t, before, m.browse.epoch, "an unchanged offered set rescanned")
 }
 
 func TestManager_BrowseLobbiesSeeChangesImmediately(t *testing.T) {

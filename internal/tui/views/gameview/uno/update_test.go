@@ -54,7 +54,9 @@ func TestHandleEnter_AWildOpensThePickerAndTheNextEnterCommits(t *testing.T) {
 			require.True(t, m.Picker.Open, "a wild asks which colour it becomes")
 			require.Equal(t, 0, m.Picker.Cursor, "the picker opens on the first colour")
 
-			m.Picker.Cursor = 3
+			_, _ = m.Update(tuitest.Key("down"))
+			_, _ = m.Update(tuitest.Key("right"))
+			require.Equal(t, 3, m.Picker.Cursor)
 			_, _ = m.Update(tuitest.Key("enter"))
 			assert.False(t, m.Picker.Open, "committing closes the picker whatever the engine says")
 			assert.Error(t, m.ActionErr)

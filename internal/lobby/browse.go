@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -62,8 +63,11 @@ func (f BrowseFilter) matches(e BrowseEntry) bool {
 }
 
 func (m *Manager) BrowseLobbies(p *game.Player, f BrowseFilter) []BrowseEntry {
-	lobbies := m.publicLobbies()
-	ratings := m.currentRatings(p)
+	lobbies := m.browse.onOffer(m.tables)
+	var ratings map[string]uint32
+	if p != nil {
+		ratings = m.ratings.appliedTo(p).Ratings
+	}
 	limit := f.limit()
 	entries := make([]BrowseEntry, 0, min(len(lobbies), limit))
 	for _, l := range lobbies {
@@ -80,15 +84,6 @@ func (m *Manager) BrowseLobbies(p *game.Player, f BrowseFilter) []BrowseEntry {
 		return cmp.Or(cmp.Compare(a.EloDelta, b.EloDelta), strings.Compare(a.Code, b.Code))
 	})
 	return entries[:min(len(entries), limit)]
-}
-
-func (m *Manager) currentRatings(p *game.Player) map[string]uint32 {
-	if p == nil {
-		return nil
-	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return withRatings(p, m.freshRatings[p.ID]).Ratings
 }
 
 func (f BrowseFilter) limit() int {
@@ -128,7 +123,7 @@ func (l *Lobby) onOfferLocked() bool {
 
 func (m *Manager) GamesOnOffer() []game.Module {
 	seen := map[string]game.Module{}
-	for _, l := range m.publicLobbies() {
+	for _, l := range m.browse.onOffer(m.tables) {
 		seen[l.game.Slug] = l.game
 	}
 	return slices.SortedFunc(maps.Values(seen), func(a, b game.Module) int {
@@ -138,9 +133,11 @@ func (m *Manager) GamesOnOffer() []game.Module {
 
 const publicLobbyCacheTTL = 2 * time.Second
 
+// mu guards epoch, lobbies and scannedAt. No other lock is taken while it is held.
 type browseCache struct {
 	offerChanged atomic.Bool
-	epoch        atomic.Uint64
+	mu           sync.RWMutex
+	epoch        uint64
 	lobbies      []*Lobby
 	scannedAt    time.Time
 }
@@ -149,42 +146,40 @@ func (c *browseCache) invalidate() {
 	c.offerChanged.Store(true)
 }
 
-func (c *browseCache) isFresh() bool {
-	return !c.offerChanged.Load() && time.Since(c.scannedAt) < publicLobbyCacheTTL
+func (c *browseCache) onOffer(everyTable func() []*Lobby) []*Lobby {
+	if lobbies, fresh := c.lastScan(); fresh {
+		return lobbies
+	}
+	// Before everyTable is read: a table that opens or closes after this marks the cache again.
+	epoch := c.startScan()
+	lobbies := slices.DeleteFunc(everyTable(), func(l *Lobby) bool { return !l.isOnOffer() })
+	c.publish(epoch, lobbies)
+	return slices.Clone(lobbies)
+}
+
+func (c *browseCache) lastScan() (lobbies []*Lobby, fresh bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.offerChanged.Load() || time.Since(c.scannedAt) >= publicLobbyCacheTTL {
+		return nil, false
+	}
+	return slices.Clone(c.lobbies), true
 }
 
 func (c *browseCache) startScan() (epoch uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.offerChanged.Store(false)
-	return c.epoch.Add(1)
+	c.epoch++
+	return c.epoch
 }
 
 func (c *browseCache) publish(epoch uint64, lobbies []*Lobby) {
-	if c.epoch.Load() != epoch {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.epoch != epoch {
 		return
 	}
 	c.lobbies = lobbies
 	c.scannedAt = time.Now()
-}
-
-func (m *Manager) publicLobbies() []*Lobby {
-	m.mu.RLock()
-	if m.browse.isFresh() {
-		lobbies := slices.Clone(m.browse.lobbies)
-		m.mu.RUnlock()
-		return lobbies
-	}
-	// Cleared in the hold that snapshots the lobby set: CreateLobby and RemoveLobby set it under m.mu.
-	epoch := m.browse.startScan()
-	all := slices.Collect(maps.Values(m.lobbies))
-	m.mu.RUnlock()
-
-	onOffer := slices.DeleteFunc(all, func(l *Lobby) bool { return !l.isOnOffer() })
-	m.publishPublicLobbies(epoch, onOffer)
-	return slices.Clone(onOffer)
-}
-
-func (m *Manager) publishPublicLobbies(epoch uint64, lobbies []*Lobby) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.browse.publish(epoch, lobbies)
 }

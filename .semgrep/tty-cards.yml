@@ -31,8 +31,8 @@ rules:
     severity: ERROR
     message: >-
       State.Phase, Players, LeftPlayers and Rules are the engine's (the Rules
-      contract). A rules set ends a match through CheckWinCondition or an ApplyAction
-      error: a Phase written by hand skips endGameLocked, so there is no winner, no
+      contract). A rules set ends a match through CheckWinCondition or an error from
+      ApplyAction or AfterPlayerRemoved: a Phase written by hand skips endGameLocked, so there is no winner, no
       EventGameEnded and the match is never finalized. The seats move only through
       Engine.RemovePlayer. Tests and gametest are exempt: they rig tables.
     paths:
@@ -213,7 +213,7 @@ rules:
     languages: [go]
     severity: ERROR
     message: >-
-      Game code logs through State.Logger() - the engine's own lines too - the table
+      Game code logs through State.Logger(), the engine's own lines too: the table
       logger WithLogger set, which carries the lobby code and the game slug. A bare
       slog call drops both, and a line such as "hand 7" no longer says which of a
       thousand tables it is about.

@@ -44,6 +44,7 @@ type boardFilter struct {
 
 type model struct {
 	global      router.GlobalContext
+	board       db.Leaderboard
 	rankings    []db.Ranking
 	err         error
 	filters     []boardFilter
@@ -54,13 +55,13 @@ type model struct {
 	exhausted   bool
 }
 
-func New(global router.GlobalContext) tea.Model {
+func New(global router.GlobalContext, board db.Leaderboard) tea.Model {
 	filters := make([]boardFilter, 1, 1+len(global.Games))
 	filters[0] = boardFilter{label: filterAll}
 	for _, mod := range global.Games {
 		filters = append(filters, boardFilter{label: mod.Name, slug: mod.Slug})
 	}
-	return &model{global: global, filters: filters, loading: true}
+	return &model{global: global, board: board, filters: filters, loading: true}
 }
 
 type loadedMsg struct {
@@ -68,7 +69,7 @@ type loadedMsg struct {
 	err      error
 	gameSlug string
 	wantPage int
-	limit    int
+	more     bool
 }
 
 func (m *model) gameFilter() string {
@@ -85,7 +86,7 @@ func (m *model) rowsPerPage() int {
 }
 
 func (m *model) pageLayout() (rows int, compact bool) {
-	budget := views.ScreenContentHeight(m.global, screenTitle, m.actions())
+	budget := views.ScreenContentHeight(m.global.Terminal, screenTitle, m.actions())
 	chrome := fullChrome
 	if budget-fullChrome < minRowsPerPage {
 		chrome, compact = compactChrome, true
@@ -102,11 +103,10 @@ func (m *model) pageCount() int {
 }
 
 func (m *model) rowsToFetch(page int) int {
-	rows := m.rowsPerPage()
-	if page*rows < len(m.rankings) || m.exhausted {
+	if m.exhausted {
 		return 0
 	}
-	need := min(max((page+1)*rows, maxRowsPerPage), db.MaxLeaderboardRows)
+	need := min(max((page+1)*m.rowsPerPage(), maxRowsPerPage), db.MaxLeaderboardRows)
 	if need <= len(m.rankings) {
 		return 0
 	}
@@ -120,12 +120,14 @@ func (m *model) load(limit, wantPage int) tea.Cmd {
 	}
 	m.querying = true
 	gameSlug := m.gameFilter()
-	reqCtx, leaderboard := m.global.RequestContext(), m.global.Leaderboard
+	reqCtx, board := m.global.RequestContext(), m.board
 	return m.global.Load(func() tea.Msg {
 		ctx, cancel := context.WithTimeout(reqCtx, views.RequestTimeout)
 		defer cancel()
-		rankings, err := leaderboard.BestPlayers(ctx, gameSlug, limit)
-		return loadedMsg{rankings: rankings, err: err, gameSlug: gameSlug, wantPage: wantPage, limit: limit}
+		withOneToSpare := min(limit+1, db.MaxLeaderboardRows)
+		rankings, err := board.BestPlayers(ctx, gameSlug, withOneToSpare)
+		shown := rankings[:min(limit, len(rankings))]
+		return loadedMsg{rankings: shown, err: err, gameSlug: gameSlug, wantPage: wantPage, more: len(rankings) > limit}
 	})
 }
 
@@ -176,7 +178,7 @@ func (m *model) goPage(delta int) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if handled, cmd := views.HandleCommonMsg(msg, &m.global); handled {
+	if cmd, handled := views.HandleCommonMsg(msg, &m.global); handled {
 		m.page = min(m.page, m.pageCount()-1)
 		return m, cmd
 	}
@@ -202,7 +204,7 @@ func (m *model) applyLoaded(msg loadedMsg) tea.Cmd {
 		slog.ErrorContext(m.global.RequestContext(), "database error while fetching leaderboard", "error", msg.err)
 		return nil
 	}
-	m.exhausted = len(msg.rankings) < msg.limit || len(msg.rankings) >= db.MaxLeaderboardRows
+	m.exhausted = !msg.more
 	m.page = min(msg.wantPage, max(m.pageCount()-1, 0))
 	return nil
 }
@@ -240,7 +242,7 @@ func (m *model) actions() []styles.Hint {
 }
 
 func (m *model) View() tea.View {
-	return tea.NewView(views.RenderScreen(m.global, screenTitle, m.actions(), func(int) string {
+	return tea.NewView(views.RenderScreen(m.global.Terminal, screenTitle, m.actions(), func(int) string {
 		switch {
 		case m.err != nil:
 			return m.renderError()
@@ -259,7 +261,7 @@ func (m *model) renderError() string {
 }
 
 func (m *model) renderLoading() string {
-	return "Loading leaderboard."
+	return "Loading leaderboard..."
 }
 
 func (m *model) renderEmpty() string {
@@ -304,9 +306,12 @@ func (m *model) renderRankings(contentWidth int) string {
 
 func (m *model) pagerLine(start, end int) string {
 	if m.loading {
-		return "loading…"
+		return "loading..."
 	}
-	return fmt.Sprintf("page %d/%d  ranks %d-%d of %d", m.page+1, m.pageCount(), start+1, end, len(m.rankings))
+	if !m.exhausted {
+		return fmt.Sprintf("page %d · ranks %d-%d, more below", m.page+1, start+1, end)
+	}
+	return fmt.Sprintf("page %d/%d · ranks %d-%d of %d", m.page+1, m.pageCount(), start+1, end, len(m.rankings))
 }
 
 func (m *model) renderPlayerRow(tbl components.Table, index int, r db.Ranking) string {

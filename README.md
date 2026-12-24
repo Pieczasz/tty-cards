@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/github/license/Pieczasz/tty-cards)](./LICENSE)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/Pieczasz/tty-cards/test.yml?branch=main)](https://github.com/Pieczasz/tty-cards/actions)
 
-**Multiplayer card games over SSH.** No download, no browser, no sign-up form.
+**Multiplayer card games over SSH.** Nothing to install or sign up for.
 
 ```
 ssh tty.cards
@@ -12,8 +12,11 @@ ssh tty.cards
 
 Your SSH key is your account. The name you log in with the first time is yours
 from then on (`ssh you@tty.cards`; 2 to 16 letters, digits or underscores). You
-get a full terminal UI, a lobby of open tables, and real people on the other side
+get a full terminal UI, a list of open lobbies, and real people on the other side
 of the felt.
+
+If it says `Permission denied (publickey)`, you have no key yet. Run `ssh-keygen`,
+press enter at every question, and try again. Keep that key: a new one is a new account.
 
 <p align="center"><img src="docs/img/finale.gif" alt="The last hand of a poker match, then the finale: the podium rises, an ace turns over, confetti falls and the final standings appear" width="760"></p>
 
@@ -38,14 +41,15 @@ of the felt.
 |---|---|---|
 | **Crazy Eights** | 2-6 | Match the rank or the suit. An eight is wild and names the next suit. First empty hand wins. |
 | **Poker** (Texas Hold'em) | 2-9 | No-limit, 10 hands, 1000 chips, blinds 25/50, real side pots. Most chips at the end wins. |
-| **Uno** | 2-10 | Match colour, number or symbol. Skips, Reverses and the draw cards do what you expect. |
+| **Uno** | 2-10 | Match color, number or symbol. Skips, Reverses and the draw cards do what you expect. |
 | **Hearts** | 4 | Pass three, 2♣ leads, follow suit, dodge the hearts and the queen of spades. Or shoot the moon. When someone reaches 100, the lowest score wins. |
 | **Gin Rummy** | 2 | Draw, meld, discard. Knock at 10 deadwood or less, go gin at 0, get undercut on a tie. Played to 100. |
 
 Every table is **casual** (history only) or **ranked** (Elo). Create one, share
-its 8-character code or leave it public in the browser, and press Ready.
+its 8-character code or make it public so anyone can find it. The game starts once
+everyone has pressed `r` for ready.
 
-### House rules worth knowing
+### House rules
 
 Card games have a hundred variants. These are the ones this server plays.
 
@@ -56,7 +60,7 @@ Card games have a hundred variants. These are the ones this server plays.
   seat passes in a row, the hand ends and the fewest cards wins (a tie is a draw).
 - Crazy Eights deals seven cards at every table size and never opens on an eight.
 - Uno never opens on a wild. There is no "UNO!" call and no challenge: a Wild
-  Draw Four is simply refused while you hold a card of the current colour.
+  Draw Four is simply refused while you hold a card of the current color.
 - Everyone behind the winner is placed by cards left. In Uno, a Draw Two or Wild
   Draw Four played as the last card is drawn before counting.
 - An opening Skip or Draw Two in Uno hits the first player, and an opening Reverse
@@ -160,18 +164,20 @@ docker compose up -d --build
 ssh -p 22 you@localhost
 ```
 
-Just the server, against a local Postgres:
+Just the server, against a local Postgres 18 with an empty database named `tty_cards`:
 
 ```bash
-export DB_DSN='postgres://postgres:PASSWORD@localhost:5432/tty_cards?sslmode=disable'
+export DB_PASSWORD=PASSWORD    # the server reads the DB_* variables, make migrate-up reads DB_DSN
+export DB_DSN="postgres://postgres:$DB_PASSWORD@localhost:5432/tty_cards?sslmode=disable"
 make install-tools migrate-up build
 PROXY_PROTOCOL=false ./bin/server
-ssh -p 6969 you@localhost
+ssh -p 6969 you@localhost      # in another terminal
 ```
 
 `./scripts/dev-session.sh` opens four players (alice, bob, carol, dave) in a tmux
 session, each with its own key in `~/.ssh/tty-cards-dev` (created on first run), which
-is the quickest way to play against yourself. `TC_PLAYERS="alice bob"` picks fewer.
+is the quickest way to play against yourself. `TC_PLAYERS="alice bob"` picks fewer. It
+connects to port 22, the compose stack; `TC_PORT=6969` reaches a server run on its own.
 
 Deploying for real: [`docs/operations.md`](docs/operations.md).
 
@@ -179,7 +185,7 @@ Deploying for real: [`docs/operations.md`](docs/operations.md).
 
 ```bash
 make test-short        # unit tests, no Docker
-make test              # the unit tests again, with -race
+make test              # the same and the slow ones test-short skips
 make test-integration  # Postgres via testcontainers (needs Docker)
 make lint              # golangci-lint, both build tags
 make ci                # what CI runs: fmt, fix, lint, deadcode, semgrep, 95% coverage gate, build

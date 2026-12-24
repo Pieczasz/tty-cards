@@ -8,6 +8,7 @@ import (
 
 	"github.com/Pieczasz/tty-cards/internal/game"
 	logic "github.com/Pieczasz/tty-cards/internal/game/hearts"
+	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 
 	tea "charm.land/bubbletea/v2"
@@ -29,16 +30,16 @@ func (m *model) handleKey(key string) tea.Cmd {
 	}
 
 	switch key {
-	case "space":
+	case components.KeySpace:
 		m.togglePassSelection()
-	case "enter":
+	case components.KeyEnter:
 		m.handleEnter()
 	}
 	return nil
 }
 
 func (m *model) togglePassSelection() {
-	if m.phase != logic.PhasePassing || !m.Base.MyTurn {
+	if m.handPhase != logic.PhasePassing || !m.Base.MyTurn {
 		return
 	}
 	card, ok := m.SelectedCard()
@@ -58,16 +59,11 @@ func (m *model) togglePassSelection() {
 }
 
 func (m *model) handleEnter() {
-	if m.phase == logic.PhaseHandOver && !m.matchComplete {
-		if m.Base.MyTurn {
-			m.submit(logic.ActionNextHand{})
-		}
+	if m.handPhase == logic.PhaseHandOver && !m.matchComplete {
+		m.submit(logic.ActionNextHand{})
 		return
 	}
-	if !m.Base.MyTurn {
-		return
-	}
-	if m.phase == logic.PhasePassing {
+	if m.handPhase == logic.PhasePassing {
 		m.submitPass()
 		return
 	}
@@ -76,10 +72,10 @@ func (m *model) handleEnter() {
 	}
 }
 
-var errNeedThreeCards = fmt.Errorf("select exactly %d cards (space to toggle)", logic.CardsToPass)
+var errNeedThreeCards = fmt.Errorf("pick exactly %d cards with space", logic.CardsToPass)
 
 func (m *model) submitPass() {
-	if len(m.passSelected) != logic.CardsToPass {
+	if m.Base.MyTurn && len(m.passSelected) != logic.CardsToPass {
 		m.Refuse(errNeedThreeCards)
 		return
 	}
@@ -87,7 +83,7 @@ func (m *model) submitPass() {
 }
 
 func (m *model) submit(action game.Action) {
-	if m.Submit(action) == nil {
+	if m.SubmitOnTurn(action) {
 		m.clearPassSelection()
 	}
 }

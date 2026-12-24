@@ -90,8 +90,7 @@ func TestFinalizeFailureAtAnyStepWritesNothing(t *testing.T) {
 		{`UPDATE "rankings" SET "deleted_at"`, "revive rankings"},
 		{`INSERT INTO "rankings"`, "seed rankings"},
 		{`FOR UPDATE`, "fetch rankings"},
-		{`matches.ranked`, "query recent pairings"},
-		{`FROM "match_participants" WHERE match_id IN`, "query pairing participants"},
+		{`FROM "match_participants" WHERE user_id IN`, "query recent pairings"},
 		{`UPDATE "rankings" SET "elo"`, "update ranking"},
 		{`INSERT INTO "matches"`, "create match"},
 	}

@@ -58,7 +58,7 @@ func TestStandings_LeavingForfeitsTheMatchButNotTheChipsWon(t *testing.T) {
 		extra.Seats["p1"].Chips = 700
 		extra.Seats["p2"].Chips = 1600
 		extra.Seats["p3"].Chips = 700
-		extra.handStartChips = chipsInPlay(extra)
+		extra.handStartChips = extra.chipsInPlay()
 	})
 
 	engine.RemovePlayer("p2")
@@ -138,7 +138,7 @@ func tableWithChips(stacks ...uint) (*game.State, *State) {
 		players = append(players, &game.Player{ID: id})
 		extra.Seats[id] = &Seat{Chips: chips}
 	}
-	extra.handStartChips = chipsInPlay(extra)
+	extra.handStartChips = extra.chipsInPlay()
 	state := game.NewState(&Rules{}, players, deck.Standard())
 	state.Extra = extra
 	state.Phase = game.Playing
@@ -156,11 +156,11 @@ func TestBeginHand_ShortBlindsDoNotMakeTheTableLookHeadsUp(t *testing.T) {
 	assert.Equal(t, 3, state.CurrentTurn, "the seat after the big blind is under the gun, not the button")
 }
 
-func TestBeginHandOrFinish_ClosesAHandTheDealAlreadyFinished(t *testing.T) {
+func TestBeginHand_ClosesAHandTheDealAlreadyFinished(t *testing.T) {
 	t.Parallel()
 	state, extra := tableWithChips(20, 20)
 
-	require.NoError(t, beginHandOrFinish(state, extra, 0))
+	require.NoError(t, beginHand(state, extra, 0))
 
 	require.True(t, extra.HandComplete(), "nobody could act, so the board ran out")
 	assert.Equal(t, PhaseShowdown, extra.Phase, "the hand was closed, not left hanging")
@@ -190,7 +190,7 @@ func TestBeginHand_ABlindThatCoversTheOtherAllInRunsTheBoardOutWithNobodyOnTurn(
 			state, extra := tableWithChips(tt.button, tt.bigBlind)
 			atStake := min(tt.button, tt.bigBlind)
 
-			require.NoError(t, beginHandOrFinish(state, extra, 0))
+			require.NoError(t, beginHand(state, extra, 0))
 
 			require.True(t, extra.HandComplete(), "neither seat has a decision to make")
 			assert.True(t, extra.ReachedShowdown, "the hand is shown down, not folded")
@@ -226,7 +226,7 @@ func TestFinishHand_StampsTheHandAPlayerWentOutOn(t *testing.T) {
 
 	extra.HandNumber = 5
 	extra.Seats["p2"].Chips = 0
-	extra.handStartChips = chipsInPlay(extra)
+	extra.handStartChips = extra.chipsInPlay()
 	finishHand(state, extra)
 	assert.Equal(t, map[string]int{"p1": 4, "p2": 5}, bustedAt(extra))
 }
@@ -377,12 +377,12 @@ func TestChipConservation_AZeroBaselineIsNotExempt(t *testing.T) {
 	t.Parallel()
 	extra := &State{Seats: seatsWithChips(map[string]uint{"a": 100, "b": 100})}
 
-	require.ErrorIs(t, checkChipConservation(extra), errChipsBroken)
+	require.ErrorIs(t, extra.checkChipConservation(), errChipsBroken)
 }
 
 func TestChipConservation_APotNobodyWonEndsTheMatch(t *testing.T) {
 	t.Parallel()
 	extra := &State{Seats: seatsWithChips(map[string]uint{"a": 100, "b": 100}), Pool: 50, handStartChips: 250}
 
-	require.ErrorIs(t, checkChipConservation(extra), errChipsInPot)
+	require.ErrorIs(t, extra.checkChipConservation(), errChipsInPot)
 }

@@ -32,7 +32,7 @@ func loaded(t *testing.T, msg profileLoadedMsg) *model {
 	t.Helper()
 	global := router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 40,
 		Games: catalog.Modules(catalog.Games)}
-	updated, _ := New(global).Update(msg)
+	updated, _ := New(global, nil).Update(msg)
 	m, ok := updated.(*model)
 	require.True(t, ok)
 	return m
@@ -185,13 +185,13 @@ func TestView_FitsTheTerminal(t *testing.T) {
 				Theme: styles.NewTheme(true), Width: size.Width, Height: size.Height,
 				Player: lobby.NewPlayer(&db.User{ID: testutil.UID(99), Username: "alice"}),
 			}
-			updated, _ := New(global).Update(profileLoadedMsg{user: user, history: history})
+			updated, _ := New(global, nil).Update(profileLoadedMsg{user: user, history: history})
 			m, ok := updated.(*model)
 			require.True(t, ok)
 
 			states := map[string]*model{"tables": m}
 			refused := *m
-			refused.notice = "Leave your table before deleting your account."
+			refused.notice = "Leave your lobby before deleting your account."
 			states["refused"] = &refused
 			confirming := *m
 			confirming.phase = deleteConfirming
@@ -302,7 +302,7 @@ func TestInit(t *testing.T) {
 
 	t.Run("no user yet means no query", func(t *testing.T) {
 		t.Parallel()
-		assert.Nil(t, New(router.GlobalContext{}).Init())
+		assert.Nil(t, New(router.GlobalContext{}, nil).Init())
 	})
 
 	t.Run("a signed-in user loads their own profile", func(t *testing.T) {
@@ -317,7 +317,7 @@ func TestInit(t *testing.T) {
 		}
 		user := alice()
 
-		cmd := New(router.GlobalContext{Player: lobby.NewPlayer(user), Profiles: repo}).Init()
+		cmd := New(router.GlobalContext{Player: lobby.NewPlayer(user)}, repo).Init()
 		require.NotNil(t, cmd)
 		_, ok := cmd().(profileLoadedMsg)
 
@@ -413,7 +413,7 @@ func TestRankingRows_TruncatesInsideItsBudget(t *testing.T) {
 		empty := loaded(t, profileLoadedMsg{user: &db.User{Username: "newbie"}})
 		rows := empty.rankingRows(5)
 		require.Len(t, rows, 2)
-		assert.Contains(t, rows[1], "No games yet.")
+		assert.Contains(t, rows[1], "No ratings yet.")
 	})
 }
 
@@ -486,15 +486,15 @@ func TestResultPlain(t *testing.T) {
 		want string
 	}{
 		{name: "casual", h: db.MatchParticipant{EloDelta: 12}, want: "casual game"},
-		{name: "gain", h: db.MatchParticipant{EloDelta: 12, Match: db.Match{Ranked: true}}, want: "Elo +12"},
-		{name: "loss", h: db.MatchParticipant{EloDelta: -8, Match: db.Match{Ranked: true}}, want: "Elo -8"},
-		{name: "a ranked draw", h: db.MatchParticipant{Match: db.Match{Ranked: true}}, want: "Elo +0"},
+		{name: "gain", h: db.MatchParticipant{EloDelta: 12, Match: db.Match{Ranked: true}}, want: "+12"},
+		{name: "loss", h: db.MatchParticipant{EloDelta: -8, Match: db.Match{Ranked: true}}, want: "-8"},
+		{name: "a ranked draw", h: db.MatchParticipant{Match: db.Match{Ranked: true}}, want: "+0"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, resultPlain(tt.h))
+			assert.Equal(t, tt.want, eloChangePlain(tt.h))
 		})
 	}
 }
@@ -534,9 +534,9 @@ func deletingModel(t *testing.T, err error) (*model, *int) {
 	}}
 	global := router.GlobalContext{
 		Theme: styles.NewTheme(true), Width: 100, Height: 40,
-		Player: lobby.NewPlayer(alice()), Profiles: repo,
+		Player: lobby.NewPlayer(alice()),
 	}
-	updated, _ := New(global).Update(profileLoadedMsg{user: alice()})
+	updated, _ := New(global, repo).Update(profileLoadedMsg{user: alice()})
 	m, ok := updated.(*model)
 	require.True(t, ok)
 	return m, &calls
@@ -726,7 +726,7 @@ func TestUpdate_DeleteRefusedWhileSeated(t *testing.T) {
 	assert.Equal(t, deleteIdle, m.phase, "the confirmation must not even open")
 	assert.Zero(t, *calls)
 	out := tuitest.StripANSI(m.renderContent(20))
-	assert.Contains(t, out, "Leave your table")
+	assert.Contains(t, out, "Leave your lobby")
 	assert.Contains(t, out, "Profile for: alice", "the refusal is a line, not a screen")
 
 	after, _ := m.Update(tuitest.Key("g"))
@@ -768,7 +768,7 @@ func TestRenderConfirm_KeepsThePromptAtTheMinimumSize(t *testing.T) {
 		Theme: styles.NewTheme(true), Width: styles.MinWidth, Height: styles.MinHeight,
 		Player: lobby.NewPlayer(&db.User{ID: testutil.UID(99)}),
 	}
-	m, ok := New(global).(*model)
+	m, ok := New(global, nil).(*model)
 	require.True(t, ok)
 	m.phase = deleteConfirming
 
@@ -796,7 +796,7 @@ func TestRenderContent_StacksBothTablesOnANarrowTallTerminal(t *testing.T) {
 
 func TestView_SaysItIsLoadingUntilTheProfileArrives(t *testing.T) {
 	t.Parallel()
-	m := New(router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 40})
+	m := New(router.GlobalContext{Theme: styles.NewTheme(true), Width: 100, Height: 40}, nil)
 
 	assert.Contains(t, m.View().Content, "Loading profile...")
 }

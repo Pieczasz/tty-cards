@@ -30,7 +30,7 @@ func createTestState() *game.State {
 		Table:      make([]deck.Card, 0),
 		Seats:      seatsWithChips(map[string]uint{"p1": 1000, "p2": 1000, "p3": 1000}),
 	}
-	extra.handStartChips = chipsInPlay(extra)
+	extra.handStartChips = extra.chipsInPlay()
 	state.Extra = extra
 	state.CurrentTurn = 0
 	state.Phase = game.Playing
@@ -242,10 +242,10 @@ func TestRules_CheckWinCondition(t *testing.T) {
 		state := createTestState()
 		extra := gametest.Extra[*State](t, state)
 		extra.Pool = 150
-		extra.handStartChips = chipsInPlay(extra)
+		extra.handStartChips = extra.chipsInPlay()
 		extra.Seats["p2"].Folded = true
 		extra.Seats["p3"].Folded = true
-		require.NoError(t, resolveAfterChange(state, extra, state.CurrentTurn))
+		require.NoError(t, continueHand(state, extra, state.CurrentTurn))
 		assert.True(t, extra.HandComplete())
 		assert.True(t, (&Rules{}).CheckWinCondition(state))
 		assert.Equal(t, uint(1150), extra.Seats["p1"].Chips)
@@ -262,7 +262,7 @@ func TestRules_Standings(t *testing.T) {
 		extra.Seats["p1"].Folded = true
 		extra.Seats["p3"].Folded = true
 
-		assert.Equal(t, []int{1, 1, 1}, placesInOrder((&Rules{}).Standings(state)))
+		assert.Equal(t, []int{1, 1, 1}, gametest.Places((&Rules{}).Standings(state)))
 	})
 
 	t.Run("equal stacks are a draw listed in id order, whoever held the best hand", func(t *testing.T) {
@@ -295,16 +295,8 @@ func TestRules_Standings(t *testing.T) {
 		assert.Equal(t, "p1", standings[0].Player.ID)
 		assert.Equal(t, "p2", standings[1].Player.ID)
 		assert.Equal(t, "p3", standings[2].Player.ID)
-		assert.Equal(t, []int{1, 1, 1}, placesInOrder(standings))
+		assert.Equal(t, []int{1, 1, 1}, gametest.Places(standings))
 	})
-}
-
-func placesInOrder(standings []game.Standing) []int {
-	places := make([]int, len(standings))
-	for i, s := range standings {
-		places[i] = s.Place
-	}
-	return places
 }
 
 func BenchmarkPlayFullMatch(b *testing.B) {

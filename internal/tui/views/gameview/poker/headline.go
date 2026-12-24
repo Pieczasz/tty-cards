@@ -7,14 +7,12 @@ import (
 
 	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
+	"github.com/Pieczasz/tty-cards/internal/tui/views"
 	"github.com/Pieczasz/tty-cards/internal/tui/views/gameview"
-
-	"github.com/charmbracelet/x/ansi"
 )
 
 const (
-	shortNameWidth = 12
-	potSeparator   = " · "
+	factSeparator = " · "
 )
 
 type wording struct {
@@ -41,13 +39,13 @@ func (m *model) handResults() []string {
 	var results []string
 	for _, w := range wordings {
 		clauses := m.potClauses(w)
-		results = append(results, strings.Join(clauses, potSeparator))
+		results = append(results, strings.Join(clauses, factSeparator))
 		if len(clauses) > 1 {
 			results = append(results, joinLines(clauses...))
 		}
 	}
-	tersest := strings.Join(m.potClauses(wording{names: listShortNames}), potSeparator)
-	return append(results, truncate(tersest, gameview.HandOverWidth(m.Global)))
+	tersest := strings.Join(m.potClauses(wording{names: listShortNames}), factSeparator)
+	return append(results, styles.Truncate(tersest, gameview.HandOverWidth(m.Global.Terminal)))
 }
 
 func (m *model) potClauses(w wording) []string {
@@ -115,19 +113,11 @@ func withArticle(hand string) string {
 }
 
 func listNames(names []string) string {
-	last := len(names) - 1
-	if last <= 0 {
-		return strings.Join(names, "")
-	}
-	return strings.Join(names[:last], ", ") + " and " + names[last]
+	return views.WordList(names, "and")
 }
 
 func listShortNames(names []string) string {
-	short := make([]string, len(names))
-	for i, n := range names {
-		short[i] = truncate(n, shortNameWidth)
-	}
-	return listNames(short)
+	return listNames(gameview.ShortNames(names))
 }
 
 func countNames(names []string) string {
@@ -135,17 +125,4 @@ func countNames(names []string) string {
 		return listShortNames(names)
 	}
 	return fmt.Sprintf("%d players", len(names))
-}
-
-func truncate(s string, width int) string {
-	return ansi.Truncate(s, width, "…")
-}
-
-func firstFitting(width int, lines ...string) string {
-	for _, line := range lines {
-		if styles.Width(line) <= width {
-			return line
-		}
-	}
-	return lines[len(lines)-1]
 }

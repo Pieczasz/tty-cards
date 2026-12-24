@@ -18,12 +18,15 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
+const unlimitedRows = 0
+
 func fanFits(maxRows int) bool {
-	return maxRows <= 0 || maxRows > components.FanRows
+	return maxRows <= unlimitedRows || maxRows > components.FanRows
 }
 
 func FansHand(handSize, maxWidth, maxRows int) bool {
-	return handSize > 0 && components.FanTuck(handSize, cursorOnly, maxWidth) != 0 && fanFits(maxRows)
+	_, fitsWidth := components.FanTuck(handSize, cursorOnly, maxWidth)
+	return handSize > 0 && fitsWidth && fanFits(maxRows)
 }
 
 const cursorOnly = 1
@@ -44,9 +47,11 @@ func RenderHand(t *styles.Theme, h Hand, maxWidth, maxRows int) string {
 	if len(h.Cards) == 0 {
 		return ""
 	}
-	tuck := components.FanTuck(len(h.Cards), h.raised(), maxWidth)
-	if tuck == 0 || !fanFits(maxRows) {
-		return components.RenderStrip(t, h.Pack, h.Cards, h.Staged, h.Cursor, maxWidth, maxRows)
+	tuck, fitsWidth := components.FanTuck(len(h.Cards), h.raised(), maxWidth)
+	if !fitsWidth || !fanFits(maxRows) {
+		return components.Strip{
+			Pack: h.Pack, Cards: h.Cards, Staged: h.Staged, Cursor: h.Cursor, MaxWidth: maxWidth, MaxRows: maxRows,
+		}.Render(t)
 	}
 	picked := h.picked()
 	return styles.JoinVertical(lg.Left,
@@ -234,21 +239,26 @@ func (s *Session) RenderHero(hand Hand, rows int) string {
 	t := s.Global.Palette()
 	hand.Cards, hand.Cursor = s.Base.Hand, s.Selected
 	return RenderHeroBand(t, s.ActionErr,
-		RenderStatus(t, s.Base.CurrentPlayerName, s.Base.MyTurn, s.Base.TurnRemaining),
+		RenderStatus(t, s.Base.CurrentPlayerName, s.Base.MyTurn, s.statusClock()),
 		RenderHand(t, hand, HandWidth(s.Global.Width), rows))
 }
 
-func RenderStatus(t *styles.Theme, currentPlayer string, isMyTurn bool, remaining time.Duration) string {
-	statusStyle := t.Dim.MarginTop(1).MarginBottom(1)
-	statusStr := "Current turn: " + currentPlayer
-	if isMyTurn {
-		statusStyle = statusStyle.Foreground(t.Success).Bold(true)
-		statusStr = "> YOUR TURN <"
-		if clock := RenderTurnClock(t, remaining, true); clock != "" {
-			statusStr += "  " + clock
-		}
+func (s *Session) statusClock() time.Duration {
+	if !s.Base.MyTurn && seatsShowTheClock(s.Base, IsCompact(s.Global.Width, s.Global.Height)) {
+		return 0
 	}
-	return statusStyle.Render(statusStr)
+	return s.Base.TurnRemaining
+}
+
+func RenderStatus(t *styles.Theme, currentPlayer string, isMyTurn bool, remaining time.Duration) string {
+	style, status, gap := t.Dim, "Current turn: "+currentPlayer, " "
+	if isMyTurn {
+		style, status, gap = style.Foreground(t.Success).Bold(true), "> YOUR TURN <", "  "
+	}
+	if clock := RenderTurnClock(t, remaining, isMyTurn); clock != "" {
+		status += gap + clock
+	}
+	return style.MarginTop(1).MarginBottom(1).Render(status)
 }
 
 const preciseClockThreshold = 6 * time.Second
@@ -323,8 +333,8 @@ func tickInterval(remaining time.Duration, onTurn bool) time.Duration {
 	}
 }
 
-func RenderWaitingScreen(g router.GlobalContext) string {
-	return renderGameNotice(g, waitingTitle, "Waiting for the game to start...", LeaveHint)
+func RenderWaitingScreen(term router.Terminal) string {
+	return renderGameNotice(term, waitingTitle, "Waiting for the game to start...", LeaveHint)
 }
 
 const (
@@ -332,6 +342,6 @@ const (
 	playingTitle = "Active Game"
 )
 
-func renderGameNotice(g router.GlobalContext, title, content string, hints ...styles.Hint) string {
-	return views.RenderSeatedScreen(g, title, hints, func(int) string { return content })
+func renderGameNotice(term router.Terminal, title, content string, hints ...styles.Hint) string {
+	return views.RenderSeatedScreen(term, title, hints, func(int) string { return content })
 }
