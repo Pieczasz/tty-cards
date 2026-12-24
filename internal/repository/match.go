@@ -450,20 +450,14 @@ func isErased(user db.User) bool {
 }
 
 func ratedPairingsLast24h(tx *gorm.DB, userIDs []uuid.UUID) (map[rating.Pair]int, error) {
-	var matchIDs []uint
-	if err := recentRankedMatches(tx, userIDs, time.Now().Add(-pairingWindow)).
-		Pluck("matches.id", &matchIDs).Error; err != nil {
-		return nil, fmt.Errorf("query recent pairings: %w", err)
-	}
-	if len(matchIDs) == 0 {
-		return rating.PairCounts(nil), nil
-	}
-
+	// An array, not a join or a plain IN: those let Postgres start from every match a seat ever played.
+	todaysRankedMatches := tx.Model(&db.Match{}).Select("id").
+		Where("ranked AND created_at > ?", time.Now().Add(-pairingWindow))
 	var rows []db.MatchParticipant
 	if err := tx.Select("match_id", "user_id", "elo_delta").
-		Where("match_id IN ? AND user_id IN ?", matchIDs, userIDs).
+		Where("user_id IN ? AND match_id = ANY(ARRAY(?))", userIDs, todaysRankedMatches).
 		Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("query pairing participants: %w", err)
+		return nil, fmt.Errorf("query recent pairings: %w", err)
 	}
 	return rating.PairCounts(pastTables(rows)), nil
 }
@@ -474,14 +468,6 @@ func pastTables(rows []db.MatchParticipant) [][]rating.PastSeat {
 		tables[row.MatchID] = append(tables[row.MatchID], rating.PastSeat{UserID: row.UserID, Moved: row.EloDelta != 0})
 	}
 	return slices.Collect(maps.Values(tables))
-}
-
-func recentRankedMatches(tx *gorm.DB, userIDs []uuid.UUID, since time.Time) *gorm.DB {
-	return tx.Model(&db.Match{}).
-		Joins("JOIN match_participants ON match_participants.match_id = matches.id").
-		Where("matches.ranked AND matches.created_at > ? AND match_participants.user_id IN ?",
-			since, userIDs).
-		Distinct()
 }
 
 func lockPairing(tx *gorm.DB, userIDs []uuid.UUID) error {
