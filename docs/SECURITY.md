@@ -78,10 +78,10 @@ closed as "working as intended":
   connection claims a username (`internal/ssh/auth.go`). That is the point of a
   public demo. Running a private instance? Put it behind a firewall, a VPN, or an
   allowlist. Separate limiters cap new accounts per `REGISTRATION_WINDOW` (1h) at
-  `REGISTRATION_LIMIT` (5) per client network, `REGISTRATION_LIMIT_WIDE` (20) per
-  IPv6 /48 (one free tunnel) and `REGISTRATION_GLOBAL_LIMIT` (600) across every
-  network, so this is a rate problem, not an open door. An attacker with enough
-  networks can spend the global ceiling and hold off sign-ups (never logins) for
+  `REGISTRATION_LIMIT` (40 in `compose.yaml`) per client network,
+  `REGISTRATION_LIMIT_WIDE` (40) per IPv6 /48 (one free tunnel) and
+  `REGISTRATION_GLOBAL_LIMIT` (600) across every network, so this is a rate problem,
+  not an open door. An attacker with enough networks can spend the global ceiling and hold off sign-ups (never logins) for
   the window; that is the trade for a bounded users table.
 - **The SSH key fingerprint is the only credential.** Lose the key, lose the
   account. There is no password reset and no second factor.

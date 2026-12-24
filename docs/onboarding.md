@@ -131,7 +131,7 @@ are things a reader coming from a real-time game server would reasonably expect.
 | Expected | Reality |
 |---|---|
 | **Tick rate / FPS, a logic loop decoupled from render** | No game loop and no frame loop exist. The engine advances on `SubmitAction` or a turn timer; the UI redraws on input, a broadcast or the countdown tick |
-| **A worker pool** | None. No `errgroup`, no semaphore, no job queue. Concurrency is bounded by `netutil.LimitListener` and nginx `limit_conn ssh_addr 8` |
+| **A worker pool** | None. No `errgroup`, no semaphore, no job queue. Concurrency is bounded by `netutil.LimitListener` and nginx `limit_conn ssh_addr 30` |
 | **A ring buffer for dropped frames** | Latest-wins on a 256-deep buffered channel per subscriber. Same effect, different mechanism |
 | **A Redis/Valkey scaling boundary, a storage abstraction to swap** | Absent by design. No cache interface, no pub/sub abstraction. The only mention in the repo is a design note in `broadcaster.go` naming Watermill-over-Redis as the upgrade path. `db.UserRepository` and `db.MatchRepository` *are* genuine swap points, but for Postgres, not for a cache |
 | **A matchmaking queue** | None. Tables are found by browsing an Elo-proximity-ranked list capped at 20, or by 8-character code |

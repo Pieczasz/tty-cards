@@ -60,8 +60,8 @@ variables below. Full list with comments: [`.env.example`](../.env.example).
 | `SSH_KEY_PATH` | `.tty-cards/host_key` | host key; compose uses `/data/ssh/server` in the `ssh-keys` volume |
 | `SERVICE_VERSION` | the build's module version | stamped on `service.version` so dashboards can tell deploys apart. Compose passes it through and reports `dev` without it; `scripts/deploy.sh` writes `git describe` into `.env`, so a later `docker compose up -d` keeps it |
 | `RATE_LIMIT_CONNECTIONS` / `RATE_LIMIT_WINDOW` | `5` / `1s` | SSH auth attempts per client network (IPv6 /64), and 16 times that per IPv6 /48. The window is a Go duration |
-| `REGISTRATION_LIMIT` / `REGISTRATION_WINDOW` | `5` / `1h` | new accounts per client network (IPv6 /64) |
-| `REGISTRATION_LIMIT_WIDE` | `20` | new accounts per IPv6 /48 per window; IPv4 stays per address |
+| `REGISTRATION_LIMIT` / `REGISTRATION_WINDOW` | `5` / `1h` | new accounts per client network (IPv6 /64); compose sets the limit to 40 |
+| `REGISTRATION_LIMIT_WIDE` | `20` | new accounts per IPv6 /48 per window. An IPv4 address spends this one too, so keep it at or above `REGISTRATION_LIMIT`; compose sets 40 |
 | `REGISTRATION_GLOBAL_LIMIT` | `600` | new accounts across every network per window |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | `localhost` / `5432` / `tty_cards` | compose: `db`, `5432`, `${DB_NAME:-tty_cards}` |
 | `DB_USER` | `postgres` | a bare binary only. Compose always logs in as `tty_cards`, which is not a superuser ([below](#the-applications-database-role)) |
