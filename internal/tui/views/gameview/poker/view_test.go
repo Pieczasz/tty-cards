@@ -12,6 +12,7 @@ import (
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
+	"github.com/Pieczasz/tty-cards/internal/game/gametest"
 	logic "github.com/Pieczasz/tty-cards/internal/game/poker"
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
@@ -202,14 +203,14 @@ func TestView_FitsTheTerminal(t *testing.T) {
 			m.raiseAmount = 200
 		},
 		"the hand over":  func(m *model) { m.handComplete = true },
-		"the match over": func(m *model) { m.handComplete, m.matchComplete = true, true },
+		"the match over": func(m *model) { finishMatch(t, m) },
 		"the busiest hand over": func(m *model) {
 			m.handComplete = true
 			crowdTheResult(m)
 		},
 		"the busiest match over": func(m *model) {
-			finishMatch(m)
 			crowdTheResult(m)
+			finishMatch(t, m, "p1")
 		},
 	}
 
@@ -231,15 +232,29 @@ func TestView_FitsTheTerminal(t *testing.T) {
 	}
 }
 
-func finishMatch(m *model) {
-	m.handComplete, m.matchComplete = true, true
-	m.Base.Phase = game.Finished
-	m.Base.EndReason = game.EndReasonWin
-	m.Base.WinnerName = m.seats[0].Name
-	m.standings = make([]logic.Placing, len(m.seats))
+func finishMatch(t *testing.T, m *model, leavers ...string) {
+	t.Helper()
+	heroID := m.heroSeat().PlayerID
+	players := make([]*game.Player, len(m.seats))
 	for i, s := range m.seats {
-		m.standings[i] = logic.Placing{SeatView: s, Place: i + 1}
+		players[i] = &game.Player{ID: s.PlayerID, Name: s.Name}
 	}
+	engine := gametest.StartTable(t, &logic.Rules{}, players)
+	for _, id := range leavers {
+		engine.RemovePlayer(id)
+	}
+	engine.WithState(func(state *game.State) {
+		for _, s := range m.seats {
+			extra(t, state).Seats[s.PlayerID].Chips = s.Chips
+		}
+		state.Phase = game.Finished
+	})
+
+	m.handComplete, m.matchComplete = true, true
+	m.Session = gameview.NewSession(m.Global, game.Bind(engine, heroID), "poker", flavour)
+	t.Cleanup(m.Close)
+	m.Sync(func(state *game.State) { m.standings = logic.MatchStandings(state, heroID) })
+	m.Base.EndReason, m.Base.WinnerName = game.EndReasonWin, m.seats[0].Name
 }
 
 func crowdTheResult(m *model) {
@@ -250,11 +265,10 @@ func crowdTheResult(m *model) {
 		{Amount: 900, Winners: []string{"sixteen_chars_bb", "sixteen_chars_cc"}, Hand: "two pair"},
 		{Amount: 300, Winners: []string{"sixteen_chars_dd"}},
 	}
-	for i := range m.standings {
-		m.standings[i].Name = long
-		m.standings[i].Chips = 8650
-		m.standings[i].Hole = []deck.Card{{Rank: deck.Ten, Suit: deck.Spades}, {Rank: deck.Ten, Suit: deck.Hearts}}
-		m.standings[i].Left = true
+	for i := range m.seats {
+		m.seats[i].Name = long
+		m.seats[i].Chips = 8650
+		m.seats[i].Hole = []deck.Card{{Rank: deck.Ten, Suit: deck.Spades}, {Rank: deck.Ten, Suit: deck.Hearts}}
 	}
 }
 
@@ -265,10 +279,9 @@ func TestRenderHandOver_TheMatchOverRanksTheTableAndKeepsTheDecidingHand(t *test
 		t.Run(size.Name, func(t *testing.T) {
 			t.Parallel()
 			m := tableOf(size.Width, size.Height, 9)
-			finishMatch(m)
-			m.standings[2].Place = 2
-			m.standings[3].Chips, m.standings[3].Folded = 0, true
-			m.standings[8].Left = true
+			m.seats[2].Chips = m.seats[1].Chips
+			m.seats[7].Chips = 0
+			finishMatch(t, m, "p8")
 
 			out := tuitest.StripANSI(m.View().Content)
 
@@ -277,8 +290,8 @@ func TestRenderHandOver_TheMatchOverRanksTheTableAndKeepsTheDecidingHand(t *test
 			assert.Regexp(t, `player +cards +match +chips`, out)
 			assert.Regexp(t, `1\. player_0 .* -500 +500`, out)
 			assert.Regexp(t, `2\. player_1 +-540 +460`, out)
-			assert.Regexp(t, `2\. player_2 +-580 +420`, out, "a shared place is shown as shared")
-			assert.Regexp(t, `4\. player_3 +out -1000 +0`, out)
+			assert.Regexp(t, `2\. player_2 +-540 +460`, out, "a shared place is shown as shared")
+			assert.Regexp(t, `8\. player_7 +out -1000 +0`, out)
 			assert.Regexp(t, `9\. player_8 +left -820 +180`, out)
 			assert.NotContains(t, out, "folded")
 			assert.LessOrEqual(t, lg.Width(out), size.Width)
@@ -633,10 +646,8 @@ func TestRenderHandOver_NamesASharedFirstPlace(t *testing.T) {
 
 	m := tableOf(styles.MinWidth, styles.MinHeight, 4)
 	m.seats[0].Name, m.seats[1].Name = "sixteen_chars_aa", "sixteen_chars_bb"
-	m.handComplete, m.matchComplete = true, true
-	m.Base.Phase = game.Finished
-	m.Base.EndReason = game.EndReasonWin
-	m.coWinners = []string{"sixteen_chars_aa", "sixteen_chars_bb"}
+	m.seats[1].Chips = m.seats[0].Chips
+	finishMatch(t, m)
 
 	out := tuitest.StripANSI(m.View().Content)
 	assert.Contains(t, out, "MATCH COMPLETE - tie for first")
