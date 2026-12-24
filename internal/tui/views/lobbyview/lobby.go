@@ -1,4 +1,4 @@
-// Package lobbyview holds the three lobby screens: creating a table, finding one, and the waiting room.
+// Package lobbyview holds the three lobby screens: creating a lobby, finding one, and waiting in it.
 package lobbyview
 
 import (
@@ -237,9 +237,9 @@ func (m *model) removalNotice() string {
 		return ""
 	}
 	if leader := open.Snapshot().Leader.Player; leader != nil {
-		return "You were removed from the table by " + leader.DisplayName() + "."
+		return "You were removed from the lobby by " + leader.DisplayName() + "."
 	}
-	return "You were removed from the table."
+	return "You were removed from the lobby."
 }
 
 func (m *model) handleLeaveConfirm(key string) (tea.Model, tea.Cmd) {

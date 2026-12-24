@@ -340,7 +340,7 @@ func TestView_OffTurnHintsOfferNoPlayKeys(t *testing.T) {
 		for _, key := range []string{"draw stock", "take discard", "enter discard", "knock"} {
 			assert.NotContains(t, out, key, "phase %v", phase)
 		}
-		assert.Contains(t, out, "←/→ pick", "phase %v: the cursor still moves", phase)
+		assert.Contains(t, out, "←/→ select", "phase %v: the cursor still moves", phase)
 	}
 }
 
@@ -379,13 +379,13 @@ func TestView_NextHandHintOnlyWhenOnTurn(t *testing.T) {
 	t.Parallel()
 	m := viewAt(80, 24)
 	m.handPhase = logic.PhaseHandOver
-	m.Base.MyTurn = false
+	m.Base.MyTurn, m.Base.CurrentPlayerName = false, "bob"
 
-	assert.NotContains(t, tuitest.StripANSI(m.View().Content), "enter next hand")
-	assert.Contains(t, tuitest.StripANSI(m.View().Content), "waiting for the next hand")
+	assert.NotContains(t, tuitest.StripANSI(m.View().Content), "enter deal hand 4")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "waiting for bob to deal hand 4")
 
 	m.Base.MyTurn = true
-	assert.Contains(t, tuitest.StripANSI(m.View().Content), "enter next hand")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "enter deal hand 4")
 }
 
 func TestView_ForfeitShowsTheScoreboard(t *testing.T) {
@@ -453,7 +453,7 @@ func TestView_HandOverKeepsTheHeadlineAtEverySize(t *testing.T) {
 			assert.Contains(t, out, "HAND 3 COMPLETE")
 			assert.Contains(t, out, "KNOCK")
 			assert.Contains(t, out, "alice +14")
-			assert.Contains(t, out, "enter next hand")
+			assert.Contains(t, out, "enter deal hand 4")
 		})
 	}
 }
@@ -512,9 +512,9 @@ func TestRenderOutcome_SaysWhoKnockedAndWhatEachSeatWasLeftWith(t *testing.T) {
 		result *logic.HandResult
 		want   string
 	}{
-		"a knock":     {result: knockResult(), want: "alice knocked on 5 · bob left with 19"},
-		"an undercut": {result: undercut, want: "bob knocked on 9 · alice left with 5"},
-		"a gin":       {result: ginResult(), want: "alice went gin · bob left with 19"},
+		"a knock":     {result: knockResult(), want: "alice knocked on 5 · bob held 19"},
+		"an undercut": {result: undercut, want: "bob knocked on 9 · alice held 5"},
+		"a gin":       {result: ginResult(), want: "alice went gin · bob held 19"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

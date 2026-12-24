@@ -24,7 +24,7 @@ const (
 var (
 	keyHintsDraw    = []styles.Hint{{Key: "s", Label: "draw stock"}, {Key: "t", Label: "take discard"}, gameview.LeaveHint}
 	keyHintsDiscard = []styles.Hint{
-		gameview.PickHint, gameview.JumpHint, {Key: components.KeyEnter, Label: "discard"}, {Key: "k", Label: "knock"}, gameview.LeaveHint,
+		gameview.SelectHint, gameview.JumpHint, {Key: components.KeyEnter, Label: "discard"}, {Key: "k", Label: "knock"}, gameview.LeaveHint,
 	}
 	keyHintsLeave = []styles.Hint{gameview.LeaveHint}
 )
@@ -110,7 +110,7 @@ func (m *model) renderScoreboard() string {
 		Subtitle: m.renderOutcome(),
 		Header:   fmt.Sprintf("%-*s  %9s", nameColumnWidth, "player", "total"),
 		Rows:     m.scoreRows(),
-		Hints:    m.NextHandHints(),
+		Hints:    m.DealHints(m.handNumber+1, gameview.LeaveHint),
 	}
 	h.ApplyMatchEnd(m.Base, m.matchComplete)
 	if m.Base.EndReason == game.EndReasonForfeit {
@@ -207,7 +207,7 @@ func (m *model) knockLine(result *logic.HandResult) string {
 		knocked = knocker + " went gin"
 	}
 	return m.Global.Palette().Dim.Render(
-		fmt.Sprintf("%s · %s left with %d", knocked, defender, result.DefenderDeadwoodPoints))
+		fmt.Sprintf("%s · %s held %d", knocked, defender, result.DefenderDeadwoodPoints))
 }
 
 func (m *model) knockerAndDefender(result *logic.HandResult) (knocker, defender string) {

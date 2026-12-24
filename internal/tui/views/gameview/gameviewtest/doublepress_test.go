@@ -94,7 +94,7 @@ func TestDoublePress_OnTheLastHeartsPassIsNotAnError(t *testing.T) {
 	pressEnterTwice(m)
 
 	assert.Contains(t, m.Screen(), "enter play", "the first trick has begun with the two of clubs")
-	assert.NotContains(t, m.Screen(), "select exactly 3 cards")
+	assert.NotContains(t, m.Screen(), "pick exactly 3 cards")
 }
 
 func TestDoublePress_OnAWildDrawFourDoesNotOpenThePickerOnTheNextCard(t *testing.T) {

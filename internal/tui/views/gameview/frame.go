@@ -1,6 +1,8 @@
 package gameview
 
 import (
+	"strconv"
+
 	"github.com/Pieczasz/tty-cards/internal/tui/components"
 	"github.com/Pieczasz/tty-cards/internal/tui/router"
 	"github.com/Pieczasz/tty-cards/internal/tui/styles"
@@ -78,27 +80,26 @@ func maxSideWidth(width int) int {
 }
 
 var (
-	PickHint  = styles.Hint{Key: "←/→", Label: "pick"}
-	JumpHint  = styles.Hint{Key: "0-9", Label: "jump"}
-	LeaveHint = styles.Hint{Key: components.KeyEsc, Label: "leave"}
+	SelectHint = styles.Hint{Key: "←/→", Label: "select"}
+	JumpHint   = styles.Hint{Key: "0-9", Label: "jump"}
+	LeaveHint  = styles.Hint{Key: components.KeyEsc, Label: "leave"}
 
-	handKeyHints    = []styles.Hint{PickHint, JumpHint, {Key: components.KeyEnter, Label: "play"}, {Key: "d", Label: "draw"}, LeaveHint}
-	WaitingKeyHints = []styles.Hint{PickHint, JumpHint, LeaveHint}
+	handKeyHints    = []styles.Hint{SelectHint, JumpHint, {Key: components.KeyEnter, Label: "play"}, {Key: "d", Label: "draw"}, LeaveHint}
+	WaitingKeyHints = []styles.Hint{SelectHint, JumpHint, LeaveHint}
 	pickerKeyHints  = []styles.Hint{
-		{Key: "←/→/↑/↓", Label: "choose"}, {Key: components.KeyEnter, Label: "pick"}, {Key: components.KeyEsc, Label: "back"},
+		{Key: "←/→/↑/↓", Label: "select"}, {Key: components.KeyEnter, Label: "pick"}, {Key: components.KeyEsc, Label: "back"},
 	}
 )
 
-var (
-	nextHandHints  = []styles.Hint{{Key: components.KeyEnter, Label: "next hand"}, LeaveHint}
-	awaitDealHints = []styles.Hint{{Label: "waiting for the next hand"}, LeaveHint}
-)
-
-func (s *Session) NextHandHints() []styles.Hint {
-	if s.Base.MyTurn {
-		return nextHandHints
+func (s *Session) DealHints(nextHand int, leave styles.Hint) []styles.Hint {
+	deal := "deal hand " + strconv.Itoa(nextHand)
+	switch {
+	case s.Base.MyTurn:
+		return []styles.Hint{{Key: components.KeyEnter, Label: deal}, leave}
+	case s.Base.CurrentPlayerName == "":
+		return []styles.Hint{{Label: "waiting for the next hand"}, leave}
 	}
-	return awaitDealHints
+	return []styles.Hint{{Label: "waiting for " + s.Base.CurrentPlayerName + " to " + deal}, leave}
 }
 
 func HandWidth(width int) int {

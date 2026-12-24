@@ -2,11 +2,11 @@ package gameview
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Pieczasz/tty-cards/internal/deck"
 	"github.com/Pieczasz/tty-cards/internal/game"
+	"github.com/Pieczasz/tty-cards/internal/tui/views"
 )
 
 type BaseState struct {
@@ -62,7 +62,7 @@ func (b BaseState) LeaverNames() string {
 	for i, leaver := range b.Leavers {
 		names[i] = leaver.Name
 	}
-	return strings.Join(names, ", ")
+	return views.WordList(names, "and")
 }
 
 func (b BaseState) SeatNames() map[string]string {

@@ -72,7 +72,7 @@ func (m *model) handleEnter() {
 	}
 }
 
-var errNeedThreeCards = fmt.Errorf("select exactly %d cards (space to toggle)", logic.CardsToPass)
+var errNeedThreeCards = fmt.Errorf("pick exactly %d cards with space", logic.CardsToPass)
 
 func (m *model) submitPass() {
 	if m.Base.MyTurn && len(m.passSelected) != logic.CardsToPass {

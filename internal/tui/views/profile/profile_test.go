@@ -191,7 +191,7 @@ func TestView_FitsTheTerminal(t *testing.T) {
 
 			states := map[string]*model{"tables": m}
 			refused := *m
-			refused.notice = "Leave your table before deleting your account."
+			refused.notice = "Leave your lobby before deleting your account."
 			states["refused"] = &refused
 			confirming := *m
 			confirming.phase = deleteConfirming
@@ -413,7 +413,7 @@ func TestRankingRows_TruncatesInsideItsBudget(t *testing.T) {
 		empty := loaded(t, profileLoadedMsg{user: &db.User{Username: "newbie"}})
 		rows := empty.rankingRows(5)
 		require.Len(t, rows, 2)
-		assert.Contains(t, rows[1], "No games yet.")
+		assert.Contains(t, rows[1], "No ratings yet.")
 	})
 }
 
@@ -486,15 +486,15 @@ func TestResultPlain(t *testing.T) {
 		want string
 	}{
 		{name: "casual", h: db.MatchParticipant{EloDelta: 12}, want: "casual game"},
-		{name: "gain", h: db.MatchParticipant{EloDelta: 12, Match: db.Match{Ranked: true}}, want: "Elo +12"},
-		{name: "loss", h: db.MatchParticipant{EloDelta: -8, Match: db.Match{Ranked: true}}, want: "Elo -8"},
-		{name: "a ranked draw", h: db.MatchParticipant{Match: db.Match{Ranked: true}}, want: "Elo +0"},
+		{name: "gain", h: db.MatchParticipant{EloDelta: 12, Match: db.Match{Ranked: true}}, want: "+12"},
+		{name: "loss", h: db.MatchParticipant{EloDelta: -8, Match: db.Match{Ranked: true}}, want: "-8"},
+		{name: "a ranked draw", h: db.MatchParticipant{Match: db.Match{Ranked: true}}, want: "+0"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, resultPlain(tt.h))
+			assert.Equal(t, tt.want, eloChangePlain(tt.h))
 		})
 	}
 }
@@ -726,7 +726,7 @@ func TestUpdate_DeleteRefusedWhileSeated(t *testing.T) {
 	assert.Equal(t, deleteIdle, m.phase, "the confirmation must not even open")
 	assert.Zero(t, *calls)
 	out := tuitest.StripANSI(m.renderContent(20))
-	assert.Contains(t, out, "Leave your table")
+	assert.Contains(t, out, "Leave your lobby")
 	assert.Contains(t, out, "Profile for: alice", "the refusal is a line, not a screen")
 
 	after, _ := m.Update(tuitest.Key("g"))

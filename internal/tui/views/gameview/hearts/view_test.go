@@ -49,15 +49,15 @@ func TestView_NextHandHintOnlyWhenOnTurn(t *testing.T) {
 	t.Parallel()
 	m := &model{
 		Global:    router.GlobalContext{Theme: styles.NewTheme(true), Width: 80, Height: 24},
-		Base:      gameview.BaseState{Phase: game.Playing, Seats: []game.PlayerSnapshot{{ID: "1", Name: "alice"}}},
-		handPhase: logic.PhaseHandOver,
+		Base:      gameview.BaseState{Phase: game.Playing, Seats: []game.PlayerSnapshot{{ID: "1", Name: "alice"}}, CurrentPlayerName: "bob"},
+		handPhase: logic.PhaseHandOver, handNumber: 1,
 	}
 
-	assert.NotContains(t, tuitest.StripANSI(m.View().Content), "enter next hand")
-	assert.Contains(t, tuitest.StripANSI(m.View().Content), "waiting for the next hand")
+	assert.NotContains(t, tuitest.StripANSI(m.View().Content), "enter deal hand 2")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "waiting for bob to deal hand 2")
 
 	m.Base.MyTurn = true
-	assert.Contains(t, tuitest.StripANSI(m.View().Content), "enter next hand")
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "enter deal hand 2")
 }
 
 func TestView_HeartsBrokenIndicator(t *testing.T) {
@@ -267,9 +267,9 @@ func TestView_OffTurnHintsOfferNoPlayKeys(t *testing.T) {
 		m.Base.MyTurn = false
 
 		out := tuitest.StripANSI(m.View().Content)
-		assert.NotContains(t, out, "space choose", "phase %v", phase)
+		assert.NotContains(t, out, "space pick", "phase %v", phase)
 		assert.NotContains(t, out, "enter ", "phase %v", phase)
-		assert.Contains(t, out, "←/→ pick", "phase %v: the cursor still moves", phase)
+		assert.Contains(t, out, "←/→ select", "phase %v: the cursor still moves", phase)
 	}
 }
 
@@ -369,12 +369,12 @@ func TestView_ThePassHintFollowsTheSelection(t *testing.T) {
 		m.Update(tuitest.Key("enter"))
 		require.ErrorIs(t, m.ActionErr, errNeedThreeCards, at)
 
-		for i, want := range []string{"1/3 chosen", "2/3 chosen", "enter pass 3"} {
+		for i, want := range []string{"1/3 picked", "2/3 picked", "enter pass 3"} {
 			m.Selected = i
 			m.Update(tuitest.Key("space"))
 			out := tuitest.StripANSI(m.View().Content)
 			assert.Contains(t, out, want, "%s after %d cards", at, i+1)
-			assert.NotContains(t, out, "select exactly", "%s: the refusal outlived the selection it was about", at)
+			assert.NotContains(t, out, "pick exactly", "%s: the refusal outlived the selection it was about", at)
 			assert.LessOrEqual(t, lg.Height(out), size.Height, at)
 		}
 	}

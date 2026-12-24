@@ -33,7 +33,7 @@ const (
 	colGame           = 12
 	colElo            = 4
 	colPlace          = 10
-	colResult         = 14
+	colEloChange      = 14
 	twoTableMinHeight = 11
 
 	tableHeaderRows     = 2
@@ -271,7 +271,7 @@ var (
 	historyTable = components.Table{Cols: []components.Column{
 		{Title: "Game", Width: colGame},
 		{Title: "Place", Width: colPlace},
-		{Title: "Result", Width: colResult},
+		{Title: "Elo change", Width: colEloChange},
 	}}
 )
 
@@ -285,7 +285,7 @@ func limitRows(n, maxItems int) (show int, more bool) {
 func (m *model) rankingRows(maxItems int) []string {
 	rows := []string{rankingsTable.Header(m.global.Palette())}
 	if len(m.userProfile.Rankings) == 0 {
-		return append(rows, styles.PadTruncate("No games yet.", rankingsTable.Width()))
+		return append(rows, styles.PadTruncate("No ratings yet.", rankingsTable.Width()))
 	}
 	show, more := limitRows(len(m.userProfile.Rankings), maxItems)
 	for _, r := range m.userProfile.Rankings[:show] {
@@ -345,7 +345,7 @@ func (m *model) historyRows(maxItems int) []string {
 	show, more := limitRows(len(filtered), maxItems)
 	for _, h := range filtered[:show] {
 		rows = append(rows, historyTable.Cells(
-			h.Match.Game.Name, placementPlain(h.Placement), resultPlain(h)))
+			h.Match.Game.Name, placementPlain(h.Placement), eloChangePlain(h)))
 	}
 	if more {
 		rows = append(rows, moreRowsLine)
@@ -353,14 +353,14 @@ func (m *model) historyRows(maxItems int) []string {
 	return rows
 }
 
-func resultPlain(h db.MatchParticipant) string {
+func eloChangePlain(h db.MatchParticipant) string {
 	if !h.Match.Ranked {
 		return "casual game"
 	}
 	if h.EloDelta >= 0 {
-		return fmt.Sprintf("Elo +%d", h.EloDelta)
+		return fmt.Sprintf("+%d", h.EloDelta)
 	}
-	return fmt.Sprintf("Elo %d", h.EloDelta)
+	return strconv.Itoa(h.EloDelta)
 }
 
 func placementPlain(placement int) string {
@@ -390,7 +390,7 @@ func (m *model) openConfirm() (tea.Model, tea.Cmd) {
 	}
 	if m.global.LobbyManager != nil &&
 		m.global.LobbyManager.FindLobbyByPlayer(p) != nil {
-		m.notice = "Leave your table before deleting your account."
+		m.notice = "Leave your lobby before deleting your account."
 		return m, nil
 	}
 	m.phase = deleteConfirming

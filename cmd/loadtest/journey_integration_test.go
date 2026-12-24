@@ -437,7 +437,7 @@ func (term *terminal) erasesTheirAccount(username string) {
 	term.t.Helper()
 	term.press("p")
 	term.awaitText("Profile for: " + username)
-	term.awaitText("Elo -16")
+	term.awaitText("-16")
 	term.press("x")
 	term.awaitText("Type DELETE")
 	term.press("DELETE" + keyEnter)
