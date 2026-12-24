@@ -38,7 +38,7 @@ func syncBaseState(bound *game.BoundEngine, fn func(*game.State)) BaseState {
 		Hand:              hand,
 		TopDiscard:        snap.TopDiscard,
 		Seats:             snap.Players,
-		Opponents:         opponentsFrom(snap.Players, heroID),
+		Opponents:         OpponentsOf(snap.Players, func(p game.PlayerSnapshot) bool { return p.ID == heroID }),
 		Leavers:           snap.Leavers,
 		DeckSize:          snap.DeckSize,
 		CurrentPlayerName: snap.CurrentPlayerName,
@@ -49,8 +49,8 @@ func syncBaseState(bound *game.BoundEngine, fn func(*game.State)) BaseState {
 	}
 }
 
-func opponentsFrom(seats []game.PlayerSnapshot, heroID string) []game.PlayerSnapshot {
-	hero := slices.IndexFunc(seats, func(p game.PlayerSnapshot) bool { return p.ID == heroID })
+func OpponentsOf[S any](seats []S, isHero func(S) bool) []S {
+	hero := slices.IndexFunc(seats, isHero)
 	if hero < 0 {
 		return slices.Clone(seats)
 	}
