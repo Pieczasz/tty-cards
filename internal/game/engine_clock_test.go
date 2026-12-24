@@ -104,6 +104,19 @@ func TestEngine_TurnClock_SomeoneElseLeavingKeepsTheClock(t *testing.T) {
 		"a leave elsewhere at the table must not hand the seat on turn a fresh clock")
 }
 
+func TestEngine_TurnClock_TheSeatAfterALateLeaverGetsAFullClock(t *testing.T) {
+	t.Parallel()
+	engine := newTimeoutEngine(t, &timeoutRules{safe: namedAction{name: "safe"}}, "a", "b", "c")
+	setDeadline(engine, time.Now().Add(time.Second))
+	leaver := engine.CurrentPlayerID()
+
+	engine.RemovePlayer(leaver)
+
+	require.NotEqual(t, leaver, engine.CurrentPlayerID())
+	assert.InDelta(t, time.Hour.Seconds(), time.Until(engine.turnDeadline()).Seconds(), 1,
+		"the next seat was left with the end of the leaver's turn")
+}
+
 func TestEngine_TurnClock_OneMissPerSeatTurn(t *testing.T) {
 	t.Parallel()
 	engine := newTimeoutEngine(t, newTwoStep(), "a", "b")
