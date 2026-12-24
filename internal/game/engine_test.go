@@ -674,7 +674,7 @@ func TestEngine_SubmitAction_ApplyErrorFinishesTheGame(t *testing.T) {
 	m.On("ValidateAction", mock.Anything, action).Return(nil)
 	m.On("ApplyAction", mock.Anything, action).Return(assert.AnError)
 
-	require.ErrorContains(t, engine.SubmitAction(engine.CurrentPlayerID(), action), "apply action")
+	require.Error(t, engine.SubmitAction(engine.CurrentPlayerID(), action), "the view has to be told its move did not land")
 
 	engine.WithState(func(state *State) { assert.Equal(t, Finished, state.Phase) })
 
