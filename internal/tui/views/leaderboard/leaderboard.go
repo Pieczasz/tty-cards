@@ -69,7 +69,7 @@ type loadedMsg struct {
 	err      error
 	gameSlug string
 	wantPage int
-	limit    int
+	more     bool
 }
 
 func (m *model) gameFilter() string {
@@ -103,11 +103,10 @@ func (m *model) pageCount() int {
 }
 
 func (m *model) rowsToFetch(page int) int {
-	rows := m.rowsPerPage()
-	if page*rows < len(m.rankings) || m.exhausted {
+	if m.exhausted {
 		return 0
 	}
-	need := min(max((page+1)*rows, maxRowsPerPage), db.MaxLeaderboardRows)
+	need := min(max((page+1)*m.rowsPerPage(), maxRowsPerPage), db.MaxLeaderboardRows)
 	if need <= len(m.rankings) {
 		return 0
 	}
@@ -125,8 +124,10 @@ func (m *model) load(limit, wantPage int) tea.Cmd {
 	return m.global.Load(func() tea.Msg {
 		ctx, cancel := context.WithTimeout(reqCtx, views.RequestTimeout)
 		defer cancel()
-		rankings, err := board.BestPlayers(ctx, gameSlug, limit)
-		return loadedMsg{rankings: rankings, err: err, gameSlug: gameSlug, wantPage: wantPage, limit: limit}
+		withOneToSpare := min(limit+1, db.MaxLeaderboardRows)
+		rankings, err := board.BestPlayers(ctx, gameSlug, withOneToSpare)
+		shown := rankings[:min(limit, len(rankings))]
+		return loadedMsg{rankings: shown, err: err, gameSlug: gameSlug, wantPage: wantPage, more: len(rankings) > limit}
 	})
 }
 
@@ -203,7 +204,7 @@ func (m *model) applyLoaded(msg loadedMsg) tea.Cmd {
 		slog.ErrorContext(m.global.RequestContext(), "database error while fetching leaderboard", "error", msg.err)
 		return nil
 	}
-	m.exhausted = len(msg.rankings) < msg.limit || len(msg.rankings) >= db.MaxLeaderboardRows
+	m.exhausted = !msg.more
 	m.page = min(msg.wantPage, max(m.pageCount()-1, 0))
 	return nil
 }
@@ -306,6 +307,9 @@ func (m *model) renderRankings(contentWidth int) string {
 func (m *model) pagerLine(start, end int) string {
 	if m.loading {
 		return "loading…"
+	}
+	if !m.exhausted {
+		return fmt.Sprintf("page %d  ranks %d-%d, more below", m.page+1, start+1, end)
 	}
 	return fmt.Sprintf("page %d/%d  ranks %d-%d of %d", m.page+1, m.pageCount(), start+1, end, len(m.rankings))
 }

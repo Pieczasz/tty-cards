@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -65,7 +67,7 @@ func TestCycleFilter_AdvancesAndClearsRows(t *testing.T) {
 
 func TestGoPage_StaysInsideLoadedPages(t *testing.T) {
 	t.Parallel()
-	m := board(t, boardRows(t)*2+3)
+	m := board(t, boardRows(t)*3)
 
 	next, cmd := m.goPage(1)
 	require.Nil(t, cmd, "page 2 is already loaded")
@@ -78,7 +80,7 @@ func TestGoPage_StaysInsideLoadedPages(t *testing.T) {
 	assert.Equal(t, 2, nm.page)
 
 	next, cmd = nm.goPage(1)
-	assert.NotNil(t, cmd, "one more page past a short tail still probes the repository")
+	assert.NotNil(t, cmd, "one more page past the rows held asks the repository")
 	assert.Equal(t, 2, next.(*model).page, "page only advances after the fetch lands")
 }
 
@@ -97,7 +99,7 @@ func TestGoPage_FetchesWhenTheNextPageIsMissing(t *testing.T) {
 func TestGoPage_DoesNotRefetchAShortLastPage(t *testing.T) {
 	t.Parallel()
 	m := board(t, boardRows(t)*2+3)
-	m.page = 1
+	m.page, m.exhausted = 1, true
 
 	next, cmd := m.goPage(1)
 	require.Nil(t, cmd, "short last page is already on hand")
@@ -105,7 +107,7 @@ func TestGoPage_DoesNotRefetchAShortLastPage(t *testing.T) {
 	assert.Equal(t, 2, nm.page)
 
 	_, cmd = nm.goPage(1)
-	assert.NotNil(t, cmd, "past the held window still asks once in case more exist")
+	assert.Nil(t, cmd, "and there is nothing past it")
 }
 
 func TestGoPage_StopsWhenExhausted(t *testing.T) {
@@ -122,6 +124,7 @@ func TestRenderRankings_DrawsExactlyOnePage(t *testing.T) {
 	t.Parallel()
 	rows := boardRows(t)
 	m := board(t, rows+5)
+	m.exhausted = true
 	m.page = 0
 
 	out := tuitest.StripANSI(m.renderRankings(80))
@@ -260,7 +263,7 @@ func TestInit_AsksForAFullPageOfEveryGame(t *testing.T) {
 	msg, ok := cmd().(loadedMsg)
 	require.True(t, ok)
 
-	assert.Equal(t, maxRowsPerPage, gotLimit)
+	assert.Equal(t, maxRowsPerPage+1, gotLimit, "the row past the page tells whether there is more")
 	assert.Empty(t, gotGame, "the default filter is every game")
 	assert.Equal(t, 0, msg.wantPage)
 	assert.Len(t, msg.rankings, 3)
@@ -326,11 +329,11 @@ func TestUpdate_Loaded(t *testing.T) {
 		m := board(t, 0)
 		m.loading = true
 
-		next, _ := m.Update(loadedMsg{rankings: rankings(3), limit: maxRowsPerPage})
+		next, _ := m.Update(loadedMsg{rankings: rankings(3)})
 		nm := next.(*model)
 
 		assert.False(t, nm.loading)
-		assert.True(t, nm.exhausted, "fewer rows than asked for is the end of the feed")
+		assert.True(t, nm.exhausted, "no row past the page is the end of the feed")
 		assert.Equal(t, 0, nm.page)
 	})
 
@@ -601,4 +604,75 @@ func TestUpdate_GrowingTheTerminalOnTheLastPageStaysOnAPage(t *testing.T) {
 
 	require.Less(t, m.page, last)
 	assert.Contains(t, m.View().Content, "player60")
+}
+
+func boardOf(t *testing.T, players, width, height int) *model {
+	t.Helper()
+	all := rankings(players)
+	m := board(t, 0)
+	m.global.Width, m.global.Height = width, height
+	m.board = fakeUsers{best: func(_ context.Context, limit int, _ string) ([]db.Ranking, error) {
+		return all[:min(limit, len(all))], nil
+	}}
+	_, _ = m.Update(m.Init()())
+	return m
+}
+
+func (m *model) nextPage(t *testing.T) string {
+	t.Helper()
+	if _, cmd := m.Update(tuitest.Key("down")); cmd != nil {
+		_, _ = m.Update(cmd())
+	}
+	return tuitest.StripANSI(m.View().Content)
+}
+
+func TestPager_StatesATotalOnlyOnceEveryRankIsLoaded(t *testing.T) {
+	t.Parallel()
+	m := boardOf(t, 45, 120, 50)
+
+	first := tuitest.StripANSI(m.View().Content)
+	assert.Contains(t, first, "page 1  ranks 1-20, more below")
+	assert.NotContains(t, first, "of 20")
+
+	assert.Contains(t, m.nextPage(t), "page 2  ranks 21-40, more below")
+	assert.Contains(t, m.nextPage(t), "page 3/3  ranks 41-45 of 45")
+}
+
+func TestPager_PagingDownSkipsNoRank(t *testing.T) {
+	t.Parallel()
+	for _, height := range []int{20, 24, 30, 40, 50} {
+		t.Run(strconv.Itoa(height), func(t *testing.T) {
+			t.Parallel()
+			const players = 45
+			m := boardOf(t, players, 120, height)
+
+			seen := map[string]struct{}{}
+			out := tuitest.StripANSI(m.View().Content)
+			for range players {
+				for _, name := range regexp.MustCompile(`player\d\d`).FindAllString(out, -1) {
+					seen[name] = struct{}{}
+				}
+				out = m.nextPage(t)
+			}
+
+			assert.Len(t, seen, players)
+		})
+	}
+}
+
+func TestPager_AFullLastPageDoesNotPromiseMore(t *testing.T) {
+	t.Parallel()
+	m := boardOf(t, 20, 120, 50)
+
+	assert.Contains(t, tuitest.StripANSI(m.View().Content), "page 1/1  ranks 1-20 of 20")
+}
+
+func TestPager_FitsTheSmallestTerminal(t *testing.T) {
+	t.Parallel()
+	m := boardOf(t, db.MaxLeaderboardRows, styles.MinWidth, styles.MinHeight)
+
+	out := tuitest.StripANSI(m.View().Content)
+	assert.Contains(t, out, ", more below")
+	assert.LessOrEqual(t, lg.Width(out), styles.MinWidth)
+	assert.LessOrEqual(t, lg.Height(out), styles.MinHeight)
 }
