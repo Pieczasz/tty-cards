@@ -232,7 +232,7 @@ func (r *Rules) CheckWinCondition(state *game.State) bool {
 	return game.ExtraOf[State](state).MatchComplete
 }
 
-func (r *Rules) Standings(state *game.State) []game.Standing {
+func (r *Rules) Standings(state *game.State) []game.Placement {
 	extra := game.ExtraOf[State](state)
 	highestScoreFirst := func(p *game.Player) int { return -extra.CumulativeScores[p.ID] }
 	return game.RankByLowestScore(state, highestScoreFirst)

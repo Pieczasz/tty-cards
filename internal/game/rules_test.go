@@ -33,7 +33,7 @@ func TestAnyScoreAtLeast(t *testing.T) {
 func TestRankByLowestScore(t *testing.T) {
 	t.Parallel()
 
-	ids := func(in []Standing) []string {
+	ids := func(in []Placement) []string {
 		out := make([]string, 0, len(in))
 		for _, s := range in {
 			out = append(out, s.Player.ID)

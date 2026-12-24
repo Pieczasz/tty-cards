@@ -165,7 +165,7 @@ func requireStandingsShape(t TB, engine *game.Engine) {
 	engine.WithState(func(s *game.State) { checkStandings(t, s, s.Rules.Standings(s)) })
 }
 
-func checkStandings(t TB, s *game.State, standings []game.Standing) {
+func checkStandings(t TB, s *game.State, standings []game.Placement) {
 	t.Helper()
 	everyone := slices.Concat(s.Players, s.LeftPlayers)
 	require.Len(t, standings, len(everyone), "standings rank everyone who sat down, the leavers included")
@@ -174,7 +174,7 @@ func checkStandings(t TB, s *game.State, standings []game.Standing) {
 	requireForfeitsBelowFinishers(t, s.LeftPlayers, standings)
 }
 
-func requireEveryoneRankedOnce(t TB, everyone []*game.Player, standings []game.Standing) {
+func requireEveryoneRankedOnce(t TB, everyone []*game.Player, standings []game.Placement) {
 	t.Helper()
 	ranked := make(map[string]bool, len(standings))
 	for i, st := range standings {
@@ -187,7 +187,7 @@ func requireEveryoneRankedOnce(t TB, everyone []*game.Player, standings []game.S
 	}
 }
 
-func requirePlacesInOrder(t TB, standings []game.Standing) {
+func requirePlacesInOrder(t TB, standings []game.Placement) {
 	t.Helper()
 	for i, st := range standings {
 		if i == 0 {
@@ -200,7 +200,7 @@ func requirePlacesInOrder(t TB, standings []game.Standing) {
 	}
 }
 
-func requireForfeitsBelowFinishers(t TB, leavers []*game.Player, standings []game.Standing) {
+func requireForfeitsBelowFinishers(t TB, leavers []*game.Player, standings []game.Placement) {
 	t.Helper()
 	left := make(map[string]bool, len(leavers))
 	for _, p := range leavers {

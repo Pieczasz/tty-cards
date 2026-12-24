@@ -690,12 +690,13 @@ func TestRules_Standings_TiedSeatsShareAPlace(t *testing.T) {
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
 
+	var standings []game.Placement
 	engine.WithState(func(s *game.State) {
 		extra := gametest.Extra[*State](t, s)
 		extra.CumulativeScores = map[string]int{"p1": 10, "p2": 10, "p3": 5, "p4": 20}
+		standings = s.Rules.Standings(s)
 	})
 
-	standings := engine.Standings()
 	require.Len(t, standings, playerCount)
 	assert.Equal(t, "p3", standings[0].Player.ID, "the fewest points wins hearts")
 	assert.Equal(t, []int{1, 2, 2, 4}, gametest.Places(standings), "equal totals are one place, not two")
@@ -765,7 +766,8 @@ func TestStandings_MidHandLeaveCountsTheLiveHand(t *testing.T) {
 
 	engine.RemovePlayer("p2")
 
-	standings := engine.Standings()
+	var standings []game.Placement
+	engine.WithState(func(s *game.State) { standings = s.Rules.Standings(s) })
 	require.Len(t, standings, 4)
 	ids := make([]string, len(standings))
 	for i, s := range standings {

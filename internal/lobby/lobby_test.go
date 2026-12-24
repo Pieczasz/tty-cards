@@ -58,14 +58,14 @@ func (m *MockRules) TimeoutAction(state *game.State) game.Action {
 	return action
 }
 
-func (m *MockRules) Standings(state *game.State) []game.Standing {
+func (m *MockRules) Standings(state *game.State) []game.Placement {
 	return ranked(m.Called(state).Get(0).([]*game.Player))
 }
 
-func ranked(players []*game.Player) []game.Standing {
-	out := make([]game.Standing, len(players))
+func ranked(players []*game.Player) []game.Placement {
+	out := make([]game.Placement, len(players))
 	for i, p := range players {
-		out[i] = game.Standing{Player: p, Place: i + 1}
+		out[i] = game.Placement{Player: p, Place: i + 1}
 	}
 	return out
 }
@@ -710,7 +710,7 @@ type stubRules struct{}
 func (stubRules) OnGameStart(*game.State) error                 { return nil }
 func (stubRules) ValidateAction(*game.State, game.Action) error { return nil }
 func (stubRules) CheckWinCondition(s *game.State) bool          { return s.Extra == stubWin }
-func (stubRules) Standings(s *game.State) []game.Standing {
+func (stubRules) Standings(s *game.State) []game.Placement {
 	left := slices.Clone(s.LeftPlayers)
 	slices.Reverse(left)
 	return ranked(slices.Concat(s.Players, left))

@@ -7,7 +7,7 @@ import (
 	"github.com/Pieczasz/tty-cards/internal/game"
 )
 
-func rankPlayers(state *game.State, extra *State) []game.Standing {
+func rankPlayers(state *game.State, extra *State) []game.Placement {
 	playedOut, forfeited := extra.splitLeavers(state.LeftPlayers)
 	ranked := extra.placeFrom(1, slices.Concat(state.Players, playedOut))
 	ranked = append(ranked, extra.placeFrom(len(ranked)+1, forfeited)...)
@@ -28,7 +28,7 @@ func (s *State) splitLeavers(leavers []*game.Player) (playedOut, forfeited []*ga
 	return playedOut, forfeited
 }
 
-func (s *State) placeFrom(first int, players []*game.Player) []game.Standing {
+func (s *State) placeFrom(first int, players []*game.Player) []game.Placement {
 	slices.SortFunc(players, func(a, b *game.Player) int { return cmp.Compare(a.ID, b.ID) })
 	return game.RankFrom(first, players, s.byStackThenSurvival)
 }

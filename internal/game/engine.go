@@ -248,21 +248,21 @@ func (e *Engine) Standings() (standings []Standing) {
 
 	ranked := e.state.Rules.Standings(e.state)
 	standings = make([]Standing, len(ranked))
-	for i, s := range ranked {
-		standings[i] = e.identityOnlyLocked(s)
+	for i, placed := range ranked {
+		standings[i] = e.standingLocked(placed)
 	}
 	return standings
 }
 
-func (e *Engine) identityOnlyLocked(s Standing) Standing {
-	p := s.Player
+func (e *Engine) standingLocked(placed Placement) Standing {
+	p := placed.Player
 	if p == nil {
-		return Standing{Place: s.Place}
+		return Standing{Place: placed.Place}
 	}
 	return Standing{
-		Place:  s.Place,
+		Place:  placed.Place,
 		Player: &Player{ID: p.ID, UserID: p.UserID, Name: p.Name},
-		Left:   !s.PlayedOut && slices.ContainsFunc(e.state.LeftPlayers, func(l *Player) bool { return l.ID == p.ID }),
+		Left:   !placed.PlayedOut && slices.ContainsFunc(e.state.LeftPlayers, func(l *Player) bool { return l.ID == p.ID }),
 	}
 }
 
@@ -322,20 +322,20 @@ func (e *Engine) finishGameLocked(fallback *Player, reason EndReason) {
 }
 
 func (e *Engine) soleWinnerLocked(fallback *Player) *Player {
-	standings := e.state.Rules.Standings(e.state)
+	ranked := e.state.Rules.Standings(e.state)
 	switch {
-	case firstPlaceIsShared(standings):
+	case firstPlaceIsShared(ranked):
 		return nil
-	case len(standings) > 0:
-		return standings[0].Player
+	case len(ranked) > 0:
+		return ranked[0].Player
 	case fallback == nil && len(e.state.Players) > 0:
 		return e.state.Players[0]
 	}
 	return fallback
 }
 
-func firstPlaceIsShared(standings []Standing) bool {
-	return len(standings) > 1 && standings[1].Place == standings[0].Place
+func firstPlaceIsShared(ranked []Placement) bool {
+	return len(ranked) > 1 && ranked[1].Place == ranked[0].Place
 }
 
 func (e *Engine) endGameLocked(winner *Player, reason EndReason) {

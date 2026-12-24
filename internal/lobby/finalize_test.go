@@ -834,12 +834,12 @@ func TestFinalize_AbandonedRankedMatchIsRecordedWithoutElo(t *testing.T) {
 
 type noStandingsRules struct{ stubRules }
 
-func (noStandingsRules) Standings(*game.State) []game.Standing { return nil }
+func (noStandingsRules) Standings(*game.State) []game.Placement { return nil }
 
 type sharedPlaceRules struct{ stubRules }
 
-func (sharedPlaceRules) Standings(s *game.State) []game.Standing {
-	return []game.Standing{
+func (sharedPlaceRules) Standings(s *game.State) []game.Placement {
+	return []game.Placement{
 		{Player: s.Players[0], Place: 1}, {Player: s.Players[1], Place: 1}, {Player: s.Players[2], Place: 3},
 	}
 }

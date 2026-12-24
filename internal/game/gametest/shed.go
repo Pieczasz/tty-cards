@@ -55,7 +55,7 @@ func dealHands(t testing.TB, stock *deck.Pile, hands []int) []*game.Player {
 	return players
 }
 
-func Places(standings []game.Standing) []int {
+func Places(standings []game.Placement) []int {
 	out := make([]int, len(standings))
 	for i, s := range standings {
 		out[i] = s.Place
@@ -115,18 +115,8 @@ func standingsTiesAreStable(t *testing.T, s Shed) {
 }
 
 func tiedSeatsShareAPlace(t *testing.T, s Shed) {
-	players := []*game.Player{{ID: "p1"}, {ID: "p2"}, {ID: "p3"}}
-	engine := game.NewEngine(s.Rules, players)
-	require.NoError(t, engine.Start())
-	t.Cleanup(engine.Close)
+	standings := s.Rules.Standings(s.Table(t, 3, 3, 1))
 
-	engine.WithState(func(state *game.State) {
-		state.Players[0].Cards = state.Players[0].Cards[:3]
-		state.Players[1].Cards = state.Players[1].Cards[:3]
-		state.Players[2].Cards = state.Players[2].Cards[:1]
-	})
-
-	standings := engine.Standings()
 	require.Len(t, standings, 3)
 	assert.Equal(t, "p3", standings[0].Player.ID, "one card is the best position")
 	assert.Equal(t, []int{1, 2, 2}, Places(standings), "equal card counts are one place, not two")

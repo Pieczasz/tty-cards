@@ -108,7 +108,7 @@ func TestEngine_RemovePlayer_AnErrorAfterTheRemovalEndsTheTable(t *testing.T) {
 type sharedFirstRules struct{ *timeoutRules }
 
 func (*sharedFirstRules) CheckWinCondition(*State) bool { return true }
-func (*sharedFirstRules) Standings(s *State) []Standing {
+func (*sharedFirstRules) Standings(s *State) []Placement {
 	out := inOrder(s.Players)
 	out[1].Place = 1
 	return out

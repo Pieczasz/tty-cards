@@ -571,13 +571,14 @@ func TestRules_Standings_TiedSeatsShareAPlace(t *testing.T) {
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Close)
 
+	var standings []game.Placement
 	engine.WithState(func(s *game.State) {
 		extra := gametest.Extra[*State](t, s)
 		extra.CumulativeScores["p1"] = 40
 		extra.CumulativeScores["p2"] = 40
+		standings = s.Rules.Standings(s)
 	})
 
-	standings := engine.Standings()
 	require.Len(t, standings, 2)
 	assert.Equal(t, []int{1, 1}, gametest.Places(standings), "equal totals are one place, not two")
 }
