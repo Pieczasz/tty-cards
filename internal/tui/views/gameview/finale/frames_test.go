@@ -75,6 +75,23 @@ func assertReadable(t *testing.T, o outcome, plain string) {
 	}
 }
 
+func TestFinalFrame_ThePodiumColumnsAreFilled(t *testing.T) {
+	t.Parallel()
+	md := New(pokerSix(), styles.NewTheme(true), 120, 40)
+	md.frame = lastFrame
+	rows := parseStyled(md.View())
+	podium := md.scene.podium
+	require.Len(t, podium.columns, podiumSlots)
+	for _, c := range podium.columns {
+		require.Positive(t, c.height)
+		for y := podium.floorY - c.height; y < podium.floorY; y++ {
+			for _, drawn := range rows[y][c.x : c.x+c.w] {
+				require.Equal(t, md.pens.podium[c.step].fill, drawn.pen, "%s's column, row %d", c.Name, y)
+			}
+		}
+	}
+}
+
 func TestFinalFrame_UnoViewerInThirdIsToldSo(t *testing.T) {
 	t.Parallel()
 	plain := finalPlain(unoFour(), true, 120, 40)
