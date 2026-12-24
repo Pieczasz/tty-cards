@@ -530,10 +530,11 @@ func TestSessionLifecycle_APanicAnywhereInTheTeardownIsReportedAndFreesTheSlot(t
 		name   string
 		lobby  *lobby.Manager
 		during func(st *sessionState)
+		frame  string
 	}{
-		{name: "in the session", lobby: manager(), during: func(*sessionState) { panic("session") }},
-		{name: "closing the model", lobby: manager(), during: func(st *sessionState) { st.model = panickingCloser{} }},
-		{name: "releasing the seat", lobby: nil, during: func(*sessionState) {}},
+		{name: "in the session", lobby: manager(), during: func(*sessionState) { panic("session") }, frame: "lifecycle_test.go"},
+		{name: "closing the model", lobby: manager(), during: func(st *sessionState) { st.model = panickingCloser{} }, frame: "panickingCloser.Close"},
+		{name: "releasing the seat", lobby: nil, during: func(*sessionState) {}, frame: "DisconnectPlayer"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := captureLogs(t)
@@ -556,6 +557,7 @@ func TestSessionLifecycle_APanicAnywhereInTheTeardownIsReportedAndFreesTheSlot(t
 			assert.Contains(t, string(out), "unexpected internal error", "the player was not told")
 			assert.Zero(t, tracker.Count(), "the account's slot is still taken")
 			assert.Equal(t, map[slog.Level]int{slog.LevelError: 1}, logs.levels("critical panic recovered during ssh session"))
+			assert.Contains(t, logs.attr("critical panic recovered during ssh session", "stack"), tt.frame, "the log does not say where it panicked")
 			require.Len(t, recorder.Ended(), 1)
 			assert.Equal(t, codes.Error, recorder.Ended()[0].Status().Code, "the span ended before the panic was recorded")
 			for _, a := range recorder.Ended()[0].Attributes() {

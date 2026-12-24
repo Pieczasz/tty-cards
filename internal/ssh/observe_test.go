@@ -49,6 +49,22 @@ func (s *logSink) levels(msg string) map[slog.Level]int {
 	return got
 }
 
+func (s *logSink) attr(msg, key string) string {
+	var value string
+	for _, r := range s.snapshot() {
+		if r.Message != msg {
+			continue
+		}
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == key {
+				value = a.Value.String()
+			}
+			return true
+		})
+	}
+	return value
+}
+
 func (s *logSink) snapshot() []slog.Record {
 	s.mu.Lock()
 	defer s.mu.Unlock()
