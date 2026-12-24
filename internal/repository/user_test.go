@@ -4,6 +4,7 @@ package repository_test
 
 import (
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -683,6 +684,28 @@ func TestUserRepository_DeleteAccountErasesASoftDeletedUser(t *testing.T) {
 	var username string
 	require.NoError(t, database.Raw(`SELECT username FROM users WHERE id = ?`, user.ID.String()).Scan(&username).Error)
 	assert.Equal(t, db.AnonymisedUsername(user.ID), username, "the soft-deleted account kept its name")
+}
+
+func TestUserRepository_DeleteAccountWaitsForAnActivityStampInProgress(t *testing.T) {
+	t.Parallel()
+	database := testutil.SetupTestDB(t)
+	installStatementHooks(t, database)
+	repo := repository.NewUserRepository(database)
+	ctx := t.Context()
+	user, key, err := repo.RegisterUserWithSSHKey(ctx, "stamped", "fp_stamped")
+	require.NoError(t, err)
+
+	var attempts atomic.Int32
+	erasing := withHook(ctx, `DELETE FROM "public_keys"`, func(*gorm.DB) { attempts.Add(1) })
+	erased := make(chan error, 1)
+	stamping := withHook(ctx, `UPDATE "users"`, func(*gorm.DB) {
+		go func() { erased <- repo.DeleteAccount(erasing, user.ID) }()
+		awaitBlockedTransactions(t, database, 1)
+	})
+
+	require.NoError(t, repo.UpdateUserActivity(stamping, user.ID, key.ID))
+	require.NoError(t, <-erased)
+	assert.Equal(t, int32(1), attempts.Load(), "the two deadlocked and postgres aborted the erasure")
 }
 
 func TestUserRepository_DeleteAccountUnknownUser(t *testing.T) {
