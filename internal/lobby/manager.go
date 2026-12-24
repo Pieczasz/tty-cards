@@ -249,11 +249,7 @@ func (m *Manager) vacate(p *game.Player, from *Lobby) (departure, closing) {
 }
 
 func (m *Manager) Stats() (playing, open int) {
-	m.mu.RLock()
-	lobbies := slices.Collect(maps.Values(m.lobbies))
-	m.mu.RUnlock()
-
-	for _, l := range lobbies {
+	for _, l := range m.tables() {
 		switch l.currentState() {
 		case inGame:
 			playing++
@@ -263,6 +259,12 @@ func (m *Manager) Stats() (playing, open int) {
 		}
 	}
 	return playing, open
+}
+
+func (m *Manager) tables() []*Lobby {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return slices.Collect(maps.Values(m.lobbies))
 }
 
 func (m *Manager) Kick(host, target *game.Player) error {
