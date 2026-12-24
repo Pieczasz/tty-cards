@@ -113,7 +113,7 @@ func (m *Manager) tableOptions(opts []Option) (*options, game.Module, error) {
 		return nil, game.Module{}, fmt.Errorf("%w: %q", errUnknownGame, options.cardGame)
 	}
 	if options.maxPlayers == 0 {
-		options.maxPlayers = min(max(defaultMaxPlayers, mod.MinPlayers), mod.MaxPlayers)
+		options.maxPlayers = min(max(DefaultMaxPlayers, mod.MinPlayers), mod.MaxPlayers)
 	}
 	if options.maxPlayers < mod.MinPlayers || options.maxPlayers > mod.MaxPlayers {
 		return nil, game.Module{}, refusalf("max players must be between %d and %d for %s",
