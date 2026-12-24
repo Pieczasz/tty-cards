@@ -78,7 +78,7 @@ func TestFansHand_AgreesWithWhatRenderHandDraws(t *testing.T) {
 
 					hand := testHand(size)
 					drewTheStrip := RenderHand(theme, Hand{Cards: hand}, width, rows) ==
-						components.RenderStrip(theme, components.FrenchPack, hand, nil, 0, width, rows)
+						components.Strip{Cards: hand, MaxWidth: width, MaxRows: rows}.Render(theme)
 					fanned := size > 0 && !drewTheStrip
 
 					assert.Equal(t, fanned, FansHand(size, width, rows),
