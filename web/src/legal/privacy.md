@@ -29,9 +29,9 @@ will be provided.
 | Last seen / key last used | Database | Support and abuse handling | Last seen is cleared on deletion; keys are hard-deleted |
 | Elo rating and matches played, per game | Database | Ranked play and the leaderboard | Until the account is deleted |
 | Match history: game, ranked or casual, your placement, your Elo change, timestamps | Database | Your profile, and recomputing ratings if something goes wrong | Kept after deletion, anonymised (section 10) |
-| Your IP address | In memory only | Rate limiting, so one network cannot flood the server | One window: 1 second for SSH logins and sessions, 1 hour for new-account registration, 60 seconds for the API |
+| Your IP address | In memory only | Rate limiting, so one network cannot flood the server | One window: 1 second for SSH logins and sessions, 1 hour for new-account registration, 60 seconds for the API, and 1 minute after a refused connection, so that the log is not flooded |
 | Which accounts have a live session right now | In memory only | The connection cap, and letting you reconnect to your seat | Until you disconnect |
-| Server logs and traces (your network on every connect and disconnect: an IPv4 address in full, an IPv6 address reduced to its /64 prefix, and the full address in either case when a connection is refused; SSH client version, player id (a random UUID), lobby codes; traces carry the player id, not the address or the username) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours; the newest 30 MB of each service's raw output stays on the server until newer output replaces it (section 4.4) |
+| Server logs and traces (your network on every connect and disconnect: an IPv4 address in full, an IPv6 address reduced to its /64 prefix, and the full address in either case when a connection is refused or a session ends because of an error in the server; SSH client version, player id (a generated id that also contains the time the account was created), lobby codes; traces carry the player id, not the address or the username) | Log/trace store on the server | Diagnosing crashes and abuse | Logs 14 days, traces 48 hours; the newest 30 MB of each service's raw output stays on the server until newer output replaces it (section 4.4) |
 | Backups of the database (everything above stored in it) | Archive files on the server, and an encrypted copy stored in the EU by Cloudflare (section 7) | Restoring the service after a disk failure or a mistake | 14 days |
 
 We do not store your email address, your real name, your SSH private key, your
@@ -88,10 +88,11 @@ game.
 ### 4.3 Held only in memory, never written down
 
 - **Your IP address**, in the rate limiter: sliding-window counters keyed by your
-  network (IPv6 addresses are collapsed to their /64, because a single subscriber is
-  routinely handed 2^64 addresses). Each entry lasts one window (1 second for SSH
-  logins and sessions, 1 hour for new-account registration, 60 seconds for the API)
-  and everything is lost on restart.
+  network (IPv6 addresses are collapsed to their /64 network, because a single
+  subscriber is routinely handed 2^64 addresses, and to the /48 around it for a second,
+  wider limit). Each entry lasts one window (1 second for SSH logins and sessions,
+  1 hour for new-account registration, 60 seconds for the API, and 1 minute after a
+  refused connection, so that the log is not flooded) and everything is lost on restart.
 - **Who is connected**: a map of which account IDs currently have a live session. It
   exists so the server can enforce its connection cap and so that a reconnect finds
   your seat instead of forfeiting your match. It stores nothing besides that (no
@@ -107,10 +108,10 @@ abuse, and they are not published.
 
 - **Logs** record your network on every connect and disconnect: an IPv4 address in
   full, an IPv6 address reduced to its /64 prefix (and in full when a connection is
-  refused). They can also contain your SSH client's version string, your player id (a
-  random UUID that identifies the account, not you), lobby codes, and what your
-  session did. They do not contain your username or
-  SSH fingerprint.
+  refused or a session ends because of an error in the server). They can also contain
+  your SSH client's version string, your player id (a generated id that also contains
+  the time the account was created; it identifies the account, not you), lobby codes,
+  and what your session did. They do not contain your username or SSH fingerprint.
 - **Traces** carry the SSH client version, terminal size, and your player id on
   database calls. They do not carry your username or your IP address.
 - **A network can still be connected to an account.** For the 14 days they are kept, the
@@ -198,7 +199,7 @@ storage, which Cloudflare holds only in encrypted form.
 | Database backups | 14 days, on the server and off-site alike: one is taken a day and the newest 14 are kept. A deleted account stays in older ones until they rotate out (section 10) |
 | Traces | 48 hours |
 | Aggregate metrics (no personal data) | 30 days |
-| Rate-limiter counters | One window in memory: 1 second SSH logins and sessions, 1 hour registration, 60 seconds API |
+| Rate-limiter counters | One window in memory: 1 second SSH logins and sessions, 1 hour registration, 60 seconds API, 1 minute after a refused connection |
 | Live session and game state | Until you disconnect / the match ends |
 
 If the service is shut down for good, the database is deleted.
