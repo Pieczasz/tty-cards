@@ -32,7 +32,7 @@ noticing.
 
 I give allocations here, not microseconds. They barely move between runs, even on a
 busy laptop, and they are what the garbage collector has to clean up. The "before" numbers come from
-commit `3c778ed`, the last one before this work, run with the same kind of benchmark.
+commit `1387bbe`, the last one before this work, run with the same kind of benchmark.
 There, a six-seat poker table cost 5,000 to 5,300 allocations per frame.
 
 ## Profiling
@@ -175,7 +175,7 @@ all four are still open.
 
 ## Then some of it came back
 
-Allocations per frame at 120x40, measured on `3c778ed` and again in December 2026:
+Allocations per frame at 120x40, measured on `1387bbe` and again in December 2026:
 
 | frame | before | now |
 | --- | --- | --- |
