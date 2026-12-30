@@ -591,7 +591,7 @@ services:
       retries: 3
 
   grafana:
-    image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     mem_limit: 512m
     cpus: 0.2
     <<: *sidecar
